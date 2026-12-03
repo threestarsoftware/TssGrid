@@ -2695,10 +2695,14 @@
     // タッチ: 選んだだけのセルで出すキーボード。読み取り専用・チェックのセルは打てない＝キーボードを出さない（inputmode=none）。
     // フォーカスは外さない（iPad の外付けキーボードの矢印でセルを動けるように）。打てるセルは列の inputMode（数字のキーボード等）。
     // 出す/出さないが変わる時は、付いているフォーカスを一度外す（iOS は付いたままの inputmode の変更をキーボードに映さないことがある）。
+    // パソコン: 読み取り専用・チェックのセルでは隠れた入力欄を readonly に＝IME がオンのまま打っても変換の候補が出ない（打てる様に見えない）。
+    // 矢印・Ctrl+C/X（keydown で受ける）・Ctrl+V（readonly でも paste イベントは来る）は今までどおり。編集を始める時は toEdit で外す。
+    // タッチは inputmode=none で足りている＝readonly は足さない（iPad の入力欄は挙動が変わりやすい）。
     _syncNavKeyboard() {
-      if (!this._coarse) return;
       const r = this.active.r, c = this.active.c, el = this.editor;
-      const want = (this._isReadOnly(r, c) || this.colType(c) === 'checkbox') ? 'none' : (this.colCfg(c).inputMode || null);
+      const lock = (this._isReadOnly(r, c) || this.colType(c) === 'checkbox');
+      if (!this._coarse) { this._edInput.readOnly = lock; this._edMulti.readOnly = lock; return; }
+      const want = lock ? 'none' : (this.colCfg(c).inputMode || null);
       const cur = el.getAttribute('inputmode');
       if (want === cur) return;
       if ((want === 'none') !== (cur === 'none') && document.activeElement === el) { try { el.blur(); } catch (_) {} }
@@ -2795,6 +2799,7 @@
       if (this._isReadOnly(this.active.r, this.active.c)) { this._roAttempt(this.active.r, this.active.c, value); return; }  // 読み取り専用は編集モードに入らない（知らせだけ）
       const starting = this.mode !== 'edit';
       if (this._edInput.disabled) { this._edInput.disabled = false; this._edMulti.disabled = false; }
+      if (this._edInput.readOnly || this._edMulti.readOnly) { this._edInput.readOnly = false; this._edMulti.readOnly = false; }   // 読み取り専用・チェックのセルで付けた readonly（_syncNavKeyboard）を外す
       this._editByClick = false;   // クリックで開いた印（openOnClick の所で立て直す）。キー/F2 で始めた編集は立たない
       if (starting && !this._keepMarquee) this.clearCopyMarquee();   // 編集開始でコピー/カットのマーキー（点線）を消す（Excel 流）。クリックで開いた時は残す（_beginEdit の quiet）
       this.mode = 'edit';
@@ -4783,6 +4788,9 @@
       }
       // Space: チェックボックス列ならトグル（テキスト列はそのまま入力に流す）
       if (e.key === ' ' && this.colType(this.active.c) === 'checkbox') { e.preventDefault(); this._toggleCheckbox(this.active.r, this.active.c); return; }
+      // 読み取り専用のセルで印字できるキー＝打とうとした、を keydown で知らせる。隠れた入力欄が readonly（パソコン・_syncNavKeyboard）だと
+      // 文字が入らず beforeinput（いつもの知らせの元）が来ない環境がある。beforeinput も来た時は _roAttempt の 300ms の間引きで1回になる。
+      if (this.editor.readOnly && e.key.length === 1 && !ctrl && !e.altKey && this._isReadOnly(this.active.r, this.active.c)) this._roAttempt(this.active.r, this.active.c, e.key);
       switch (e.key) {
         case 'ArrowUp': e.preventDefault(); this.setActive(this._stepRowM(this.active.r, this.active.c, -1), this.active.c); return;
         case 'ArrowDown': e.preventDefault(); this.setActive(this._stepRowM(this.active.r, this.active.c, 1), this.active.c); return;
