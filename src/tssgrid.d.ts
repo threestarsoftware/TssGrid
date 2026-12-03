@@ -590,7 +590,8 @@ export declare class TssGrid {
   /** 並べ替え解除（入力順に戻す）。 */
   clearSort(): void;
   isSorted(): boolean;
-  /** 非破壊フィルタ。pred(row, masterIndex, src)=>boolean、または { col: 値|fn }。 */
+  /** 非破壊フィルタ。pred(row, masterIndex, src)=>boolean、または { col: 値|fn }。
+   *  minSpareRows の末尾の空の入力行は条件に関係なく残る（絞り込んだまま打てる・打てば次の空の行が足される・打った行／貼って増えた行はその場では消さない）。 */
   filter(pred: ((row: any[], masterIndex: number, src: any) => boolean) | Record<string, any>): void;
   /** フィルタ解除（フィルタ中に編集/追加した行も含め全部戻る）。 */
   clearFilter(): void;

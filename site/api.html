@@ -343,7 +343,8 @@ setData で解除。AG Grid の Infinite Row Model 相当を push プリミテ�
 <div class="api-m"><code class="sig">sortRows(cmp: (a: any[], b: any[]) =&gt; number): void</code><p>比較関数で並べ替え。</p></div>
 <div class="api-m"><code class="sig">clearSort(): void</code><p>並べ替え解除（入力順に戻す）。</p></div>
 <div class="api-m"><code class="sig">isSorted(): boolean</code></div>
-<div class="api-m"><code class="sig">filter(pred: ((row: any[], masterIndex: number, src: any) =&gt; boolean) | Record&lt;string, any&gt;): void</code><p>非破壊フィルタ。pred(row, masterIndex, src)=&gt;boolean、または { col: 値|fn }。</p></div>
+<div class="api-m"><code class="sig">filter(pred: ((row: any[], masterIndex: number, src: any) =&gt; boolean) | Record&lt;string, any&gt;): void</code><p>非破壊フィルタ。pred(row, masterIndex, src)=&gt;boolean、または { col: 値|fn }。
+minSpareRows の末尾の空の入力行は条件に関係なく残る（絞り込んだまま打てる・打てば次の空の行が足される・打った行／貼って増えた行はその場では消さない）。</p></div>
 <div class="api-m"><code class="sig">clearFilter(): void</code><p>フィルタ解除（フィルタ中に編集/追加した行も含め全部戻る）。</p></div>
 <div class="api-m"><code class="sig">isFiltered(): boolean</code></div>
 <div class="api-m"><code class="sig">getAllRows(opts?: GetRowsOptions): Record&lt;string, any&gt;[]</code><p>フィルタ中でも全行（マスタ）を取得（`{ typed: true }` は getRows と同じ）。</p></div>

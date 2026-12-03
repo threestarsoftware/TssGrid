@@ -17,7 +17,12 @@
  *  列定義: filterSplit（1つのセルに複数の値がある列。例 columns:[{ data:'skills', filterSplit:',' }]）＝
  *        「値を選択」の一覧は分けた値を重複なしで並べ、チェックした値のどれかを含む行を残す（OR）。部分/前方一致はセルの文字全体に対して。
  *        文字列/正規表現で分ける（分けた値の前後の空白は取る）か、(値, 行) => 配列 の関数。
- *  API: setValues(列, [値,...]|null)（列の「値を選択」条件を差込/解除）。setData 後も active 条件は再適用される。
+ *  日付の列（type:'date'）: 「値を選択」に 年／年月／年月日 の切り替え（まとめる単位）。最初は列の unit（年月の列は 年／年月・年の列は切り替え無し）。
+ *        チェックした年（年月）に入る行を残す。一覧は古い順・(空白) は最後。列の単位の時は列の format（文字のパターン）で見せる。
+ *  時間の列（type:'time'）: 同じく 時／分／時分（9時台・毎時0分・09:30）。
+ *  範囲: 数・日付・時間の列は「範囲」モード（〜以上・〜以下・片方だけ可）。打った文字は表のセルと同じ読み方。日付は打った細かさで比べる（2026/01〜2026/03＝1月1日〜3月31日）。空のセルは外す。
+ *  API: setValues(列, [値,...]|null, { level }?)（列の「値を選択」条件を差込/解除。日付・時間の列は level:'year'|'month'|'day'|'hour'|'minute'|'hm' で単位＝値は '2026'・'2026-01'・'09'・'30' の形）。
+ *       setRange(列, { min, max }|null)（範囲。読めない値は false）。setData 後も active 条件は再適用される。
  *  メモ: 値候補はマスタ全行(_allRows)から集計＝絞り込み中でも全値が出る。grid.filter() は履歴クリア（コア仕様）。
  */
 (function (root) {
@@ -72,11 +77,70 @@
         return out.length ? out : [''];
       }
 
+      // まとめる単位（日付・時間の列）。年月日の列＝年／年月／年月日・年月の列＝年／年月・年の列＝無し／時間の列＝時／分／時分。
+      // 最後の要素が列の単位（最初に選ばれる）。それ以外の列は null（切り替え無し）。
+      const LEVEL_LEN = { year: 4, month: 7, day: 10 };
+      const LEVEL_LABEL = { year: '年', month: '年月', day: '年月日', hour: '時', minute: '分', hm: '時分' };
+      const RE_DATE = /^\d{4}(-\d{2}){0,2}$/, RE_TIME = /^(\d{2}):(\d{2})(?::\d{2})?$/;
+      const colT = c => (grid.colType ? grid.colType(c) : '');
+      function levelsOf(c) {
+        const t = colT(c);
+        if (t === 'time') return ['hour', 'minute', 'hm'];
+        if (t !== 'date') return null;
+        const u = grid._dateUnit ? grid._dateUnit(c) : 'day';
+        return u === 'year' ? null : u === 'month' ? ['year', 'month'] : ['year', 'month', 'day'];
+      }
+      function unitLevel(c) { const ls = levelsOf(c); return ls ? ls[ls.length - 1] : null; }
+      // 値 → その単位の頭（'2026-01-15' → 年 '2026'／年月 '2026-01'・'09:30' → 時 '09'／分 '30'／時分 '09:30'）。形の違う値（打ち間違いを残した等）はそのまま。
+      function dkey(v, level) {
+        const s = v == null ? '' : String(v);
+        if (!level) return s;
+        if (LEVEL_LEN[level]) return (!RE_DATE.test(s) || s.length < LEVEL_LEN[level]) ? s : s.slice(0, LEVEL_LEN[level]);
+        const m = RE_TIME.exec(s); if (!m) return s;
+        return level === 'hour' ? m[1] : level === 'minute' ? m[2] : m[1] + ':' + m[2];
+      }
+      // 一覧の見せ方。日付の列の単位＝列の format（文字のパターン）か保存の形／粗い単位＝2026年・2026年1月／時間＝9時・0分・09:30。
+      function levelLabel(c, k, level) {
+        if (k === '') return k;
+        if (level === 'hour') return /^\d{2}$/.test(k) ? (+k) + '時' : k;
+        if (level === 'minute') return /^\d{2}$/.test(k) ? (+k) + '分' : k;
+        if (level === 'hm' || !RE_DATE.test(k)) return k;
+        if (level === unitLevel(c)) {
+          const f = grid.colCfg(c).format;
+          const G = grid.constructor; if (typeof f === 'string' && G && G._applyDatePattern) { try { return G._applyDatePattern(k, f); } catch (_) {} }
+          return k;
+        }
+        return level === 'year' ? k.slice(0, 4) + '年' : k.slice(0, 4) + '年' + (+k.slice(5, 7)) + '月';
+      }
+
+      // 範囲（数・日付・時間の列）。打った文字を表のセルと同じ読み方で値にする（数＝カンマ等可／日付＝2026/1・202601・2026年1月 等／時間＝9:00・９：００）。
+      // 日付は打った細かさで比べる（年月日の列に 2026/01〜2026/03 ＝1月1日〜3月31日）。読めない＝undefined、空＝null。
+      const canRange = c => { const t = colT(c); return t === 'number' || t === 'date' || t === 'time'; };
+      function parseBound(c, text) {
+        const s = String(text == null ? '' : text).trim(); if (s === '') return null;
+        const G = grid.constructor, t = colT(c);
+        if (t === 'number') { const n = G._parseNumber ? G._parseNumber(s, grid.colCfg(c)) : null; const v = G.toNum(n != null ? n : s); return v == null ? undefined : v; }
+        if (t === 'time') { const v = G._parseTime(s); return v == null ? undefined : v; }
+        for (const u of ['day', 'month', 'year']) { const v = G._parseDate(s, u); if (v != null && v !== '') return v; }
+        return undefined;
+      }
+      function inRange(c, raw, a) {
+        if (raw === '' || raw == null) return false;                       // 空のセルは範囲で絞ると外す（Excel と同じ）
+        const t = colT(c);
+        if (t === 'number') { const n = grid.constructor.toNum(raw); if (n == null) return false; return (a.min == null || n >= a.min) && (a.max == null || n <= a.max); }
+        const s = String(raw);
+        if (t === 'time') { if (!RE_TIME.test(s)) return false; return (a.min == null || s >= a.min) && (a.max == null || s.slice(0, a.max.length) <= a.max); }
+        if (!RE_DATE.test(s)) return false;
+        return (a.min == null || s.slice(0, a.min.length) >= a.min) && (a.max == null || s.slice(0, a.max.length) <= a.max);
+      }
+
       // マスタ全行（フィルタ中でも全件）から列 c の重複なし値（出現順）。filterSplit の列は分けた値で。
-      function distinctValues(c) {
+      // 日付の列（level 付き）は単位でまとめ、古い順（(空白) は最後）。
+      function distinctValues(c, level) {
         const rows = grid._allRows || grid.data, seen = new Set(), out = [];
         const add = v => { if (!seen.has(v)) { seen.add(v); out.push(v); } };
-        for (const row of rows) { const ps = parts(c, row); if (ps) ps.forEach(add); else add(String(row[c])); }
+        for (const row of rows) { const ps = parts(c, row); if (ps) ps.forEach(add); else add(level ? dkey(row[c], level) : String(row[c])); }
+        if (level || colT(c) === 'date' || colT(c) === 'time') out.sort((a, b) => (a === '') - (b === '') || (a < b ? -1 : a > b ? 1 : 0));   // 日付の列（年の列も）は古い順
         return out;
       }
 
@@ -90,8 +154,10 @@
           const a = active[c], v = String(row[c]);
           if (a instanceof Set) {                                            // 値を選択（大小区別の完全一致）
             const ps = parts(c, row);
+            if (a.level) return a.has(dkey(row[c], a.level));                 // 日付・時間の列を単位でまとめた＝その年（年月・時・分）に入る行
             return ps ? ps.some(p => a.has(p)) : a.has(v);                   // filterSplit の列＝チェックした値のどれかを含む行（OR）
           }
+          if (a.mode === 'range') return inRange(c, row[c], a);             // 範囲（数・日付・時間）
           const hay = norm(v), q = norm(a.q);                                // テキスト一致（既定 大小無視・caseSensitive で区別）
           return a.mode === 'prefix' ? hay.startsWith(q) : hay.indexOf(q) >= 0;
         });
@@ -106,11 +172,29 @@
       // 外部API: 列の「値を選択」条件を差し込む/外す（data キー or index）。
       //   values=配列 → その値だけ許可（完全一致・列間AND・手で付けたのと同じ扱い＝漏斗印も点灯）。
       //   values=null → その列の条件を解除。データに無い値は一致しないだけ（エラーにしない）。
-      function setValues(col, values) {
+      function setValues(col, values, o) {
         const c = resolveCol(col);
         if (c < 0) return false;
         if (values == null) delete active[c];
-        else active[c] = new Set((Array.isArray(values) ? values : [values]).map(String));
+        else {
+          const s = new Set((Array.isArray(values) ? values : [values]).map(String));
+          const ls = levelsOf(c), lv = o && o.level;
+          if (ls && lv && ls.indexOf(lv) >= 0) s.level = lv; else if (ls) s.level = unitLevel(c);   // 日付の列は単位を持たせる（省略＝列の単位）
+          active[c] = s;
+        }
+        apply();
+        return true;
+      }
+
+      // 外部API: 範囲で絞る（数・日付・時間の列）。{ min, max }（片方だけ可・表のセルと同じ読み方）／null で解除。読めない値は false。
+      function setRange(col, r) {
+        const c = resolveCol(col);
+        if (c < 0 || !canRange(c)) return false;
+        if (r == null) { delete active[c]; apply(); return true; }
+        const mn = parseBound(c, r.min), mx = parseBound(c, r.max);
+        if (mn === undefined || mx === undefined) return false;
+        if (mn == null && mx == null) delete active[c];
+        else active[c] = { mode: 'range', min: mn, max: mx, rawMin: r.min == null ? '' : String(r.min), rawMax: r.max == null ? '' : String(r.max) };
         apply();
         return true;
       }
@@ -132,29 +216,42 @@
 
       // ---- ポップアップ ----
       function closePop() { if (pop) { pop.remove(); pop = null; popCol = -1; } }
+      // 範囲の欄の例（列の形に合わせる）
+      function rangeHint(c) {
+        const t = colT(c);
+        if (t === 'number') return '数';
+        if (t === 'time') return '9:00';
+        const u = grid._dateUnit ? grid._dateUnit(c) : 'day';
+        return u === 'year' ? '2026' : u === 'month' ? '2026/01' : '2026/01/01';
+      }
       function openPop(c, anchor) {
         closePop();
         popCol = c;
-        const vals = distinctValues(c);
         const cur = active[c];
         const curMode = (cur && !(cur instanceof Set)) ? cur.mode : 'set';   // 現在の条件からモードを復元
-        const allowed = (cur instanceof Set) ? cur : new Set(vals);          // 「値を選択」モードのチェック初期状態（未設定=全許可）
+        const levels = levelsOf(c);                                           // 日付・時間の列＝まとめる単位の切り替え
+        let level = levels ? ((cur instanceof Set && cur.level) || unitLevel(c)) : null;
+        let vals = distinctValues(c, level);
+        const listHTML = () => {
+          const allowed = (cur instanceof Set && cur.level === level) ? cur : new Set(vals);   // 「値を選択」のチェック初期状態（未設定・単位を変えた＝全許可）
+          return vals.map(v => '<label><input type="checkbox" value="' + esc(v) + '"' + (allowed.has(v) ? ' checked' : '') + '><span>' + (v === '' ? '(空白)' : esc(levelLabel(c, v, level))) + '</span></label>').join('');
+        };
         pop = document.createElement('div');
-        pop.className = 'tg-filter-pop';
+        pop.className = 'tg-filter-pop' + (canRange(c) ? ' tg-filter-wide' : '');
         pop.innerHTML =
-          '<div class="tg-filter-mode"><a data-mode="set">値を選択</a><a data-mode="contains">部分一致</a><a data-mode="prefix">前方一致</a></div>' +
+          '<div class="tg-filter-mode"><a data-mode="set">値を選択</a>' + (canRange(c) ? '<a data-mode="range">範囲</a>' : '') + '<a data-mode="contains">部分一致</a><a data-mode="prefix">前方一致</a></div>' +
+          (levels ? '<div class="tg-filter-level">' + levels.map(l => '<a data-level="' + l + '">' + LEVEL_LABEL[l] + '</a>').join('') + '</div>' : '') +
           '<div class="tg-filter-text"><input type="text" placeholder="文字を入力…"></div>' +
+          (canRange(c) ? '<div class="tg-filter-range"><input type="text" data-r="min" placeholder="' + rangeHint(c) + '"><span>以上</span><input type="text" data-r="max" placeholder="' + rangeHint(c) + '"><span>以下</span></div>' : '') +
           '<div class="tg-filter-search"><input type="text" placeholder="値を検索…"></div>' +
           '<div class="tg-filter-tools"><a data-act="all">すべて</a> / <a data-act="none">解除</a></div>' +
-          '<div class="tg-filter-list">' +
-          vals.map(v => '<label><input type="checkbox" value="' + esc(v) + '"' + (allowed.has(v) ? ' checked' : '') + '><span>' + (v === '' ? '(空白)' : esc(v)) + '</span></label>').join('') +
-          '</div>' +
+          '<div class="tg-filter-list">' + listHTML() + '</div>' +
           '<div class="tg-filter-btns"><button data-act="apply">適用</button><button data-act="clear">クリア</button></div>';
         document.body.appendChild(pop);
         tssTheme(pop, grid.root);   // 表の色・テーマを小窓へ
         // 位置（アンカーの下・はみ出しは画面内へ）
         const r = anchor.getBoundingClientRect();
-        const pw = 220, ph = Math.min(320, pop.offsetHeight || 300);
+        const pw = canRange(c) ? 256 : 220, ph = Math.min(320, pop.offsetHeight || 300);
         let left = r.left, top = r.bottom + 2;
         if (left + pw > window.innerWidth - 6) left = window.innerWidth - pw - 6;
         if (top + ph > window.innerHeight - 6) top = Math.max(6, r.top - ph - 2);
@@ -164,21 +261,34 @@
         const list = pop.querySelector('.tg-filter-list');
         const textBox = pop.querySelector('.tg-filter-text');
         const textInput = textBox.querySelector('input');
+        const rangeBox = pop.querySelector('.tg-filter-range');
+        const rangeMin = rangeBox && rangeBox.querySelector('[data-r=min]'), rangeMax = rangeBox && rangeBox.querySelector('[data-r=max]');
 
         // モード切替: 'set'=値チェックリスト／'contains'|'prefix'=テキスト入力。表示を出し分ける。
         let mode = curMode;
         function showMode(m) {
           mode = m;
           pop.querySelectorAll('.tg-filter-mode a').forEach(a => a.classList.toggle('on', a.dataset.mode === m));
-          const isSet = m === 'set';
-          textBox.style.display = isSet ? 'none' : '';
+          const isSet = m === 'set', isRange = m === 'range';
+          textBox.style.display = (isSet || isRange) ? 'none' : '';
+          if (rangeBox) rangeBox.style.display = isRange ? '' : 'none';
           pop.querySelector('.tg-filter-search').style.display = isSet ? '' : 'none';
           pop.querySelector('.tg-filter-tools').style.display = isSet ? '' : 'none';
           list.style.display = isSet ? '' : 'none';
-          (isSet ? search : textInput).focus();
+          const lv = pop.querySelector('.tg-filter-level'); if (lv) lv.style.display = isSet ? '' : 'none';
+          (isSet ? search : isRange ? rangeMin : textInput).focus();
         }
+        // 日付の列: 単位（年／年月／年月日）を変えたら一覧を作り直す（前の単位のチェックは引き継がない＝全部チェック）
+        function showLevel(l) {
+          level = l; vals = distinctValues(c, level);
+          pop.querySelectorAll('.tg-filter-level a').forEach(a => a.classList.toggle('on', a.dataset.level === l));
+          list.innerHTML = listHTML(); search.value = '';
+        }
+        pop.querySelectorAll('.tg-filter-level a').forEach(a => a.onclick = () => showLevel(a.dataset.level));
+        if (levels) pop.querySelectorAll('.tg-filter-level a').forEach(a => a.classList.toggle('on', a.dataset.level === level));
         pop.querySelectorAll('.tg-filter-mode a').forEach(a => a.onclick = () => showMode(a.dataset.mode));
-        if (curMode !== 'set') textInput.value = cur.q;
+        if (curMode === 'range') { rangeMin.value = cur.rawMin || ''; rangeMax.value = cur.rawMax || ''; }
+        else if (curMode !== 'set') textInput.value = cur.q;
         showMode(curMode);
 
         search.oninput = () => {
@@ -191,7 +301,13 @@
           if (mode === 'set') {
             const checked = [...list.querySelectorAll('input:checked')].map(cb => cb.value);
             if (checked.length === vals.length) delete active[c];        // 全選択＝この列は無条件
-            else active[c] = new Set(checked);
+            else { const s = new Set(checked); if (level) s.level = level; active[c] = s; }
+          } else if (mode === 'range') {
+            const mn = parseBound(c, rangeMin.value), mx = parseBound(c, rangeMax.value);
+            rangeMin.classList.toggle('tg-filter-bad', mn === undefined); rangeMax.classList.toggle('tg-filter-bad', mx === undefined);
+            if (mn === undefined || mx === undefined) return;               // 読めない＝赤くして閉じない
+            if (mn == null && mx == null) delete active[c];                 // 両方空＝無条件
+            else active[c] = { mode: 'range', min: mn, max: mx, rawMin: rangeMin.value.trim(), rawMax: rangeMax.value.trim() };
           } else {
             const q = textInput.value.trim();
             if (!q) delete active[c]; else active[c] = { mode: mode, q: q };   // 空欄＝無条件
@@ -200,6 +316,7 @@
         }
         pop.querySelector('[data-act=apply]').onclick = doApply;
         textInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doApply(); } });
+        if (rangeBox) [rangeMin, rangeMax].forEach(inp => inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doApply(); } }));
         pop.querySelector('[data-act=clear]').onclick = () => { delete active[c]; closePop(); apply(); };
       }
 
@@ -236,6 +353,7 @@
         name: 'filter',
         clearAll: () => grid.clearAllFilters(),
         setValues: setValues,
+        setRange: setRange,
         destroy: function () {
           closePop();
           grid.table.removeEventListener('mousedown', onHeadClick, true);

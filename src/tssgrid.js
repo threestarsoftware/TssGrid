@@ -776,7 +776,10 @@
       this._metaSyncFromView();   // 既存ビューの編集(rowH/整列/RO)を ref へ退避
       this._filterFn = fn;
       const view = [], vsrc = this._allSrc ? [] : null;
-      for (let i = 0; i < this._allRows.length; i++) { const row = this._allRows[i], src = this._allSrc ? this._allSrc[i] : undefined; if (fn(row, i, src)) { view.push(row); if (vsrc) vsrc.push(src); } }
+      // minSpareRows の末尾の空の入力行は条件に関係なく残す（絞り込み中も新しい行を打てる）。途中の空の行は今までどおり条件で振り分ける。
+      let tail = this._allRows.length;
+      if (this.minSpareRows) while (tail > 0 && this._allRows[tail - 1].every(v => v === '')) tail--;
+      for (let i = 0; i < this._allRows.length; i++) { const row = this._allRows[i], src = this._allSrc ? this._allSrc[i] : undefined; if (i >= tail || fn(row, i, src)) { view.push(row); if (vsrc) vsrc.push(src); } }
       this._src = vsrc; this._metaApply(view); this._unsortedData = null;
       this.history.clear();   // ビューindex基準の履歴がフィルタ境界を跨ぐと不整合＝境界で履歴クリア（v1）
       this.buildTable();
@@ -3346,26 +3349,36 @@
     // 追加した空行数を返す（pushCmd が履歴コマンドに畳み込んで undo/redo で戻す／足すため）。
     _ensureSpare() {
       if (this._renderPaused) { this._renderDirty = true; return 0; }   // バッチ描画中は保留→resume でまとめて確保
-      if (!this.minSpareRows || this._allRows || !this.dataComplete) return 0;   // フィルタ中/遅延ロード中(PENDING tail)は末尾の自動空行を足さない
+      if (!this.minSpareRows || !this.dataComplete) return 0;   // 遅延ロード中(PENDING tail)は末尾の自動空行を足さない。絞り込み中は足す（全件の最後にも足す＝_pushSpareRow）
       let empties = 0;
       for (let r = this.ROWS - 1; r >= 0; r--) { if (this._rowEmpty(r)) empties++; else break; }
       let added = 0;
-      while (empties < this.minSpareRows && (!this.maxRows || this.ROWS < this.maxRows)) { this.data.push(new Array(this.COLS).fill('')); this.rowH.push(undefined); if (this._src) this._src.push({}); this.ROWS++; empties++; added++; }   // maxRows で天井打ち（スペア行も超えない）
+      while (empties < this.minSpareRows && (!this.maxRows || this._masterRowCount() < this.maxRows)) { this._pushSpareRow(); empties++; added++; }   // maxRows で天井打ち（スペア行も超えない）
       if (added && this.table) { this.buildTable(); this.setActive(this.active.r, this.active.c); }
       return added;
     }
     // pushCmd の undo/redo 用: minSpareRows で自動追加された末尾空行 n 行を、編集の取消/やり直しと一緒に外す/戻す。
     _addSpareRows(n) {
       if (!n) return;
-      for (let k = 0; k < n; k++) { this.data.push(new Array(this.COLS).fill('')); this.rowH.push(undefined); if (this._src) this._src.push({}); }
-      this.ROWS += n; this.buildTable();
+      for (let k = 0; k < n; k++) this._pushSpareRow();
+      this.buildTable();
     }
     _removeSpareRows(n) {
       if (!n) return;
       n = Math.min(n, this.ROWS - 1);   // 最低1行は残す（防御）
+      const gone = this.data.slice(this.ROWS - n);
       this.data.length -= n; this.rowH.length -= n; if (this._src) this._src.length -= n;
-      this.ROWS -= n; this.buildTable();
+      this.ROWS -= n;
+      if (this._allRows) for (const ref of gone) { const i = this._allRows.lastIndexOf(ref); if (i >= 0) { this._allRows.splice(i, 1); if (this._allSrc) this._allSrc.splice(i, 1); } }   // 絞り込み中は全件からも外す
+      this.buildTable();
     }
+    // 末尾に空の入力行を1行足す（絞り込み中は全件の最後にも同じ行を足す＝外した時の並びでも最後）
+    _pushSpareRow() {
+      const row = new Array(this.COLS).fill(''), src = this._src ? {} : null;
+      this.data.push(row); this.rowH.push(undefined); if (src) this._src.push(src); this.ROWS++;
+      if (this._allRows) { this._allRows.push(row); if (this._allSrc) this._allSrc.push(src || {}); }
+    }
+    _masterRowCount() { return this._allRows ? this._allRows.length : this.ROWS; }
     // 構造変更を実行＋履歴に積む共通処理。doIt/undoIt は冪等（redo で再実行される）。
     _structCmd(doIt, undoIt, selAfterFn, selBefore, info) {
       // 挿入/削除の「前」フック。false で中止（履歴にも積まない）。redo では呼ばれない（確定済みの再実行）。
