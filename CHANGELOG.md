@@ -3,6 +3,11 @@
 TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) 準拠（ゆるめ）。
 数値は特記なき限り**自社調べ**（headless Chrome / Windows 11・環境差あり）。
 
+## [0.1.65] - 2026-12-05
+
+### 修正
+- 0.1.64 の「選ぶ列をクリックした直後の Ctrl+V」が、Chrome（実機）ではまだ貼れなかったのを直した。Chrome は文字を打てない要素（`<select>`・ボタン）にフォーカスがある時、paste を `<select>` でなく body に送るため、`<select>` に付けた受け口が呼ばれていなかった。今は document で受けて、`<select>` が出ていてフォーカスを持つ時だけ表へ貼る。TssCombo・TssCascade は 0.1.64 から document で受けているので、フォーカスが小窓のボタン等にあっても貼れる。jimu の報告。
+
 ## [0.1.64] - 2026-12-05
 
 ### 追加

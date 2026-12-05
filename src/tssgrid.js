@@ -4256,7 +4256,8 @@
         this._cancelSelect();   // 値を変えずに閉じる（_openCtxMenu の確定に任せると変わらない値を確定して undo が1つ増える）
         this._openCtxMenu(td, e.clientX, e.clientY);
       });
-      this.select.addEventListener('paste', (e) => { if (this.select.style.display !== 'none') this._pasteOverPicker(e); });
+      // 貼り付けは document で受ける: Chrome は文字を打てない要素（<select>・ボタン）にフォーカスがある時、paste を body に送る＝select には来ない。
+      this._on(document, 'paste', (e) => { if (this.select.style.display !== 'none' && document.activeElement === this.select) this._pasteOverPicker(e); }, true);
       this.select.addEventListener('blur', () => { if (!this._refocusSel && this.mode === 'edit' && this.select.style.display !== 'none') this._commitSelect(); });
       // 選択肢を選んだら即確定（移動はしない＝Excel と同様にそのセルに留まる）。
       // ネイティブの一覧で Enter/クリック確定すると change のみ発火し keydown(Enter) が来ないため、
