@@ -18,6 +18,10 @@ declare namespace TssTime {
     openOnClick?: boolean;
     /** セル右端の目印（既定 '🕐'）。 */
     icon?: string;
+    /** 選べる時刻の範囲 'HH:MM'（例 `min: '08:00', max: '22:00'`）。外の時・分は灰色で選べない（「現在」も範囲の端へ寄せる）。
+     *  TssCalendar の min/max と同じくピッカーの上だけ＝打った値・貼った値まで止めたい時は列の validator で。日をまたぐ範囲は書けない。 */
+    min?: string;
+    max?: string;
     /** ポップアップに付ける任意クラス。 */
     className?: string;
   }

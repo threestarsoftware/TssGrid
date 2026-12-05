@@ -2797,6 +2797,17 @@
       try { this.onReadOnly([{ r, c, value: value != null ? value : this.data[r][c] }], 'edit'); } catch (_) {}
     }
     // クリックで開いた（openOnClick）編集で、まだ1文字も打っていない＝利用者には「セルを選んだだけ」
+    // 開いたプルダウン（<select>・ポップアップ型のカスタムエディタ）で選ぶ前の貼り付け＝開く前の値のまま閉じて、表へ貼る
+    // （nav の Ctrl+V と同じ＝何行でも・pasteAutoGrow も効く）。選ぶと即確定して閉じる型なので、開いている＝まだ選んでいない。
+    _pasteOverPicker(e) {
+      e.preventDefault(); e.stopPropagation();
+      if (this.select && this.select.style.display !== 'none') this._cancelSelect();
+      else if (this._customEditor && this._customCancel) this._customCancel();
+      if (!this.copyPaste) return;
+      const text = (e.clipboardData && e.clipboardData.getData('text')) || '';
+      const g = text ? TssGrid.parseTSV(text) : sharedClip;
+      if (g && g.length) this.pasteGrid(g);
+    }
     _clickOpenUntouched(ed) { return this.mode === 'edit' && !!this._editByClick && ed === this.editor && this.editor.value === this._editOpenValue; }
     toEdit(value, caretEnd) {
       if (this._isReadOnly(this.active.r, this.active.c)) { this._roAttempt(this.active.r, this.active.c, value); return; }  // 読み取り専用は編集モードに入らない（知らせだけ）
@@ -4236,6 +4247,16 @@
           else this.setActive(r, this._stepNavCol(r, c, 1));
         }
       });
+      // 開いた <select>（まだ選んでいない＝選べば change で即確定して閉じる）の右クリック・貼り付けは、文字の列のセルと同じく表へ。
+      // 一覧を開いて選んでいる途中は OS の一覧がキーとマウスを持つので、ここへは来ない。
+      this.select.addEventListener('contextmenu', (e) => {
+        if (!this.contextMenu || this.select.style.display === 'none') return;
+        const td = this.activeTd(); if (!td) return;
+        e.preventDefault();
+        this._cancelSelect();   // 値を変えずに閉じる（_openCtxMenu の確定に任せると変わらない値を確定して undo が1つ増える）
+        this._openCtxMenu(td, e.clientX, e.clientY);
+      });
+      this.select.addEventListener('paste', (e) => { if (this.select.style.display !== 'none') this._pasteOverPicker(e); });
       this.select.addEventListener('blur', () => { if (!this._refocusSel && this.mode === 'edit' && this.select.style.display !== 'none') this._commitSelect(); });
       // 選択肢を選んだら即確定（移動はしない＝Excel と同様にそのセルに留まる）。
       // ネイティブの一覧で Enter/クリック確定すると change のみ発火し keydown(Enter) が来ないため、
@@ -4553,7 +4574,19 @@
       this._customKeepHandle = !!ed.openOnClick;
       if (this._customKeepHandle) this._placeOverlays(); else this.fillhandle.style.display = 'none';
       let done = false;
-      const finish = () => { done = true; if (ed.close) { try { ed.close(); } catch (_) {} } this._customEditor = null; this._customCell = null; this._customKeepHandle = false; this.mode = 'nav'; };
+      // ポップアップ型（TssCombo・TssCascade 等）が開いている間の貼り付けは表へ（_pasteOverPicker）。フォーカスは共有 input か、
+      // body に出した小窓の中。小窓の中の文字欄（「その他」の自由入力など）と、ほかの表の中は対象外＝そのまま。
+      const onPaste = (e) => {
+        if (done) return;
+        const t = e.target;
+        if (t !== this.editor) {
+          if (!t || !t.closest || t.closest('.tssgrid')) return;
+          if (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName)) return;
+        }
+        this._pasteOverPicker(e);
+      };
+      document.addEventListener('paste', onPaste, true);
+      const finish = () => { done = true; document.removeEventListener('paste', onPaste, true); if (ed.close) { try { ed.close(); } catch (_) {} } this._customEditor = null; this._customCell = null; this._customKeepHandle = false; this.mode = 'nav'; };
       const commit = (val) => {
         if (done) return; finish();
         const before = this.snapSel(), changes = [];

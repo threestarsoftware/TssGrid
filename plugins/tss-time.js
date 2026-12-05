@@ -2,6 +2,8 @@
  *  時/分プルダウン方式（業務の任意時刻入力向き）。保存値は常に 24h 'HH:MM'（type:'time' と互換）。
  *  使い方（グリッド）: columns: [{ type:'time', editor: TssTime({ step:15 }) }]
  *  opts: step(分刻み,既定1) / hour12(AM/PM表示,既定false) / icon(既定 '🕐') / openOnClick(既定true) / className
+ *  opts.min / max: 選べる時刻の範囲 'HH:MM'（例 min:'08:00', max:'22:00'）。外の時・分は灰色で選べない（TssCalendar の min/max と同じ＝
+ *    ピッカーの上だけ。打った値・貼った値まで止めたい時は列の validator で）。日をまたぐ範囲（22:00〜05:00）は書けない。
  *  opts.inline: 既定 true＝本体の共有 input に乗る（時刻をそのまま直打ちでき・1文字目も落ちない・IME直打ちも効く／
  *    ピッカーはフォーカスを奪わずクリック補助に降りる）。inline:false で旧型（ピッカーにフォーカス）に戻せるが、
  *    **セルにいきなり打ち始めて上書き** ができなくなる（クリック/F2 で開いてから打つ）。
@@ -90,24 +92,32 @@
     var hour12 = !!opts.hour12;
     var pop = null, ref = null, done = false, outside = null, ictx = null;   // ictx: inline の ctx（共有 input が真実）
     var inline = opts.inline !== false;   // true=共有 input に乗る（直打ち可・矢印は本体に返す）／false=従来のフォーカス奪取型
+    // 範囲（分で持つ）。書いていない側は 0:00 / 23:59。
+    var lo = parseHM(opts.min), hi = parseHM(opts.max);
+    lo = lo ? lo.h * 60 + lo.m : 0; hi = hi ? hi.h * 60 + hi.m : 23 * 60 + 59;
+    function okT(h, m) { var t = h * 60 + m; return t >= lo && t <= hi; }
+    function okH(h) { return h * 60 + 59 >= lo && h * 60 <= hi; }   // その時に選べる分が1つでもあるか
 
-    function opt(val, label, sel) { return '<option value="' + val + '"' + (sel ? ' selected' : '') + '>' + label + '</option>'; }
+    function opt(val, label, sel, dis) { return '<option value="' + val + '"' + (sel ? ' selected' : '') + (dis ? ' disabled' : '') + '>' + label + '</option>'; }
+    function to24(h12, pm) { return pm ? (h12 === 12 ? 12 : h12 + 12) : (h12 === 12 ? 0 : h12); }
+    // cur: { h, m, pm }（どれも空可）。範囲の外は disabled（今の値は外でも選んだまま見せる＝勝手に変えない）
     function render(cur) {
       var h = cur ? cur.h : null, mi = cur ? cur.m : null;
+      var pm = cur && cur.pm != null ? cur.pm : (h != null ? h >= 12 : lo >= 12 * 60);
       // 時
       var hSel = '<select class="tss-time-h" aria-label="時"><option value=""></option>';
-      if (hour12) { for (var i = 1; i <= 12; i++) { var d24 = (h == null) ? null : ((h % 12) || 12); hSel += opt(i, i, d24 === i); } }
-      else { for (var j = 0; j <= 23; j++) hSel += opt(j, pad(j), h === j); }
+      if (hour12) { for (var i = 1; i <= 12; i++) { var d24 = (h == null) ? null : ((h % 12) || 12); hSel += opt(i, i, d24 === i, !okH(to24(i, pm))); } }
+      else { for (var j = 0; j <= 23; j++) hSel += opt(j, pad(j), h === j, !okH(j)); }
       hSel += '</select>';
-      // 分（step 刻み。現在値が刻みに無ければ補う）
+      // 分（step 刻み。現在値が刻みに無ければ補う）。時が決まっていれば、その時で範囲の外の分を灰色に
       var mins = []; for (var k = 0; k < 60; k += step) mins.push(k);
       if (mi != null && mins.indexOf(mi) < 0) { mins.push(mi); mins.sort(function (a, b) { return a - b; }); }
       var mSel = '<select class="tss-time-m" aria-label="分"><option value=""></option>';
-      for (var n = 0; n < mins.length; n++) mSel += opt(mins[n], pad(mins[n]), mi === mins[n]);
+      for (var n = 0; n < mins.length; n++) mSel += opt(mins[n], pad(mins[n]), mi === mins[n], h != null && !okT(h, mins[n]));
       mSel += '</select>';
-      // AM/PM
+      // AM/PM（範囲に午前／午後が1時間も無ければ灰色）
       var aSel = '';
-      if (hour12) { var pm = h != null && h >= 12; aSel = '<select class="tss-time-ap" aria-label="午前/午後">' + opt('AM', 'AM', !pm) + opt('PM', 'PM', pm) + '</select>'; }
+      if (hour12) aSel = '<select class="tss-time-ap" aria-label="午前/午後">' + opt('AM', 'AM', !pm, lo >= 12 * 60) + opt('PM', 'PM', pm, hi < 12 * 60) + '</select>';
       pop.innerHTML = '<div class="tss-time-row">' + hSel + '<span class="tss-time-sep">:</span>' + mSel + aSel + '</div>'
         + '<div class="tss-time-btns"><button type="button" class="tss-time-now">現在</button><button type="button" class="tss-time-ok">決定</button></div>';
     }
@@ -126,9 +136,25 @@
       if (hour12 && aS) return (+hS.value) + ':' + pad(+mS.value) + ' ' + aS.value;
       return readValue();
     }
+    // 時・午前午後を選び直した: 分を選び直せるように描き直す。今の分がその時で範囲の外なら、範囲の中で一番近い分へ寄せる
+    function rerender() {
+      var hS = pop.querySelector('.tss-time-h'), mS = pop.querySelector('.tss-time-m'), aS = pop.querySelector('.tss-time-ap');
+      var pm = aS ? aS.value === 'PM' : null;
+      var h = hS.value === '' ? null : (hour12 ? to24(+hS.value, pm) : +hS.value), m = mS.value === '' ? null : +mS.value;
+      if (h != null && !okH(h)) h = null;   // 午前午後を替えて時が外へ出た
+      if (h != null && m != null && !okT(h, m)) {
+        var best = null;
+        for (var k = 0; k < 60; k += step) if (okT(h, k) && (best == null || Math.abs(k - m) < Math.abs(best - m))) best = k;
+        m = best;
+      }
+      var fc = document.activeElement && pop.contains(document.activeElement) ? document.activeElement.className : '';
+      render({ h: h, m: m, pm: pm });
+      if (fc) { var f = pop.querySelector('.' + fc.split(' ')[0]); if (f) try { f.focus(); } catch (e) {} }   // 描き直しで消えた select のフォーカスを戻す（inline でない型のキー操作用）
+    }
     function setNow() {
       var d = new Date(), m = Math.round(d.getMinutes() / step) * step; if (m >= 60) m = 60 - step;
-      render({ h: d.getHours(), m: m });
+      var t = Math.min(hi, Math.max(lo, d.getHours() * 60 + m));   // 範囲の外なら端へ
+      render({ h: Math.floor(t / 60), m: t % 60 });
       mirrorToInput();   // inline: 現在ボタンの結果も共有 input へ
     }
     // inline のとき、select の内容を共有 input に流し込む（確定はしない）。これで「打つ」と「選ぶ」が input に集約。
@@ -153,7 +179,11 @@
       pop.addEventListener('mousedown', function (e) { if (e.target.tagName !== 'SELECT') e.preventDefault(); });
       pop.addEventListener('click', onClick);
       pop.addEventListener('keydown', onKey);
-      pop.addEventListener('change', function (e) { if (e.target.tagName === 'SELECT') mirrorToInput(); });   // inline: select を選んだら共有 input に反映（打鍵と集約）
+      pop.addEventListener('change', function (e) {
+        if (e.target.tagName !== 'SELECT') return;
+        if (!e.target.classList.contains('tss-time-m')) rerender();   // 時・午前午後: 選べる分が変わる
+        mirrorToInput();
+      });   // inline: select を選んだら共有 input に反映（打鍵と集約）
       render(parseHM(value)); placer = tssPlace(pop, tssAnchor(anchor, ctx), { onLost: ctx ? null : cancel });
       ref = { pick: onPick, cancel: onCancel };
       if (inline && ictx && ictx.inline) { if (ictx.setPopup) ictx.setPopup(pop); return; }   // 表の中の inline だけ本体に任せる（openAt＝単体は下で自分で外側を見る）   // inline: ポップアップを本体に登録＝select へフォーカスが移っても編集を閉じない。外側クリック/フォーカスは本体が持つ（打ち続けられる）

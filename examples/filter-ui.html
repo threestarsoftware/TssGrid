@@ -8,12 +8,12 @@
 <link rel="stylesheet" href="../plugins/tss-filter.css">
 <style>
   body { font-family: "Meiryo UI", "Meiryo", "Segoe UI", sans-serif; margin: 0; background: #eef1f5; color: #1f2733; }
-  .wrap { max-width: 760px; margin: 0 auto; padding: 22px 20px 60px; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 22px 20px 60px; }
   h1 { font-size: 18px; margin: 4px 0 2px; }
   .pill { display:inline-block; background:#1573c0; color:#fff; border-radius:10px; padding:1px 9px; font-size:12px; vertical-align:2px; }
-  .note { background:#fff; border:1px solid #dde3ea; border-radius:8px; padding:11px 15px; font-size:12.5px; max-width:680px; color:#445; line-height:1.7; }
+  .note { background:#fff; border:1px solid #dde3ea; border-radius:8px; padding:11px 15px; font-size:12.5px; max-width:800px; color:#445; line-height:1.7; }
   .note b{ color:#1573c0; } code{ background:#eef2f6; padding:0 4px; border-radius:3px; }
-  .bar { margin:12px 0; display:flex; gap:8px; align-items:center; font-size:12.5px; }
+  .bar { margin:12px 0; display:flex; flex-wrap:wrap; gap:8px; align-items:center; font-size:12.5px; }
   .bar button { font:inherit; font-size:12.5px; padding:5px 12px; border:1px solid #cbd2dc; background:#fff; border-radius:6px; cursor:pointer; }
   .bar button:hover { border-color:#1573c0; color:#1573c0; }
   .panel { background:#fff; border:1px solid #e2e7ee; border-radius:10px; padding:14px 16px; box-shadow:0 1px 3px rgba(20,40,80,.05); }
@@ -28,12 +28,18 @@
   各見出しの<b>ロート（漏斗）アイコン</b>をクリック → ポップアップ上部の<b>モード切替</b>で <b>「値を選択」（Excel風チェックリスト）／「部分一致」／「前方一致」</b>を選べます（列ごと独立・<code>plugins/tss-filter.js</code>＋<code>.css</code>）。複数列の条件は <b>AND</b>。中身は<b>コアの非破壊 <code>filter()</code> を呼ぶだけ</b>＝フィルタ中の編集も消えません。値候補は<b>マスタ全行から集計</b>（絞り込み中でも全値が出る）。部分/前方一致は既定で大小無視（<code>caseSensitive</code> で切替）。
   </div>
   <div class="note" style="margin-top:8px">
+  <b>日付・時間・数の列</b>（入社日・出社・給与）にはモードが1つ増えて<b>「範囲」</b>（〜以上／〜以下・片方だけでも可）。日付の列は「値を選択」で<b>単位</b>を <b>年／年月／年月日</b> から選べ（入社日を「年」にすると 2015年〜2025年 の11個にまとまる）、時間の列は <b>時／分／時分</b>（「時」で 9時 だけ＝9時台、「分」で 0分 だけ＝何時でも0分）。範囲の欄は表に打つのと同じ読み方（<code>2020/4</code>・<code>202004</code>・<code>9:00</code>・全角・<code>30,000</code> も可）。
+  </div>
+  <div class="note" style="margin-top:8px">
   この表は <code>initial:{ 部署:['営業','開発'] }</code> で<b>最初から「営業・開発」だけに絞って</b>開いています（部署の漏斗が点灯）。<code>setValues(列,[値])</code> で<b>外から条件を差し込め</b>、<code>setValues(列,null)</code> で解除、<code>clearAll()</code> で全解除。渡した値は手で「値を選択」したのと同じ扱い（<b>ポップアップを開けばチェック済</b>・データに無い値は無視）。
   </div>
 
   <div class="bar">
     <button id="dev">部署＝開発だけ</button>
     <button id="undept">部署条件を外す</button>
+    <button id="y2020">入社＝2020年だけ</button>
+    <button id="am9">出社＝9時台だけ</button>
+    <button id="sal">給与 30,000〜40,000</button>
     <button id="clear">全フィルタ解除</button>
     <span class="stat" id="stat"></span>
   </div>
@@ -46,18 +52,22 @@
 <script>
   const depts = ['営業', '開発', '総務', '人事'];
   const cities = ['東京', '大阪', '名古屋', '福岡'];
+  const starts = ['08:30', '09:00', '09:30', '10:00', '09:00', '13:00', '09:15', '10:30'];
   const data = Array.from({ length: 200 }, (_, r) => [
     'E' + String(r + 1).padStart(4, '0'),
     ['佐藤', '鈴木', '高橋', '田中', '伊藤'][r % 5] + (r + 1),
     depts[r % 4],
     cities[(r * 3) % 4],
     String((r * 23 % 50 + 20) * 1000),
+    (2015 + r * 7 % 11) + '-' + String(r * 5 % 12 + 1).padStart(2, '0') + '-' + String(r * 13 % 28 + 1).padStart(2, '0'),
+    starts[r * 3 % starts.length],
   ]);
   const grid = new TssGrid(document.getElementById('grid'), {
-    name: 'staff', width: 700, height: '380px', rowHeaders: true,
-    headers: ['社員番号', '氏名', '部署', '勤務地', '給与'],
-    colWidths: [100, 150, 100, 100, 110],
-    columns: [{ data: 'id' }, { data: 'name' }, { data: 'dept' }, { data: 'city' }, { data: 'salary', type: 'number', format: { thousands: true } }],
+    name: 'staff', width: 772, height: '380px', rowHeaders: true,
+    headers: ['社員番号', '氏名', '部署', '勤務地', '給与', '入社日', '出社'],
+    colWidths: [96, 130, 90, 90, 110, 120, 80],
+    columns: [{ data: 'id' }, { data: 'name' }, { data: 'dept' }, { data: 'city' }, { data: 'salary', type: 'number', format: { thousands: true } },
+      { data: 'joined', type: 'date', format: 'yyyy/mm/dd' }, { data: 'start', type: 'time' }],
     data,
     plugins: [TssFilter.plugin({ initial: { dept: ['営業', '開発'] } })],
     onFilter: ({ count, total, cleared }) => { document.getElementById('stat').textContent = cleared ? `全 ${total} 件` : `${count} / ${total} 件`; },
@@ -66,6 +76,9 @@
   document.getElementById('stat').textContent = `${grid.ROWS} / ${grid.getAllRows().length} 件`;
   document.getElementById('dev').onclick = () => fp.setValues('dept', ['開発']);
   document.getElementById('undept').onclick = () => fp.setValues('dept', null);
+  document.getElementById('y2020').onclick = () => fp.setValues('joined', ['2020'], { level: 'year' });
+  document.getElementById('am9').onclick = () => fp.setValues('start', ['09'], { level: 'hour' });
+  document.getElementById('sal').onclick = () => fp.setRange('salary', { min: '30,000', max: '40,000' });
   document.getElementById('clear').onclick = () => fp.clearAll();
 </script>
 </body>
