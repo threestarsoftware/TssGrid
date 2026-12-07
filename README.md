@@ -595,6 +595,7 @@ new TssGrid(el, { columns: [{ type: 'date', editor: cal, format: 'yyyy/mm/dd' }]
   - 矢印/PageUp・Down でカレンダー内を移動する旧型が要るなら `inline: false`（→ [`editor.inline`](#editorinline-打鍵ime-直打ちを殺さないエディタサジェスト向け)）。**セルに直接打ち始める操作は失われます**。
 - 見た目は CSS 変数（`--cal-accent` など）と `tss-cal-*` クラスで自由に（依存ゼロ）。グリッド外でも `cal.openAt(anchorEl, isoValue, onPick, onCancel?)` で単体利用可（→「表の外で同じ部品を使う」）。
 - `opts`: `icon`(既定 `'📅'`, `''` で消す) / `openOnClick`(既定 true) / `yearMin`・`yearMax`(年プルダウンの範囲) も。
+- **選べる範囲と、空の時に開く所**: `TssCalendar({ min: '2015-04', max: '2027-03', defaultView: '2015-07' })`。`min` / `max` の外は灰色で選べません（ピッカーの上だけ＝打った値・貼った値まで止めたい時は列の `validator` で）。`defaultView` は値が空のセルで開いた時に見せる年月（値は入れない・`'YYYY-MM-DD'`／`'YYYY-MM'`／`'YYYY'`）で、`defaultView: ctx => ctx.grid.getRow(ctx.r).start` の様に行ごとにも。書かなければ今日で開き、今日が `min` / `max` の外なら近い端で開きます。
 - 仕組み: カスタムエディタが **`icon` / `openOnClick` を申告**すると、グリッドが右端アイコン表示＋シングルクリック起動を行います（自作エディタでも同様に使えます）。
 
 ### 同梱プラグイン: 時刻ピッカー（時/分プルダウン）
@@ -611,6 +612,7 @@ new TssGrid(el, { columns: [{ type: 'time', editor: t }] });
 ```
 - `opts`: `step`(分刻み, 既定1) / `hour12`(AM/PM 表示, 既定false) / `icon`(既定 `'🕐'`) / `openOnClick`(既定true) / `className`。
 - **選べる範囲** `min` / `max`（`'HH:MM'`）: `TssTime({ step: 15, min: '08:30', max: '17:45' })` で、外の時・分は灰色で選べません（時を選ぶと、その時で選べる分だけになる・「現在」も範囲の端へ寄せる）。`TssCalendar` の `min` / `max` と同じくピッカーの上だけなので、打った値・貼った値まで止めたい時は列の `validator` で。日をまたぐ範囲（22:00〜05:00）は書けません。
+- **空の時に開く時刻** `defaultView`: `TssTime({ step: 15, defaultView: '09:00' })` で、値が空のセルを開くと時・分のプルダウンが 09:00 で開きます（値は入れない＝触らずに外を押せば空のまま／「決定」ボタンはその時刻を採る／時か分を選べばそこから）。`defaultView: ctx => ctx.grid.getRow(ctx.r).start` の様に行ごとにも。`TssCalendar` の `defaultView` と同じ考えです。
 - 🕐 を**シングルクリックで開閉**、**現在**/**決定**ボタン、キーボード（Enter 決定 / Esc 取消）、外側クリックで採用、フィルで下へコピー。見た目は `--time-*` 変数と `tss-time-*` クラスで自由に。
 - カスタム `editor` を付けた列は**ネイティブ `<input type="time">` を重ねません**（`picker:false` を書かなくてもOK）。`hour12` 列は編集中も **12h 表示**で一貫（保存は 24h）。
 - **日付＋時刻**は姉妹プラグイン `tss-datetime`（`editor: TssDatetime({ step: 5 }), format: TssDatetime.format`）。保存値は `'YYYY-MM-DDTHH:MM'`、表示は曜日つき。表示形→保存形の逆変換 **`TssDatetime.parse`**（列に `parse` 未指定なら自動付与）で、打鍵追従も確定の round-trip も成立。年/月/時/分のプルダウンは inline でもそのまま選べます。

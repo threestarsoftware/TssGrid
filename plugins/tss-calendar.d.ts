@@ -21,6 +21,10 @@ declare namespace TssCalendar {
     /** 選択可能範囲。日 'YYYY-MM-DD'・年月 'YYYY-MM'・年 'YYYY'（unit に合わせて書く）。 */
     min?: string;
     max?: string;
+    /** 値が空のセルで開いた時に見せる所（値は入れない）。日 'YYYY-MM-DD'・年月 'YYYY-MM'・年 'YYYY'（'2015/7' の様にも書ける）。
+     *  `(ctx) => string` で行ごと（例 `ctx => ctx.grid.getRow(ctx.r).start`）。空の文字を返せば今日。
+     *  未指定は今日。今日が `min` / `max` の外なら近い端で開く。 */
+    defaultView?: string | ((ctx: any) => string | null | undefined);
     /** 細かさ。'day'（既定）＝日の一覧／'month'＝年の切り替え＋1〜12月の一覧・値 'YYYY-MM'／'year'＝10年の一覧・値 'YYYY'。
      *  **表の `type:'date'` の列では列の `unit` が決める**（ここは表の外の `openAt` と、date でない列のため）。 */
     unit?: 'day' | 'month' | 'year';

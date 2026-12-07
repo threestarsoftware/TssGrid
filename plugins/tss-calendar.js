@@ -171,6 +171,25 @@
       pop.innerHTML = html + '</div>';
     }
     function setFocusN(n) { focN = n; vy = U === 'month' ? fyN(n) : n; }
+    // 値が空の時に開く所。defaultView（'YYYY-MM-DD'・'YYYY-MM'・'YYYY'・'2015/7' も／(ctx)=>文字列 で行ごと）が無ければ今日。
+    // 今日が min / max の外なら近い端で開く（押せない月を見せない）。
+    function defaultViewOf(ctx) {
+      var v = opts.defaultView;
+      if (typeof v === 'function') { try { v = v(ctx || {}); } catch (e) { v = null; } }
+      return v == null ? '' : String(v).trim();
+    }
+    function emptyN(dv) {   // 年月・年
+      var n = dv ? parseUnit(dv, U) : null; if (n != null) return n;
+      n = todayN();
+      var lo = opts.min ? parseUnit(opts.min, U) : null, hi = opts.max ? parseUnit(opts.max, U) : null;
+      return lo != null && n < lo ? lo : (hi != null && n > hi ? hi : n);
+    }
+    function emptyD(dv) {   // 日
+      var m = /^(\d{4})(?:[-/.](\d{1,2})(?:[-/.](\d{1,2}))?)?/.exec(dv);
+      if (m && (!m[2] || (+m[2] >= 1 && +m[2] <= 12))) return new Date(+m[1], m[2] ? +m[2] - 1 : 0, m[3] ? +m[3] : 1);
+      var d = new Date(); d = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+      return minD && d < minD ? new Date(minD) : (maxD && d > maxD ? new Date(maxD) : d);
+    }
 
     // ── 範囲選択（range）: 連続した日を1回の編集で選ぶ（休暇申請の開始〜終了 等）───────────
     //   range:true で「範囲も選べる」行になる（行ごとに切替えたい時は range:(ctx)=>boolean）。未指定は常に単日＝従来動作。
@@ -318,12 +337,14 @@
           warned = true; try { console.warn('[TssCalendar] 表の date 列では、列の unit / fiscalStart（' + U + ' / ' + FS + '）で開きます。TssCalendar の指定とは違います＝列の方に書いてください'); } catch (e) { /* noop */ }
         }
       } else { U = optUnit; FS = optFs; }
-      if (U !== 'day') { rc = null; rangeActive = false; selN = parseUnit(value, U); focN = selN != null ? selN : todayN(); setFocusN(focN); }   // 年月・年は範囲選択なし
+      var dv = defaultViewOf(ctx);
+      if (U !== 'day') { rc = null; rangeActive = false; selN = parseUnit(value, U); focN = selN != null ? selN : emptyN(dv); setFocusN(focN); }   // 年月・年は範囲選択なし
       sel = parseISO(value);
       // range の既存値（'YYYY/MM/DD～…' 等）は parseISO では取れない＝先頭日を緩く読んで月を合わせる。
       var initD = sel || (rc ? parseLoose(value) : null);
-      view = initD ? new Date(initD.getFullYear(), initD.getMonth(), 1) : new Date();
-      focus = initD ? new Date(initD) : new Date();
+      var d0 = initD || emptyD(dv);   // 空の時は defaultView（無ければ今日・min/max の外なら端）
+      view = new Date(d0.getFullYear(), d0.getMonth(), 1);
+      focus = new Date(d0);
       pop = document.createElement('div'); pop.className = 'tss-cal' + (opts.className ? ' ' + opts.className : '') + (rc ? ' tss-cal-range' : '');
       pop.tabIndex = -1; document.body.appendChild(pop);
       pop.addEventListener('mousedown', function (e) { if (e.target.tagName !== 'SELECT') e.preventDefault(); });   // フォーカスを奪わない（select は除く）

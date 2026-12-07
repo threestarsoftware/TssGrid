@@ -4,6 +4,8 @@
  *  opts: step(分刻み,既定1) / hour12(AM/PM表示,既定false) / icon(既定 '🕐') / openOnClick(既定true) / className
  *  opts.min / max: 選べる時刻の範囲 'HH:MM'（例 min:'08:00', max:'22:00'）。外の時・分は灰色で選べない（TssCalendar の min/max と同じ＝
  *    ピッカーの上だけ。打った値・貼った値まで止めたい時は列の validator で）。日をまたぐ範囲（22:00〜05:00）は書けない。
+ *  opts.defaultView: 値が空のセルで開いた時に見せる時刻 'HH:MM'（(ctx)=>文字列 で行ごと）。プルダウンがその時刻で開くだけで、
+ *    触らずに外を押せば空のまま（「決定」ボタンはその時刻を採る）。TssCalendar の defaultView と同じ考え。
  *  opts.inline: 既定 true＝本体の共有 input に乗る（時刻をそのまま直打ちでき・1文字目も落ちない・IME直打ちも効く／
  *    ピッカーはフォーカスを奪わずクリック補助に降りる）。inline:false で旧型（ピッカーにフォーカス）に戻せるが、
  *    **セルにいきなり打ち始めて上書き** ができなくなる（クリック/F2 で開いてから打つ）。
@@ -91,6 +93,7 @@
     var step = Math.max(1, opts.step || 1);
     var hour12 = !!opts.hour12;
     var pop = null, ref = null, done = false, outside = null, ictx = null;   // ictx: inline の ctx（共有 input が真実）
+    var shownOnly = false;   // 空のセルを defaultView で見せているだけ（まだ触っていない）＝外を押しても値を入れない
     var inline = opts.inline !== false;   // true=共有 input に乗る（直打ち可・矢印は本体に返す）／false=従来のフォーカス奪取型
     // 範囲（分で持つ）。書いていない側は 0:00 / 23:59。
     var lo = parseHM(opts.min), hi = parseHM(opts.max);
@@ -121,7 +124,13 @@
       pop.innerHTML = '<div class="tss-time-row">' + hSel + '<span class="tss-time-sep">:</span>' + mSel + aSel + '</div>'
         + '<div class="tss-time-btns"><button type="button" class="tss-time-now">現在</button><button type="button" class="tss-time-ok">決定</button></div>';
     }
+    function defaultViewOf(ctx) {
+      var v = opts.defaultView;
+      if (typeof v === 'function') { try { v = v(ctx || {}); } catch (e) { v = null; } }
+      return parseHM(v == null ? '' : String(v).trim());
+    }
     function readValue() {
+      if (shownOnly) return '';
       var hS = pop.querySelector('.tss-time-h'), mS = pop.querySelector('.tss-time-m'), aS = pop.querySelector('.tss-time-ap');
       if (hS.value === '' || mS.value === '') return '';
       var h = +hS.value, m = +mS.value;
@@ -152,6 +161,7 @@
       if (fc) { var f = pop.querySelector('.' + fc.split(' ')[0]); if (f) try { f.focus(); } catch (e) {} }   // 描き直しで消えた select のフォーカスを戻す（inline でない型のキー操作用）
     }
     function setNow() {
+      shownOnly = false;
       var d = new Date(), m = Math.round(d.getMinutes() / step) * step; if (m >= 60) m = 60 - step;
       var t = Math.min(hi, Math.max(lo, d.getHours() * 60 + m));   // 範囲の外なら端へ
       render({ h: Math.floor(t / 60), m: t % 60 });
@@ -161,7 +171,9 @@
     // 選び終えたらフォーカスを共有 input に戻す＝以降の「外クリックで確定」等が本体の既定どおり効く。
     function mirrorToInput() { if (ictx && ictx.inline && ictx.input) { if (ictx.setValue) { var v = readDisplay(); if (v !== '') ictx.input.value = v; } try { ictx.input.focus(); } catch (e) {} } }
     // 確定: inline は共有 input（打鍵 or ミラー済み）を真実として確定／非 inline は select を真実に。
-    function commitFinal() { if (ictx && ictx.inline && ictx.input) commit(ictx.input.value); else commit(readValue()); }
+    function commitFinal() {
+      if (shownOnly) { shownOnly = false; mirrorToInput(); }   // 「決定」ボタン（inline でない型は Enter も）＝見せている時刻を採る（外を押した時は採らない）
+      if (ictx && ictx.inline && ictx.input) commit(ictx.input.value); else commit(readValue()); }
     function onClick(e) {
       if (e.target.classList.contains('tss-time-now')) { setNow(); return; }
       if (e.target.classList.contains('tss-time-ok')) { commitFinal(); }
@@ -181,10 +193,13 @@
       pop.addEventListener('keydown', onKey);
       pop.addEventListener('change', function (e) {
         if (e.target.tagName !== 'SELECT') return;
+        shownOnly = false;
         if (!e.target.classList.contains('tss-time-m')) rerender();   // 時・午前午後: 選べる分が変わる
         mirrorToInput();
       });   // inline: select を選んだら共有 input に反映（打鍵と集約）
-      render(parseHM(value)); placer = tssPlace(pop, tssAnchor(anchor, ctx), { onLost: ctx ? null : cancel });
+      var cur = parseHM(value), dv = cur ? null : defaultViewOf(ctx);
+      shownOnly = !!dv;
+      render(cur || dv); placer = tssPlace(pop, tssAnchor(anchor, ctx), { onLost: ctx ? null : cancel });
       ref = { pick: onPick, cancel: onCancel };
       if (inline && ictx && ictx.inline) { if (ictx.setPopup) ictx.setPopup(pop); return; }   // 表の中の inline だけ本体に任せる（openAt＝単体は下で自分で外側を見る）   // inline: ポップアップを本体に登録＝select へフォーカスが移っても編集を閉じない。外側クリック/フォーカスは本体が持つ（打ち続けられる）
       // 外側クリックは「確定」（時/分を選んで離す＝採用）。未変更なら同値 commit＝実質no-op。アンカーは除外（再クリックはグリッドがトグル）

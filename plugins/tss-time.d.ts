@@ -22,6 +22,9 @@ declare namespace TssTime {
      *  TssCalendar の min/max と同じくピッカーの上だけ＝打った値・貼った値まで止めたい時は列の validator で。日をまたぐ範囲は書けない。 */
     min?: string;
     max?: string;
+    /** 値が空のセルで開いた時に見せる時刻 'HH:MM'（`(ctx) => string` で行ごと）。時・分のプルダウンがその時刻で開くだけで値は入れない
+     *  （触らずに外を押せば空のまま・「決定」ボタンはその時刻を採る・時か分を選べばそこから）。TssCalendar の defaultView と同じ考え。 */
+    defaultView?: string | ((ctx: any) => string | null | undefined);
     /** ポップアップに付ける任意クラス。 */
     className?: string;
   }
