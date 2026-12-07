@@ -316,6 +316,10 @@ export interface TssGridOptions {
   className?: string;
   /** この表だけの色のテーマ。同梱テーマの名前（themes/tss-theme-xxx.css を読み込んでおく）か色の指定。ページ全体は TssGrid.setTheme。 */
   theme?: string | TssTheme;
+  /** カーソル（active）の行と列に薄い背景（長い表で今の行・列を見失わない）。true＝行と列／'row'＝行だけ／'col'＝列だけ（既定 false）。
+   *  行の <tr> に tg-cross-row、列のセルに tg-cross-col。色は CSS 変数 --tg-cross-row-bg / --tg-cross-col-bg（既定はごく薄い青・テーマ時はアクセント色から）。
+   *  範囲選択中も active の行・列だけ。cellClass・rowClass・読み取り専用・選択・検証NG の色より下（そちらが見える）。編集中も付けたまま。 */
+  crosshair?: boolean | 'row' | 'col';
   /** false でフィル完全OFF。詳細指定も可。 */
   fillHandle?: boolean | { direction?: 'vertical' | 'horizontal' | 'both'; autoInsertRow?: boolean };
   /** タッチ端末の範囲選択（選択の左上と右下の角の丸・Excel のスマホ版と同じ）。丸を引けば反対の角を起点に伸縮、タップした時・引いて離した時にメニュー（横一列のバーを選択の上に）

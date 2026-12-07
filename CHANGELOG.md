@@ -3,6 +3,11 @@
 TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) 準拠（ゆるめ）。
 数値は特記なき限り**自社調べ**（headless Chrome / Windows 11・環境差あり）。
 
+## [0.1.67] - 2026-12-07
+
+### 追加
+- オプション `crosshair`：カーソルのある行と列に薄い背景（`true`＝行と列／`'row'`／`'col'`・既定 `false`）。長い表（勤怠・交通費の1か月分など）で今の行・列を見失わない用。キー・クリック・`setActive` のどれでも追従し、範囲選択中も active の行・列だけ。色は CSS 変数 `--tg-cross-row-bg` / `--tg-cross-col-bg`（既定はごく薄い青・テーマ時はアクセント色から）。`cellClass`・`rowClass`・読み取り専用・選択・検証NG の色より下に重ねる。縦の移動は `<tr>` 2つの付け替えだけ（500行で移動の重さは変わらない）。jimu の相談。
+
 ## [0.1.66] - 2026-12-07
 
 ### 追加

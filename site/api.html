@@ -88,7 +88,7 @@
 <h1>API リファレンス</h1>
 <p class="lead">公開API（オプション・イベント・メソッド）の一覧。<b><code>src/tssgrid.d.ts</code> を正本に自動生成</b>しています。使い方・サンプルは <a href="docs.html">ドキュメント（ガイド）</a> をどうぞ。</p>
 <h2 id="options">グリッド オプション</h2>
-<p>87 項目（<code>new TssGrid(el, options)</code>）。</p>
+<p>88 項目（<code>new TssGrid(el, options)</code>）。</p>
 <table>
 <thead><tr><th>オプション</th><th>型</th><th>説明</th></tr></thead>
 <tbody>
@@ -153,6 +153,9 @@ getRows/getData/toCSV・列インデックス・列選択/リサイズ/reorder �
 <tr><td><code>placeholder</code></td><td><code class="ty">string</code></td><td></td></tr>
 <tr><td><code>className</code></td><td><code class="ty">string</code></td><td></td></tr>
 <tr><td><code>theme</code></td><td><code class="ty">string | TssTheme</code></td><td>この表だけの色のテーマ。同梱テーマの名前（themes/tss-theme-xxx.css を読み込んでおく）か色の指定。ページ全体は TssGrid.setTheme。</td></tr>
+<tr><td><code>crosshair</code></td><td><code class="ty">boolean | 'row' | 'col'</code></td><td>カーソル（active）の行と列に薄い背景（長い表で今の行・列を見失わない）。true＝行と列／'row'＝行だけ／'col'＝列だけ（既定 false）。
+行の &lt;tr&gt; に tg-cross-row、列のセルに tg-cross-col。色は CSS 変数 --tg-cross-row-bg / --tg-cross-col-bg（既定はごく薄い青・テーマ時はアクセント色から）。
+範囲選択中も active の行・列だけ。cellClass・rowClass・読み取り専用・選択・検証NG の色より下（そちらが見える）。編集中も付けたまま。</td></tr>
 <tr><td><code>fillHandle</code></td><td><code class="ty">boolean | { direction?: 'vertical' | 'horizontal' | 'both'; autoInsertRow?: boolean }</code></td><td>false でフィル完全OFF。詳細指定も可。</td></tr>
 <tr><td><code>touchSelect</code></td><td><code class="ty">boolean | 'both' | 'vertical' | 'horizontal'</code></td><td>タッチ端末の範囲選択（選択の左上と右下の角の丸・Excel のスマホ版と同じ）。丸を引けば反対の角を起点に伸縮、タップした時・引いて離した時にメニュー（横一列のバーを選択の上に）
 （切り取り・コピー・貼り付け・内容をクリア・フィル）。「フィル」で右下の丸がフィル■に替わる（引き終わる・ほかをタップで丸に戻る）。

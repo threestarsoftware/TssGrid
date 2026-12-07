@@ -242,6 +242,8 @@
       this.multilineEditMaxLines = opts.multilineEditMaxLines > 0 ? opts.multilineEditMaxLines : 10;
       // 空セルのヒント表示（grid 全体 or columns[c].placeholder）。getData には入らない。
       this.placeholder = opts.placeholder != null ? String(opts.placeholder) : null;
+      // crosshair: カーソルの行・列に薄い背景（true＝行と列／'row'＝行だけ／'col'＝列だけ・既定 false）。長い表で今の行・列を見失わない用。
+      this.crosshair = opts.crosshair === true ? 'both' : (opts.crosshair === 'row' || opts.crosshair === 'col' ? opts.crosshair : false);
       // 機能トグル
       // fillHandle: false で無効 / true で既定 / {direction,autoInsertRow} で詳細指定
       const _fh = opts.fillHandle;
@@ -2505,6 +2507,7 @@
       for (let c = c0; c <= c1; c++) { const th = this.table.querySelector('thead th[data-c="' + c + '"]'); if (th) th.classList.add('selhdr'); }
       if (!bigSel) for (let r = hlo; r <= hhi; r++) { const th = this.table.querySelector('th.rowhead[data-r="' + r + '"]'); if (th) th.classList.add('selhdr'); }
       { const fg = this._selhdrTextColor(); if (fg) this.wrap.style.setProperty('--tg-selhdr-fg-auto', fg); else this.wrap.style.removeProperty('--tg-selhdr-fg-auto'); }   // 選択ヘッダ文字色を背景輝度から自動（暗背景→白）。--tg-selhdr-fg（テーマ・業務 CSS）があればそちらが勝つ
+      if (this.crosshair || this._crossOn) this._applyCross();   // カーソルの行・列の薄い背景（crosshair）
       if (r0 === r1 && c0 === c1) return;
       const clampMerge = this._headerSel && this._merges;   // 列/行選択では「範囲に収まらない結合」は塗らない（帯を塗り広げない）
       // 仮想スクロール: 窓内の行だけシェード（範囲枠 selrange は placeRect がモデル幾何で全域を描く）。
@@ -2530,6 +2533,28 @@
           for (let c = c0; c <= c1; c++) { const el = this.cellEl(sr, c); if (el) el.classList.add('sel'); }
         }
       }
+    }
+    // crosshair: カーソル（active）の行の <tr> に tg-cross-row、列のセルに tg-cross-col。範囲選択中も active の行・列だけ。
+    // 色は CSS（--tg-cross-row-bg / --tg-cross-col-bg）で、cellClass・rowClass・読み取り専用・選択・検証NG の色より下（tssgrid.css）。
+    // 行と列は別々に見る＝縦に動いた時は <tr> 2つの付け替えだけ（列のセルは触らない）。描き直し（スクロールの窓・buildTable）で
+    // 要素が替わった時は、覚えた要素が表から外れているので付け直す。
+    _applyCross() {
+      const t = this.table; if (!t) return;
+      const m = this.crosshair, r = m && m !== 'col' ? this.active.r : -1, c = m && m !== 'row' ? this.active.c : -1;
+      // 行
+      const tr = r >= 0 ? t.querySelector('tbody tr[data-r="' + r + '"]') : null;
+      if (tr !== this._crossTr || (tr && !tr.classList.contains('tg-cross-row'))) {
+        if (this._crossTr) this._crossTr.classList.remove('tg-cross-row');
+        if (tr) tr.classList.add('tg-cross-row');
+        this._crossTr = tr;
+      }
+      // 列（同じ列で、覚えたセルがまだ表にあり、行数も同じなら触らない）
+      const cs = this._crossCells, body = t.tBodies[0], nRows = body ? body.rows.length : 0;
+      if (c === this._crossC && cs && nRows === this._crossNR && (!cs.length || (cs[0].isConnected && cs[cs.length - 1].isConnected))) { this._crossOn = !!m; return; }
+      if (cs) for (const td of cs) td.classList.remove('tg-cross-col');
+      const cells = c >= 0 ? Array.from(t.querySelectorAll('tbody td[data-c="' + c + '"]')) : [];
+      for (const td of cells) td.classList.add('tg-cross-col');
+      this._crossCells = cells; this._crossC = c; this._crossNR = nRows; this._crossOn = !!m;
     }
     // 選択ヘッダの文字色を --tg-selhdr-bg の輝度から自動決定（暗背景→白／明背景→濃紺）。
     // 既定の明るい選択色は従来どおり濃紺、暗い選択ヘッダ（slate等）でも文字が読める。buildTable でキャッシュ破棄。

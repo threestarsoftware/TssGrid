@@ -58,6 +58,8 @@
   --tg-readonly-fg: #8a94a0;
   --tg-placeholder-fg: #aeb6c0;  /* 空セルのヒント */
   --tg-invalid-bg: #ffe3e6;
+  --tg-cross-row-bg: rgba(25, 118, 210, .06);   /* crosshair: カーソルの行（ごく薄い・透ける色＝下の入力欄の色に重なる） */
+  --tg-cross-col-bg: rgba(25, 118, 210, .06);   /* crosshair: カーソルの列 */
   --tg-muted: #b6bdc6;           /* 無効メニュー項目など */
   --tg-icon-fg: #7d8a99;         /* セルの ▾・📅 等のアイコン、メニューの ▶ */
   --tg-danger: var(--tg-invalid-fg);  /* 破壊的操作の色（削除列🗑ホバー等） */
@@ -91,6 +93,8 @@
   --tg-rowhead-fg: color-mix(in srgb, var(--tg-header-fg) 78%, var(--tg-rowhead-bg));
   --tg-header-icon: color-mix(in srgb, var(--tg-header-fg) 38%, var(--tg-header-bg));
   --tg-sel-bg: color-mix(in srgb, var(--tg-accent) 10%, var(--tg-cell-bg));
+  --tg-cross-row-bg: color-mix(in srgb, var(--tg-accent) 7%, transparent);
+  --tg-cross-col-bg: color-mix(in srgb, var(--tg-accent) 7%, transparent);
   --tg-selhdr-bg: color-mix(in srgb, var(--tg-accent) 32%, var(--tg-header-bg));
   --tg-readonly-sel-bg: color-mix(in srgb, var(--tg-accent) 10%, var(--tg-readonly-bg));
   --tg-invalid-sel-bg: color-mix(in srgb, var(--tg-invalid-fg) 22%, var(--tg-cell-bg));
@@ -202,6 +206,10 @@
    上の1行の背景を変数にしただけ（セレクタは足していない）＝選択(.sel)・読み取り専用・検証NG・cellClass/rowClass/cellStyle の色は今までどおりこれより勝つ。
    塗らない所は変数を白に戻すだけ: チェック・ラジオの列（columns[c].inputBg で上書き）・カーソルの無い表（打てない＝見せるだけの表も） */
 .tssgrid .tg-table td.tg-no-input-bg, .tssgrid.tg-no-cursor .tg-table td { --tg-input-bg: var(--tg-cell-bg); }
+/* crosshair（カーソルの行・列の薄い背景）: 入力欄の色の上に透ける色を1枚重ねる。詳細度を上の td の1行と同じ（0,2,1）に揃えて後ろに置く
+   ＝それには勝ち、cellClass・rowClass（.tssgrid td.xxx 等）・読み取り専用・選択・検証NG の色にはこれまでどおり負ける（そちらが見える）。 */
+.tssgrid .tg-table :where(tr.tg-cross-row) > td { background: linear-gradient(var(--tg-cross-row-bg), var(--tg-cross-row-bg)), var(--tg-input-bg, var(--tg-cell-bg)); }
+.tssgrid .tg-table td:where(.tg-cross-col) { background: linear-gradient(var(--tg-cross-col-bg), var(--tg-cross-col-bg)), var(--tg-input-bg, var(--tg-cell-bg)); }
 /* 表示専用（cursor:false）: セルのカーソルを既定に（選択枠・ハイライトは JS 側で非表示） */
 .tssgrid.tg-no-cursor .tg-table td { cursor: default; }
 /* 見せるだけの表（cursor:false＋readOnly:true）: 読み取り専用の灰色を普通の色に（変数だけ差し替え＝cellClass/cellStyle の色付けは従来どおり効く） */
