@@ -1120,6 +1120,7 @@ new TssGrid(el, { columns: [{ data: 'id', hidden: true }, …] });   // 列定�
 | `showDump` | `boolean` | `false` | データ確認用の表示 |
 | `enterMoves` | `'down'\|'up'\|'right'\|'left'\|'none'` | `'down'` | Enter 確定後の移動方向 |
 | `tabMoves` | `'down'\|'up'\|'right'\|'left'\|'none'` | `'right'` | Tab 確定後の移動方向 |
+| `pickMoves` | `boolean` | `false` | プルダウン・部品（TssCascade・TssCombo・TssCalendar・TssTime の「決定」など）の一覧を**クリックで選んだ時も** `enterMoves` の向きへ進む。部品の中で Enter・Tab で決めた時は、これに関わらず進む。Esc・外側を押して閉じた時は動かない |
 | `initialCell` | `[r,c]` or `{r,c}` | `[0,0]` | 初期カーソル位置。`c` は index か `data` キー（例 `{r:0, c:'start_hours'}`） |
 | `nextCell` | `({r,c,key,shift})=>{r,c}\|null` | — | **入力フロー制御**: Enter/Tab の移動先を上書き（`null` で既定方向）。**入力セルだけを論理順で巡回**でき、readonly 列を飛ばせる（業務フォーム向け）|
 | `columns` | `ColumnDef[]` | `[]` | 列ごとのセルタイプ / バリデータ（下記） |

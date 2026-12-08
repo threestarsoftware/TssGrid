@@ -88,7 +88,7 @@
 <h1>API リファレンス</h1>
 <p class="lead">公開API（オプション・イベント・メソッド）の一覧。<b><code>src/tssgrid.d.ts</code> を正本に自動生成</b>しています。使い方・サンプルは <a href="docs.html">ドキュメント（ガイド）</a> をどうぞ。</p>
 <h2 id="options">グリッド オプション</h2>
-<p>88 項目（<code>new TssGrid(el, options)</code>）。</p>
+<p>89 項目（<code>new TssGrid(el, options)</code>）。</p>
 <table>
 <thead><tr><th>オプション</th><th>型</th><th>説明</th></tr></thead>
 <tbody>
@@ -99,6 +99,8 @@
 <tr><td><code>showDump</code></td><td><code class="ty">boolean</code></td><td></td></tr>
 <tr><td><code>enterMoves</code></td><td><code class="ty">MoveDir</code></td><td>Enter 確定後の移動方向（既定 'down'）。Shift で逆。実行時に書換可。</td></tr>
 <tr><td><code>tabMoves</code></td><td><code class="ty">MoveDir</code></td><td>Tab 確定後の移動方向（既定 'right'）。Shift で逆。実行時に書換可。</td></tr>
+<tr><td><code>pickMoves</code></td><td><code class="ty">boolean</code></td><td>一覧をクリックして選んだ時も enterMoves の向きへ進む（プルダウン・TssCascade・TssCombo・TssCalendar・TssTime の「決定」など、部品の commit 全部）。既定 false＝そのセルに残る。
+部品の中で Enter・Tab で決めた時は、これに関わらず enterMoves・tabMoves へ進む。Esc・外側を押して閉じた時は動かない。実行時に書換可。</td></tr>
 <tr><td><code>initialCell</code></td><td><code class="ty">[number, number] | { r: number; c: number | string }</code></td><td></td></tr>
 <tr><td><code>nextCell</code></td><td><code class="ty">(a: { r: number; c: number; key: string; shift: boolean }) =&gt; { r: number; c: number } | null</code></td><td>入力フロー制御。Enter/Tab の移動先を上書き（null で既定方向）。入力セルだけ巡回できる。</td></tr>
 <tr><td><code>columns</code></td><td><code class="ty">ColumnDef[]</code></td><td></td></tr>

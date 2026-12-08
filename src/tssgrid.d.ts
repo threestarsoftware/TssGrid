@@ -234,6 +234,11 @@ export interface TssGridOptions {
   enterMoves?: MoveDir;
   /** Tab 確定後の移動方向（既定 'right'）。Shift で逆。実行時に書換可。 */
   tabMoves?: MoveDir;
+  /**
+   * 一覧をクリックして選んだ時も enterMoves の向きへ進む（プルダウン・TssCascade・TssCombo・TssCalendar・TssTime の「決定」など、部品の commit 全部）。既定 false＝そのセルに残る。
+   * 部品の中で Enter・Tab で決めた時は、これに関わらず enterMoves・tabMoves へ進む。Esc・外側を押して閉じた時は動かない。実行時に書換可。
+   */
+  pickMoves?: boolean;
   initialCell?: [number, number] | { r: number; c: number | string };
   /** 入力フロー制御。Enter/Tab の移動先を上書き（null で既定方向）。入力セルだけ巡回できる。 */
   nextCell?: (a: { r: number; c: number; key: string; shift: boolean }) => { r: number; c: number } | null;
@@ -517,6 +522,8 @@ export declare class TssGrid {
   /** Enter/Tab 確定後の移動方向（代入で即反映）。 */
   enterMoves: MoveDir;
   tabMoves: MoveDir;
+  /** 一覧をクリックして選んだ時も enterMoves へ進むか（代入で即反映）。 */
+  pickMoves: boolean;
   /** グリッド名（読み取り）。 */
   readonly name: string;
   /** アクティブセル（読み取り。移動は setActive）。 */

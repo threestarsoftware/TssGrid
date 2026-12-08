@@ -3,6 +3,16 @@
 TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) 準拠（ゆるめ）。
 数値は特記なき限り**自社調べ**（headless Chrome / Windows 11・環境差あり）。
 
+## [0.1.68] - 2026-12-08
+
+### 追加
+- オプション `pickMoves`：プルダウン・部品（TssCascade・TssCombo・TssCalendar・TssTime の「決定」など、`commit` を呼ぶ部品の全部）の一覧を**クリックで選んだ時も** `enterMoves` の向きへ進む（既定 `false`＝今までどおりそのセルに残る）。Esc・外側を押して閉じた時は動かない。jimu の相談。
+
+### 修正
+- TssCascade で選んだあと、フォーカスが表から外れていた（小窓ごと消えて body に落ちる）＝カーソルが灰色になり、矢印キー・打鍵・コピペが効かなかった。部品の確定のあとは表へフォーカスを戻す。
+- 一覧を開いたまま（プルダウン・TssCombo・TssCascade のセルをクリックした直後）の Ctrl+C・Ctrl+X が効かなかった（0.1.64/0.1.65 の Ctrl+V と同じ型＝キーが表の入力欄に来ない）。一覧を閉じてセルをコピー・切り取りする。
+- TssCascade の一覧で Enter で決めた時も、ほかの部品と同じく `enterMoves`（Tab は `tabMoves`）の向きへ進む（今までは残っていた）。
+
 ## [0.1.67] - 2026-12-07
 
 ### 追加

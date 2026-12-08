@@ -86,6 +86,9 @@
       // 確定キーの移動方向（実行時変更可）。'down'|'up'|'right'|'left'|'none'
       this.enterMoves = opts.enterMoves || 'down';
       this.tabMoves = opts.tabMoves || 'right';
+      // 部品（プルダウン・TssCascade・TssCalendar 等）の一覧をクリックして選んだ時も enterMoves の向きへ進む（既定 false＝そのセルに残る）。
+      // Enter・Tab で決めた時は、これに関わらず enterMoves・tabMoves へ進む。外側を押して閉じた・Esc は動かない。
+      this.pickMoves = opts.pickMoves === true;
       // 初期カーソル位置。[r,c] か {r,c}（c は index か data キー）。未指定は [0,0]。
       this.initialCell = opts.initialCell || null;
       // 入力フロー制御: Enter/Tab の移動先を上書き。({r,c,key,shift})=>{r,c}|null（null で既定方向）。
@@ -2788,7 +2791,7 @@
         // 解釈できなければ null（打ちかけ等）。エディタが独自パーサを持つと本体と食い違うので、必ずこれを使うこと。
         parseCell(val) { return grid._parseInput(r, c, val); },
         setValue(v) { grid.editor.value = grid._cellStr(v); },  // 候補で置き換える用（確定はしない）
-        commit(v) { if (v != null) grid.editor.value = grid._cellStr(v); grid.commit(); grid.toNav(); grid.updateSelectionUI(); },
+        commit(v) { if (v != null) grid.editor.value = grid._cellStr(v); grid.commit(); grid.toNav(); grid.updateSelectionUI(); grid._afterPick(r, c, true); },
         cancel() { grid.setActive(r, c); },                     // 元値に戻して nav（Esc 相当）
         // inline 補助ポップアップ（<select> 等 focus を奪う要素を含む）を登録＝その中へフォーカスが移っても編集を閉じない。
         setPopup(el) { grid._inlineEl = el || null; },
@@ -2832,6 +2835,16 @@
       const text = (e.clipboardData && e.clipboardData.getData('text')) || '';
       const g = text ? TssGrid.parseTSV(text) : sharedClip;
       if (g && g.length) this.pasteGrid(g);
+    }
+    // 開いた一覧（<select>・TssCombo 等の小窓）にフォーカスがある時の Ctrl+C / Ctrl+X: 一覧を閉じて、セルをコピー（切り取り）。
+    // キーは表の入力欄に来ない（keydown の Ctrl+C 処理を通らない）ので、copy / cut イベントで受ける。書き込みはそのイベントの clipboardData へ。
+    _copyOverPicker(e) {
+      e.preventDefault(); e.stopPropagation();
+      if (this.select && this.select.style.display !== 'none') this._cancelSelect();
+      else if (this._customEditor && this._customCancel) this._customCancel();
+      if (!this.copyPaste) return;
+      this._clipEv = e;
+      try { this.copy(e.type === 'cut'); } finally { this._clipEv = null; }
     }
     _clickOpenUntouched(ed) { return this.mode === 'edit' && !!this._editByClick && ed === this.editor && this.editor.value === this._editOpenValue; }
     toEdit(value, caretEnd) {
@@ -3907,6 +3920,7 @@
       if (this.onAfterCopy) { try { this.onAfterCopy(buf, info); } catch (_) {} }
     }
     _writeClip(text) {
+      const ce = this._clipEv; if (ce && ce.clipboardData) { try { ce.clipboardData.setData('text/plain', text); return; } catch (_) {} }   // copy/cut イベントの中（_copyOverPicker）
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => this._execCopy(text));
       else this._execCopy(text);
     }
@@ -4283,6 +4297,7 @@
       });
       // 貼り付けは document で受ける: Chrome は文字を打てない要素（<select>・ボタン）にフォーカスがある時、paste を body に送る＝select には来ない。
       this._on(document, 'paste', (e) => { if (this.select.style.display !== 'none' && document.activeElement === this.select) this._pasteOverPicker(e); }, true);
+      for (const t of ['copy', 'cut']) this._on(document, t, (e) => { if (this.select.style.display !== 'none' && document.activeElement === this.select) this._copyOverPicker(e); }, true);
       this.select.addEventListener('blur', () => { if (!this._refocusSel && this.mode === 'edit' && this.select.style.display !== 'none') this._commitSelect(); });
       // 選択肢を選んだら即確定（移動はしない＝Excel と同様にそのセルに留まる）。
       // ネイティブの一覧で Enter/クリック確定すると change のみ発火し keydown(Enter) が来ないため、
@@ -4293,8 +4308,14 @@
           this._commitSelect();
           if (this._coarse) { try { this.select.blur(); } catch (_) {} }   // 隠した後は blur 確定ハンドラは素通り
           this._navFocus();
+          if (this.pickMoves) this._pickAdvance('enter', false);   // 選んだら進む（opt-in）
         }
       });
+      // いま処理中の入力イベント（部品が commit を呼んだきっかけ＝Enter か・中のクリックか・外側のクリックか を _afterPick が見分ける）。
+      // document の capture＝どの部品の listener より先に通る。同じタスクの中だけ有効。
+      for (const t of ['keydown', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+        this._on(document, t, (e) => { this._curEv = e; setTimeout(() => { if (this._curEv === e) this._curEv = null; }, 0); }, true);
+      }
 
       this.table.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;   // 右/中クリックは選択ドラッグを開始しない（右は contextmenu で処理）
@@ -4609,21 +4630,40 @@
           if (!t || !t.closest || t.closest('.tssgrid')) return;
           if (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName)) return;
         }
-        this._pasteOverPicker(e);
+        if (e.type === 'paste') this._pasteOverPicker(e); else this._copyOverPicker(e);   // コピー・切り取りも同じ（表の入力欄に来たキーは本体の keydown が処理済み＝ここへは来ない）
       };
-      document.addEventListener('paste', onPaste, true);
-      const finish = () => { done = true; document.removeEventListener('paste', onPaste, true); if (ed.close) { try { ed.close(); } catch (_) {} } this._customEditor = null; this._customCell = null; this._customKeepHandle = false; this.mode = 'nav'; };
+      for (const t of ['paste', 'copy', 'cut']) document.addEventListener(t, onPaste, true);
+      const finish = () => { done = true; for (const t of ['paste', 'copy', 'cut']) document.removeEventListener(t, onPaste, true); if (ed.close) { try { ed.close(); } catch (_) {} } this._customEditor = null; this._customCell = null; this._customKeepHandle = false; this.mode = 'nav'; };
       const commit = (val) => {
         if (done) return; finish();
         const before = this.snapSel(), changes = [];
         this.setCell(r, c, this._cellStr(val), changes);
         this.pushCmd(changes, before, this.snapSel(), 'edit');
         if (this.onEditEnd) { try { this.onEditEnd({ r, c, oldValue: this.data[r][c], newValue: this.data[r][c], canceled: false }); } catch (_) {} }
+        this._afterPick(r, c, false);   // 表へフォーカスを戻す（小窓が消えて body に落ちたまま＝キーが効かない・カーソルが灰色、を防ぐ）＋進む
       };
       const cancel = () => { if (done) return; finish(); this.setActive(r, c); if (this.onEditEnd) { try { this.onEditEnd({ r, c, oldValue: this.data[r][c], newValue: this.data[r][c], canceled: true }); } catch (_) {} } };
       this._customCancel = cancel;
       try { ed.open({ grid: this, r, c, value: this.data[r][c], td: this.cellEl(r, c), commit, cancel, ...this._dateCtx(c) }); } catch (_) { finish(); }
       if (this.onEditStart) { try { this.onEditStart({ r, c, value: this.data[r][c] }); } catch (_) {} }
+    }
+    // 部品の commit の後始末: 進むか残るかを決め、表へフォーカスを戻す。
+    //   Enter/Tab で決めた → enterMoves/tabMoves へ（inline は本体の keydown が進めるので触らない）
+    //   クリックで決めた（押した所が閉じた一覧ごと消えた）→ pickMoves の時だけ enterMoves へ
+    //   外側を押して確定（time・datetime 等）・きっかけ不明 → 動かない
+    _afterPick(r, c, inline) {
+      const e = this._curEv, k = e && e.type === 'keydown' ? e.key : null;
+      let dir = null;
+      if (k === 'Enter' || k === 'Tab') { if (!inline && !(e.target && this.root.contains(e.target))) dir = k === 'Enter' ? 'enter' : 'tab'; }   // 表の入力欄に来たキーは本体の keydown が進める（二重に進まない）
+      else if (e && !k && this.pickMoves && e.target && !e.target.isConnected) dir = 'enter';
+      if (dir && this.active.r === r && this.active.c === c) { this._pickAdvance(dir, !!e.shiftKey); return; }
+      const ae = document.activeElement;
+      if (!ae || ae === document.body || !ae.isConnected) this._navFocus();   // 外側の入力欄などへ移ったフォーカスは奪わない
+    }
+    _pickAdvance(dir, shift) {
+      const nf = this._noEditorFocus; if (this._coarse) this._noEditorFocus = true;   // タッチはキーボードを出さない
+      try { this._advance(dir, shift); } finally { this._noEditorFocus = nf; }
+      if (this._coarse) this._navFocus();
     }
     _commitActive() {
       if (this._customEditor) { if (this._customCancel) this._customCancel(); return; }   // カスタム編集中の外側操作は取消
