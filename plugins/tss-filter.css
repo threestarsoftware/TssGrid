@@ -53,4 +53,4 @@
 /* 範囲（数・日付・時間の列）: 2つの欄を縦に「〜以上」「〜以下」。読めない値は赤枠 */
 .tg-filter-pop .tg-filter-range { display: grid; grid-template-columns: 1fr auto; gap: 5px 6px; align-items: center; margin-bottom: 7px; }
 .tg-filter-pop .tg-filter-range span { font-size: 11.5px; color: var(--tg-pop-muted, #5b6470); }
-.tg-filter-pop .tg-filter-range input.tg-filter-bad { border-color: var(--tg-invalid-fg, #d93025); box-shadow: 0 0 0 1px var(--tg-invalid-fg, #d93025); }
+.tg-filter-pop .tg-filter-range input.tg-filter-bad, .tg-filter-pop .tg-filter-search input.tg-filter-bad { border-color: var(--tg-invalid-fg, #d93025); box-shadow: 0 0 0 1px var(--tg-invalid-fg, #d93025); }

@@ -233,7 +233,7 @@
         let level = levels ? ((cur instanceof Set && cur.level) || unitLevel(c)) : null;
         let vals = distinctValues(c, level);
         const listHTML = () => {
-          const allowed = (cur instanceof Set && cur.level === level) ? cur : new Set(vals);   // 「値を選択」のチェック初期状態（未設定・単位を変えた＝全許可）
+          const allowed = (cur instanceof Set && (cur.level || null) === level) ? cur : new Set(vals);   // 文字の列は level 無し（null と undefined を同じに扱う）   // 「値を選択」のチェック初期状態（未設定・単位を変えた＝全許可）
           return vals.map(v => '<label><input type="checkbox" value="' + esc(v) + '"' + (allowed.has(v) ? ' checked' : '') + '><span>' + (v === '' ? '(空白)' : esc(levelLabel(c, v, level))) + '</span></label>').join('');
         };
         pop = document.createElement('div');
@@ -299,7 +299,12 @@
         pop.querySelector('[data-act=none]').onclick = () => list.querySelectorAll('label:not([style*="none"]) input').forEach(cb => cb.checked = false);
         function doApply() {
           if (mode === 'set') {
-            const checked = [...list.querySelectorAll('input:checked')].map(cb => cb.value);
+            // 検索欄に文字がある時は「見えている（検索に合う）チェック」だけ＝Excel と同じ。隠れた行のチェックは数えない
+            const q = search.value.trim();
+            const shown = !q || [...list.querySelectorAll('label')].some(l => l.style.display !== 'none');
+            search.classList.toggle('tg-filter-bad', !shown);
+            if (!shown) return;                                           // 検索に合う値が無い＝赤くして閉じない（全部の行を隠さない）
+            const checked = [...list.querySelectorAll('label')].filter(l => !q || l.style.display !== 'none').map(l => l.querySelector('input')).filter(cb => cb && cb.checked).map(cb => cb.value);
             if (checked.length === vals.length) delete active[c];        // 全選択＝この列は無条件
             else { const s = new Set(checked); if (level) s.level = level; active[c] = s; }
           } else if (mode === 'range') {
@@ -316,6 +321,7 @@
         }
         pop.querySelector('[data-act=apply]').onclick = doApply;
         textInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doApply(); } });
+        search.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); doApply(); } });   // 検索して Enter＝見えている分で適用（IME の変換確定の Enter は除く）
         if (rangeBox) [rangeMin, rangeMax].forEach(inp => inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doApply(); } }));
         pop.querySelector('[data-act=clear]').onclick = () => { delete active[c]; closePop(); apply(); };
       }
