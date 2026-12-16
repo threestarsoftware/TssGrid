@@ -2573,16 +2573,36 @@
     }
     updateSelectionUI() {
       if (this._renderPaused) return;   // バッチ描画中は選択枠の位置決めを保留（resume 後に1回）
-      if (!this.cursor) {   // 表示専用: 選択枠・範囲・フィルハンドルを出さない（選択自体は内部に保持）
-        this.selbox.style.display = 'none'; this.selrange.style.display = 'none'; this.fillhandle.style.display = 'none';
-        this.selhTL.style.display = 'none'; this.selhBR.style.display = 'none';
+      if (!this.cursor) {   // 表示専用: カーソル（1セルの枠）・フィルハンドルは出さない。2セル以上の範囲（Shift+クリック・ドラッグ・Ctrl+A）だけ見せる＝コピーされる所が見える
+        const { r0, r1, c0, c1 } = this.rectRange();
+        // コピーの点線枠: 表示専用は貼り付け先を選ぶ表ではない＝選択が変わったら消す（Excel のように Esc まで残さない）
+        const k = this._copyRect;
+        if (k && this.copybox.style.display !== 'none' && (k.r0 !== r0 || k.r1 !== r1 || k.c0 !== c0 || k.c1 !== c1)) this.clearCopyMarquee();
+        if (r0 !== r1 || c0 !== c1) this.highlightRange();
+        else this.table.querySelectorAll('td.sel, th.selhdr').forEach(el => el.classList.remove('sel', 'selhdr'));
+        this._placeOverlays();
         return;
       }
       this.highlightRange(); this._placeOverlays();
     }
+    // コピーの点線枠（copybox）を、覚えた範囲で置き直す（列幅・行高・スクロール・描き直しの後も範囲に付いていく）。
+    _placeCopyBox() {
+      const k = this._copyRect, b = this.copybox;
+      if (!k || !b || b.style.display === 'none') return;
+      if (k.r1 >= this.ROWS || k.c1 >= this.COLS) { b.style.display = 'none'; this._copyRect = null; return; }   // 行・列が減って範囲が無くなった
+      this.placeRect(b, k.r0, k.c0, k.r1, k.c1);
+    }
     // 枠の位置合わせだけ（クラス操作なし）。スクロール時はこちらだけ呼ぶ＝ちらつかない。
     _placeOverlays() {
+      this._placeCopyBox();
       const { r0, r1, c0, c1 } = this.rectRange();
+      if (!this.cursor) {   // 表示専用: 範囲の枠だけ（1セルなら何も出さない）。スクロールの時もここを通る＝updateSelectionUI と同じ見え方
+        if (r0 !== r1 || c0 !== c1) { this.placeRect(this.selrange, r0, c0, r1, c1); this.selrange.style.display = 'block'; }
+        else this.selrange.style.display = 'none';
+        this.selbox.style.display = 'none'; this.fillhandle.style.display = 'none';
+        this.selhTL.style.display = 'none'; this.selhBR.style.display = 'none';
+        return;
+      }
       this.placeRect(this.selrange, r0, c0, r1, c1); this.selrange.style.display = 'block';
       this.place(this.selbox, this.activeTd()); this.selbox.style.display = 'block';
       this._placeHandles();
@@ -3916,7 +3936,7 @@
       // rows/cols＝クリップボードの i 行目・j 列目がどのセルから来たか（貼り付けで「入ったセルの元だけ消す」ため。隠し列はコピーしない＝消さない）。
       this.pendingCut = !cut ? null : Object.assign(djCol ? { cols: cols.slice() } : djRow ? { rows: rowIdx.slice() } : { ...sel }, { srcRows: srcRows, srcCols: cols.slice() });
       if (disjoint) this.copybox.style.display = 'none';          // 飛び飛びは単一枠で囲えない＝マーキー無し
-      else { this.placeRect(this.copybox, sel.r0, sel.c0, sel.r1, sel.c1); this.copybox.style.display = 'block'; }
+      else { this._copyRect = { r0: sel.r0, c0: sel.c0, r1: sel.r1, c1: sel.c1 }; this.placeRect(this.copybox, sel.r0, sel.c0, sel.r1, sel.c1); this.copybox.style.display = 'block'; }
       if (this.onAfterCopy) { try { this.onAfterCopy(buf, info); } catch (_) {} }
     }
     _writeClip(text) {
@@ -4872,6 +4892,7 @@
       if (ctrl && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); this.history.redo(); return; }
       if (ctrl && e.key.toLowerCase() === 'c') { e.preventDefault(); this.copy(false); return; }
       if (ctrl && e.key.toLowerCase() === 'x') { e.preventDefault(); this.copy(true); return; }
+      if (ctrl && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') { e.preventDefault(); if (this.ROWS && this.COLS) this.selectAll(); return; }   // 全選択（Excel 同様。入力中の Ctrl+A は文字の全選択のまま＝ここは nav だけ）
       // Excel 入力ショートカット（未バインドキー＝追加的）。文字で判定＝JIS(Ctrl+:) も US(Ctrl+Shift+;) も拾う。
       if (this.dateShortcuts && ctrl && (e.key === ';' || e.key === ':')) { e.preventDefault(); this._insertDateTime(e.key === ':'); return; }
       if (this.fillShortcuts && ctrl && !e.shiftKey && (e.key.toLowerCase() === 'd' || e.key.toLowerCase() === 'r')) { e.preventDefault(); this._fillFrom(e.key.toLowerCase() === 'd' ? 'down' : 'right'); return; }
