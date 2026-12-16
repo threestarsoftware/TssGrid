@@ -2051,26 +2051,45 @@
       }
       return html + this._delCellHTML(r) + '</tr>';
     }
+    // 仮想スクロール: 各行の上端（tbody の先頭からの距離）の表。行ごとの高さ（行の高さの変更・rowHeights）を積み上げる。
+    // null＝全行が標準の高さ（掛け算で足りる＝ふつうの表はこちら）。行数が変わった・rowH が差し替わった（並べ替え）・
+    // setRowHeight・描き直し（buildTable / 窓の作り直し）で作り直す。
+    _vTopsArr() {
+      const H = this.rowH, n = this.ROWS, k = this._vTopsK, d = this.defRowH;
+      if (k && k.n === n && k.H === H && k.d === d) return k.t;
+      let t = null;
+      for (let r = 0; r < n; r++) { const h = H[r]; if (h != null && h !== d) { t = new Float64Array(n + 1); break; } }
+      if (t) { let y = 0; for (let r = 0; r < n; r++) { t[r] = y; y += this._rowHeight(r); } t[n] = y; }
+      this._vTopsK = { n, H, d, t };
+      return t;
+    }
+    _vTop(r) { const t = this._vTopsArr(); r = Math.max(0, Math.min(r, this.ROWS)); return t ? t[r] : r * this.defRowH; }
+    // tbody の先頭からの距離 y にある行（範囲外は端の行）
+    _vRowAt(y) {
+      const t = this._vTopsArr(), n = this.ROWS;
+      let r;
+      if (!t) r = Math.floor(y / this.defRowH);
+      else { let lo = 0, hi = n - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (t[m] <= y) lo = m; else hi = m - 1; } r = lo; }
+      return Math.max(0, Math.min(n - 1, r));
+    }
     // 仮想スクロール: 現在の scrollTop から描画すべき窓 [start,end)（絶対行）を算出。バッファ込み。
     _vWindow() {
-      const rowH = this.defRowH;
       const viewH = (this.wrap && this.wrap.clientHeight) || parseInt(this.height, 10) || 400;
-      const visible = Math.ceil(viewH / rowH) + 1;
       const scrollTop = this.wrap ? this.wrap.scrollTop : 0;
-      let start = Math.floor(scrollTop / rowH) - this._vBuf;
+      let start = this._vRowAt(scrollTop) - this._vBuf;
       if (start < 0) start = 0;
-      let end = start + visible + this._vBuf * 2;
+      let end = this._vRowAt(scrollTop + viewH) + 2 + this._vBuf;
       if (end > this.ROWS) end = this.ROWS;
       return { start, end };
     }
     // 仮想スクロール: tbody を窓ぶん＋上下スペーサ行に差し替え（buildTable せず軽量再描画）。
     _renderWindow(win, force) {
       if (!force && this._vRendered && win.start === this._vStart && win.end === this._vEnd) return false;
-      if (force) this._syncRowHeaderW(true);   // 行数が変わった描き直し（setRowCount など）で桁が変われば行番号列の幅も
+      if (force) { this._syncRowHeaderW(true); this._vTopsK = null; }   // 行数が変わった描き直し（setRowCount など）で桁が変われば行番号列の幅も
       const tbody = this.table && this.table.querySelector('tbody');
       if (!tbody) return false;
       const rh = this.rowHeaders, colsSpan = this.COLS + (rh ? 1 : 0) + (this._hasDelCol() ? 1 : 0);
-      const topH = win.start * this.defRowH, botH = (this.ROWS - win.end) * this.defRowH;
+      const topH = this._vTop(win.start), botH = this._vTop(this.ROWS) - this._vTop(win.end);   // 行ごとの高さを積み上げ
       let html = '';
       if (topH > 0) html += '<tr class="tg-vspace" aria-hidden="true" style="height:' + topH + 'px"><td colspan="' + colsSpan + '"></td></tr>';
       for (let r = win.start; r < win.end; r++) html += this._rowHTML(r);
@@ -2100,8 +2119,8 @@
     // 仮想スクロール: 行 r を可視域に入れる（scrollTop 調整→窓を同期描画）。setActive/setExtent から。
     _vEnsureVisible(r) {
       if (!this.virtual || !this.wrap) return;
-      const rowH = this.defRowH, head = this._theadH || 0;
-      const rowTop = head + r * rowH;
+      const rowH = this._rowHeight(r), head = this._theadH || 0;
+      const rowTop = head + this._vTop(r);
       const cur = this.wrap.scrollTop, viewH = this.wrap.clientHeight || 400;
       let st = cur;
       if (rowTop < cur + head) st = rowTop - head;                 // 上のヘッダ下に隠れてる→上端へ
@@ -2119,7 +2138,7 @@
       const viewH = this.wrap.clientHeight || 400;
       let top, rowH;
       if (this.virtual) {
-        rowH = this.defRowH; top = r * rowH;   // 均一行高: content-top（sticky thead 直下が基準）
+        rowH = this._rowHeight(r); top = this._vTop(r);   // content-top（sticky thead 直下が基準）。行ごとの高さを積み上げ
       } else {
         const tr = this.table && this.table.querySelector('tbody tr[data-r="' + r + '"]');
         if (!tr) return;
@@ -2142,6 +2161,7 @@
       if (this._renderPaused) { this._renderDirty = true; return; }   // バッチ描画中は最後にまとめて1回（_withBatchedRender）
       if (this._customEditor && this._customCancel) this._customCancel();   // 開いているカスタムエディタを閉じる（body直下ポップアップの取り残し防止・_commitActive と同じ扱い）
       this._selhdrFg = null;   // 選択ヘッダ文字色キャッシュ破棄（テーマ変更に追従）
+      this._vTopsK = null;     // 仮想スクロールの行の上端の表も作り直す（行の高さ・並びが変わっているかもしれない）
       const rh = this.rowHeaders;
       this._syncRowHeaderW(false);   // 行番号の桁数に合わせた幅（下の colgroup で使う）
       let html = '<colgroup>' + (rh ? '<col style="width:' + this.rowHeaderW + 'px">' : '');
@@ -2178,7 +2198,7 @@
       if (this.virtual) {
         const win = this._vWindow(); this._vStart = win.start; this._vEnd = win.end; this._vRendered = true;
         const colsSpan = this.COLS + (rh ? 1 : 0) + (this._hasDelCol() ? 1 : 0);
-        const topH = win.start * this.defRowH, botH = (this.ROWS - win.end) * this.defRowH;
+        const topH = this._vTop(win.start), botH = this._vTop(this.ROWS) - this._vTop(win.end);   // 行ごとの高さを積み上げ
         if (topH > 0) html += '<tr class="tg-vspace" aria-hidden="true" style="height:' + topH + 'px"><td colspan="' + colsSpan + '"></td></tr>';
         for (let r = win.start; r < win.end; r++) html += this._rowHTML(r);
         if (botH > 0) html += '<tr class="tg-vspace" aria-hidden="true" style="height:' + botH + 'px"><td colspan="' + colsSpan + '"></td></tr>';
@@ -2437,8 +2457,8 @@
       if (!this.wrap || !this.table) { this._rowTops = this._colLefts = null; return; }
       const RT = new Array(this.ROWS + 1);
       if (this.virtual) {
-        const base = this._theadH || 0, rowH = this.defRowH;   // 仮想モードは一定行高＝モデルで全行（窓外も算出可）
-        for (let r = 0; r <= this.ROWS; r++) RT[r] = base + r * rowH;
+        const base = this._theadH || 0;   // 仮想モードはモデルで全行（窓外も算出可）。行ごとの高さを積み上げ
+        for (let r = 0; r <= this.ROWS; r++) RT[r] = base + this._vTop(r);
       } else {
         const trs = this.table.querySelectorAll('tbody tr');
         RT[0] = this._theadH || 0;
@@ -3079,9 +3099,10 @@
     }
     autoSizeAllColumns() { for (let c = 0; c < this.COLS; c++) if (!this._isHidden(c)) this.autoSizeColumn(c); }
     setRowHeight(r, h) {
-      h = Math.max(this.minRowH, Math.round(h)); this.rowH[r] = h;
+      h = Math.max(this.minRowH, Math.round(h)); this.rowH[r] = h; this._vTopsK = null;
       const tr = this.table.querySelector('tbody tr[data-r="' + r + '"]');
       if (tr) tr.style.height = h + 'px';
+      else if (this.virtual && this._vRendered) this._renderWindow(this._vWindow(), true);   // 窓の外の行（API）: 上下の余白の高さを作り直す
       this._reflow();
     }
     _startColResize(e) {
@@ -4092,7 +4113,7 @@
     _rowFromPointerY(clientY) {
       const wr = this.wrap.getBoundingClientRect();
       const contentY = clientY - wr.top + this.wrap.scrollTop - (this.colHeaders ? (this._theadH || 0) : 0);
-      return Math.max(0, Math.min(this.ROWS - 1, Math.floor(contentY / this.defRowH)));
+      return this._vRowAt(contentY);
     }
     // ポインタ X から列を算出（_colLefts 累積から。隠し列は飛ばす）。
     _colFromPointerX(clientX) {
