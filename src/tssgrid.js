@@ -1822,6 +1822,9 @@
     }
     // ---- 列の非表示 ----
     _isHidden(c) { return this.hiddenCols.has(c); }
+    // 見えている一番右の列（右の罫線を描かない＝外枠と二重にしない）。右端に削除列がある時は -1（削除列が一番右）。
+    // 隠した列が右端にあると :last-child はその幅0の列に当たるので、CSS だけでは決められない＝描画の時にクラス tg-lastvis を付ける。
+    _borderLastCol() { return this._hasDelCol() ? -1 : this._lastVisCol(); }
     _visCols() { const a = []; for (let c = 0; c < this.COLS; c++) if (!this.hiddenCols.has(c)) a.push(c); return a; }
     _firstVisCol() { for (let c = 0; c < this.COLS; c++) if (!this.hiddenCols.has(c)) return c; return 0; }
     _lastVisCol() { for (let c = this.COLS - 1; c >= 0; c--) if (!this.hiddenCols.has(c)) return c; return this.COLS - 1; }
@@ -1960,10 +1963,12 @@
     // リーフ（実列に対応する）ヘッダ行を生成。labels 指定時はその文字列/ {label} を見出しに使う。
     _leafHeaderTr(withCorner, labels, delHdr) {
       let html = '<tr>' + (withCorner ? '<th class="rowhead corner"></th>' : '');
+      const lastV = this._borderLastCol();
       for (let c = 0; c < this.COLS; c++) {
         const cls = [];
         if (c < this.frozenCols) { cls.push('tg-frozen'); if (c === this.frozenCols - 1) cls.push('tg-frozen-edge'); }
         if (this._isHidden(c)) cls.push('tg-hidden');
+        else if (c === lastV) cls.push('tg-lastvis');
         cls.push(...TssGrid._clsSafe(this.colCfg(c).headerClass));   // 列の headerClass＝見出し th に付けるクラス（見出しの文字は変えない＝CSV の見出し等に混ざらない）
         const a = cls.length ? ' class="' + cls.join(' ') + '"' : '';
         const grip = (this.resizeCols && this.colCfg(c).resizable !== false) ? '<div class="tg-colgrip"></div>' : '';
@@ -2011,6 +2016,7 @@
       const rowc = this.rowClass ? this._rowClassStr(r) : '';   // 行クラス（rowClass）＝<tr> に付与
       const _tcD = (this._tc && this._tcMaybeDirty(this.data[r])) ? this._tcDirtyCols(this.data[r]) : null;   // 変更の追跡（控えがある／足した行だけ・1回で比べる）
       const tcc = _tcD ? ' tg-row-changed' : '';
+      const lastV = this._borderLastCol();   // 見えている一番右の列（右の罫線を描かない）
       let html = '<tr data-r="' + r + '" class="tg-row' + rcls + tcc + (rowc ? ' ' + rowc : '') + '"' + (rowc ? ' data-rcls="' + TssGrid.esc(rowc) + '"' : '') + ' style="height:' + this._rowHeight(r) + 'px">' + (rh ? '<th class="rowhead' + rhCls + '" data-r="' + r + '">' + inner + rgrip + '</th>' : '');
       for (let c = 0; c < this.COLS; c++) {
         if (this._merges && this._isCovered(r, c)) continue;   // 結合に覆われた従属セルは td を出さない（アンカーが colspan で覆う）
@@ -2020,6 +2026,7 @@
         if (cs > 1 || rs > 1) cls.push('tg-merged');   // 結合アンカー（CSS で中央寄せ等のフック）
         if (c < this.frozenCols) { cls.push('tg-frozen'); if (c === this.frozenCols - 1) cls.push('tg-frozen-edge'); }
         if (this._isHidden(c)) cls.push('tg-hidden');   // 非表示列
+        else if (c <= lastV && c + cs - 1 >= lastV) cls.push('tg-lastvis');   // 見えている一番右の列（結合はその列を覆うアンカー）
         if (this.colType(c) === 'dropdown') cls.push('tg-dropdown');  // ▾ キャレット表示用
         if (this.colType(c) === 'number') cls.push('tg-num');  // 数値は右寄せ
         if (!this._inputBgCol(c)) cls.push('tg-no-input-bg');   // --tg-input-bg（入れる所の色）を塗らない列（チェック・ラジオ／inputBg:false）
@@ -2182,7 +2189,8 @@
               const c1 = c + span - 1;
               // 固定列の範囲に収まるグループ見出しは固定列に追従（left は _applyFrozen が設定）。境界をまたぐ群は固定しない。
               const froz = (c1 < this.frozenCols) ? (' tg-frozen' + (c1 === this.frozenCols - 1 ? ' tg-frozen-edge' : '')) : '';
-              html += '<th class="tg-grouphdr' + froz + '" colspan="' + span + '" data-c0="' + c + '" data-c1="' + c1 + '">' + TssGrid.esc(label) + '</th>';
+              const lastV = this._borderLastCol(), lv = (c <= lastV && c1 >= lastV) ? ' tg-lastvis' : '';   // 見えている一番右の列を含むグループ
+              html += '<th class="tg-grouphdr' + froz + lv + '" colspan="' + span + '" data-c0="' + c + '" data-c1="' + c1 + '">' + TssGrid.esc(label) + '</th>';
               c += span;
             }
             if (this._hasDelCol() && ri === 0) html += '<th class="tg-rowdel-hdr corner" rowspan="' + nRows + '"></th>';   // 右端削除列の角（全ヘッダ段を rowspan で覆う）

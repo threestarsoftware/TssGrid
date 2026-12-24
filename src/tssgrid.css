@@ -187,7 +187,9 @@
 .tssgrid .tg-table tr:last-child > td,
 .tssgrid .tg-table tr:last-child > th { border-bottom: none; }
 .tssgrid .tg-table tr > td:last-child,
-.tssgrid .tg-table tr > th:last-child { border-right: none; }
+.tssgrid .tg-table tr > th:last-child,
+.tssgrid .tg-table tr > td.tg-lastvis,
+.tssgrid .tg-table tr > th.tg-lastvis { border-right: none; }   /* tg-lastvis＝見えている一番右の列（右端に隠した列があると :last-child は幅0のその列に当たる） */
 /* 仮想スクロールのスペーサ行（窓の上下を埋めて総高を保つだけの不可視行）。罫線/背景/余白を持たない。 */
 .tssgrid .tg-table tr.tg-vspace > td { border: none; padding: 0; background: transparent; }
 .tssgrid .tg-table th { background: var(--tg-colheader-bg); color: var(--tg-header-fg); font-weight: 600; text-align: center; }
