@@ -436,11 +436,11 @@ format が外部状態に依存する／セル内ボタンの状態を更新し�
 <div class="api-list">
 <div class="api-m"><code class="sig">addShortcut(s: Shortcut): void</code></div>
 <div class="api-m"><code class="sig">removeShortcut(name: string): void</code></div>
-<div class="api-m"><code class="sig">usePlugin(plugin: TssGridPlugin, opts?: any): any</code></div>
+<div class="api-m"><code class="sig">usePlugin(plugin: TssGridPlugin, opts?: any): any</code><p>プラグインを付ける（作った後でも可）。戻り値はプラグインのコントローラ。その destroy() を呼ぶと、表の一覧からも外れる（getPlugin が返さなくなる）。</p></div>
 <div class="api-m"><code class="sig">registerPlugin(name: string, factory: TssGridPlugin): void</code><p>プラグインを名前で登録（plugins: ['名前'] / usePlugin('名前') で使える）。</p></div>
 <div class="api-m"><code class="sig">setTheme(theme: string | TssTheme | null): this</code><p>この表の色のテーマを変える（null で外す）。テーマを付けると選択中・hover・アイコン・小窓の色が元の色から自動になる。</p></div>
 <div class="api-m"><code class="sig">setTheme(theme: string | TssTheme | null, el?: HTMLElement): typeof TssGrid</code><p>ページ全体（html）の色のテーマを変える（null で外す）。表の外に開く小窓（カレンダー・プルダウン等）にも届く。el を渡すとその要素に。</p></div>
-<div class="api-m"><code class="sig">getPlugin(name: string): any</code></div>
+<div class="api-m"><code class="sig">getPlugin(name: string): any</code><p>付いているプラグインのコントローラを名前で（無ければ null・同じ名前が2つなら後から付けた方）。</p></div>
 </div>
 <h3 id="m-8">低レベル（公開はするが通常は上位APIを推奨）</h3>
 <div class="api-list">

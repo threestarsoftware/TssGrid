@@ -763,6 +763,7 @@ export declare class TssGrid {
   // ---- 拡張 ---------------------------------------------------------------
   addShortcut(s: Shortcut): void;
   removeShortcut(name: string): void;
+  /** プラグインを付ける（作った後でも可）。戻り値はプラグインのコントローラ。その destroy() を呼ぶと、表の一覧からも外れる（getPlugin が返さなくなる）。 */
   usePlugin(plugin: TssGridPlugin, opts?: any): any;
   /** プラグインを名前で登録（plugins: ['名前'] / usePlugin('名前') で使える）。 */
   static registerPlugin(name: string, factory: TssGridPlugin): void;
@@ -770,6 +771,7 @@ export declare class TssGrid {
   setTheme(theme: string | TssTheme | null): this;
   /** ページ全体（html）の色のテーマを変える（null で外す）。表の外に開く小窓（カレンダー・プルダウン等）にも届く。el を渡すとその要素に。 */
   static setTheme(theme: string | TssTheme | null, el?: HTMLElement): typeof TssGrid;
+  /** 付いているプラグインのコントローラを名前で（無ければ null・同じ名前が2つなら後から付けた方）。 */
   getPlugin(name: string): any;
 
   // ---- 低レベル（公開はするが通常は上位APIを推奨） -----------------------

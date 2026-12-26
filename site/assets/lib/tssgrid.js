@@ -836,7 +836,7 @@
       if (this._onTheme && typeof document !== 'undefined') document.removeEventListener('tssgrid:theme', this._onTheme);
       if (this._vRAF) { try { cancelAnimationFrame(this._vRAF); } catch (_) {} this._vRAF = 0; }   // 仮想スクロールの保留フレームを破棄
       this._stopAutoScroll();   // ドラッグ自動スクロールの保留フレームを破棄
-      for (const p of this._plugins) { if (p.handle && typeof p.handle.destroy === 'function') { try { p.handle.destroy(); } catch (_) {} } }
+      for (const p of this._plugins.slice()) { if (p.handle && typeof p.handle.destroy === 'function') { try { p.handle.destroy(); } catch (_) {} } }   // 写しを回す（destroy が一覧から自分を外すため）
       this._plugins = [];
       if (this._ro) { try { this._ro.disconnect(); } catch (_) {} this._ro = null; }
       for (const l of this._listeners) { try { l.target.removeEventListener(l.type, l.fn, l.opts); } catch (_) {} }
@@ -892,9 +892,15 @@
       const handle = (typeof factory === 'function') ? factory(this, opts) : (typeof factory.init === 'function' ? factory.init(this, opts) : null);
       const entry = { name: name || (handle && handle.name) || (factory && factory.pluginName), handle: handle || {} };
       this._plugins.push(entry);
+      // プラグインの destroy() で、表の一覧からも外す（付け直した時に getPlugin が外した物を返さない・一覧が溜まらない）
+      const h = entry.handle, grid = this;
+      if (h && typeof h.destroy === 'function') {
+        const orig = h.destroy;
+        try { h.destroy = function () { const i = grid._plugins.indexOf(entry); if (i >= 0) grid._plugins.splice(i, 1); return orig.apply(this, arguments); }; } catch (_) {}   // 凍結した戻り値は包めない＝今までどおり
+      }
       return entry.handle;
     }
-    getPlugin(name) { const p = this._plugins.find(p => p.name === name); return p ? p.handle : null; }
+    getPlugin(name) { for (let i = this._plugins.length - 1; i >= 0; i--) if (this._plugins[i].name === name) return this._plugins[i].handle; return null; }   // 同じ名前が2つなら後から付けた方
     static registerPlugin(name, factory) { (TssGrid._plugins || (TssGrid._plugins = {}))[name] = factory; }
 
     // ---- 色のテーマ（tssgrid.css の「色の決め方（3段）」を JS から） ----
