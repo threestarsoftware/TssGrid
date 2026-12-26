@@ -10,6 +10,12 @@ window.TSS_ADOPTERS = [
     logo: '',                                   // 自社ロゴを置いたら 'showcase/logos/threestar.png' に
     useCase: '自社の勤怠・在庫など業務システムで実運用（TssGrid の開発・保守元）',
   },
+  {
+    name: 'GridLogicSheet',
+    url: 'https://github.com/g-gates/GridLogicSheet',
+    logo: 'showcase/logos/gridlogicsheet.jpg',
+    useCase: 'Linux 向け VBA マクロ検証ツールのシート表示に採用',
+  },
   // ↓ 承認した申請をここに追記していく
   // { name: '◯◯株式会社', url: 'https://...', logo: 'showcase/logos/maru.png', useCase: '受発注画面で利用' },
 ];

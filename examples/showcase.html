@@ -17,7 +17,7 @@
           min-width:180px; min-height:96px; padding:14px 18px; background:#fff; border:1px solid #e2e7ee;
           border-radius:10px; box-shadow:0 1px 3px rgba(20,40,80,.05); text-decoration:none; color:#1f2733; }
   .card:hover { border-color: var(--accent); box-shadow:0 3px 10px rgba(13,148,136,.15); }
-  .card img { max-height:44px; max-width:200px; object-fit:contain; }
+  .card img { max-height:72px; max-width:200px; object-fit:contain; }
   .card .nm { font-weight:600; font-size:14px; text-align:center; }
   .card .uc { font-size:12px; color:#667; text-align:center; }
   .cta { display:inline-block; margin-top:14px; background:var(--accent); color:#fff; text-decoration:none;
@@ -65,9 +65,7 @@ TssGrid（MIT・ノービルドの日本語業務グリッド）を使ってい�
     const el = document.createElement(a.url ? 'a' : 'div');
     el.className = 'card';
     if (a.url) { el.href = a.url; el.target = '_blank'; el.rel = 'noopener'; }
-    const inner = a.logo
-      ? `<img src="../${a.logo}" alt="${a.name}">`
-      : `<div class="nm">${a.name}</div>`;
+    const inner = (a.logo ? `<img src="../${a.logo}" alt="">` : '') + `<div class="nm">${a.name}</div>`;
     el.innerHTML = inner + (a.useCase ? `<div class="uc">${a.useCase}</div>` : '');
     wall.appendChild(el);
   }
