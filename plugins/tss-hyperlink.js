@@ -28,7 +28,7 @@
  *    label     : （モードB・任意）表示テキストを差し替える (value, ctx, row)=>string（既定は値そのもの）
  *    attrs     : （任意）追加属性 (value, ctx, row)=>({key:val})。data- / aria- / title / id / role のみ・値はエスケープ。
  *    target    : リンクの target（既定 '_blank'。'_self' 等も可）
- *    className : <a>/<span> に付けるクラス。文字列 or (value, ctx, row)=>string（行ごとに出し分け可。既定 'tss-link'）
+ *    className : <a>/<span> に付けるクラス。文字列 or (value, ctx, row)=>string（行ごとに出し分け可。既定 'tg-link'）
  */
 (function (root) {
   'use strict';
@@ -66,7 +66,7 @@
     opts = opts || {};
     var sep = opts.separator != null ? opts.separator : '|';
     var target = opts.target || '_blank';
-    var defCls = opts.className != null ? opts.className : 'tss-link';
+    var defCls = opts.className != null ? opts.className : 'tg-link';
     var modeB = ('url' in opts);                                // url 指定＝モードB（値は文字だけ）
     function clsAttrFor(v, ctx, row) {
       var c = (typeof defCls === 'function') ? defCls(v, ctx, row) : defCls;

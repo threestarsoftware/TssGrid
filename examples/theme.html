@@ -86,7 +86,7 @@
     { label: '出張', children: [{ label: '国内' }, { label: '海外' }] },
     { label: '会議費' },
   ];
-  const PAY = [{ code: '01', label: '現金' }, { code: '02', label: '振込' }, { code: '03', label: 'カード' }];
+  const PAY = [{ value: '01', label: '現金' }, { value: '02', label: '振込' }, { value: '03', label: 'カード' }];
   const cal = TssCalendar({ holidays: { '2026-11-23': '勤労感謝の日', '2026-11-03': '文化の日' } });
   const tm = TssTime({ step: 15 });
   const columns = [
@@ -118,7 +118,7 @@
     }, extra));
     g.setInvalid([{ r: 2, c: 'amt', message: '金額がマイナスです' }]);
     g.setCells([{ r: 1, c: 'memo', value: '大阪（日帰り）' }]);   // 変更の印を出す
-    TssComment(g, { rowId: row => row.no, comments: [{ id: 'A-1001', dataKey: 'kbn', text: '定期区間外の分だけ' }] });
+    g.usePlugin(TssComment.plugin({ rowId: row => row.no, comments: [{ id: 'A-1001', dataKey: 'kbn', text: '定期区間外の分だけ' }] }));
     return g;
   }
   const grid = make(document.getElementById('grid'));

@@ -31,7 +31,7 @@
   <b>日付・時間・数の列</b>（入社日・出社・給与）にはモードが1つ増えて<b>「範囲」</b>（〜以上／〜以下・片方だけでも可）。日付の列は「値を選択」で<b>単位</b>を <b>年／年月／年月日</b> から選べ（入社日を「年」にすると 2015年〜2025年 の11個にまとまる）、時間の列は <b>時／分／時分</b>（「時」で 9時 だけ＝9時台、「分」で 0分 だけ＝何時でも0分）。範囲の欄は表に打つのと同じ読み方（<code>2020/4</code>・<code>202004</code>・<code>9:00</code>・全角・<code>30,000</code> も可）。
   </div>
   <div class="note" style="margin-top:8px">
-  この表は <code>initial:{ 部署:['営業','開発'] }</code> で<b>最初から「営業・開発」だけに絞って</b>開いています（部署の漏斗が点灯）。<code>setValues(列,[値])</code> で<b>外から条件を差し込め</b>、<code>setValues(列,null)</code> で解除、<code>clearAll()</code> で全解除。渡した値は手で「値を選択」したのと同じ扱い（<b>ポップアップを開けばチェック済</b>・データに無い値は無視）。
+  この表は <code>initial:{ 部署:['営業','開発'] }</code> で<b>最初から「営業・開発」だけに絞って</b>開いています（部署の漏斗が点灯）。<code>setValues(列,[値])</code> で<b>外から条件を差し込め</b>、<code>setValues(列,null)</code> で解除、<code>clear()</code> で全解除。渡した値は手で「値を選択」したのと同じ扱い（<b>ポップアップを開けばチェック済</b>・データに無い値は無視）。
   </div>
 
   <div class="bar">
@@ -73,13 +73,13 @@
     onFilter: ({ count, total, cleared }) => { document.getElementById('stat').textContent = cleared ? `全 ${total} 件` : `${count} / ${total} 件`; },
   });
   const fp = grid.getPlugin('filter');
-  document.getElementById('stat').textContent = `${grid.ROWS} / ${grid.getAllRows().length} 件`;
+  document.getElementById('stat').textContent = `${grid.rowCount} / ${grid.getAllRows().length} 件`;
   document.getElementById('dev').onclick = () => fp.setValues('dept', ['開発']);
   document.getElementById('undept').onclick = () => fp.setValues('dept', null);
   document.getElementById('y2020').onclick = () => fp.setValues('joined', ['2020'], { level: 'year' });
   document.getElementById('am9').onclick = () => fp.setValues('start', ['09'], { level: 'hour' });
   document.getElementById('sal').onclick = () => fp.setRange('salary', { min: '30,000', max: '40,000' });
-  document.getElementById('clear').onclick = () => fp.clearAll();
+  document.getElementById('clear').onclick = () => fp.clear();
 </script>
 </body>
 </html>

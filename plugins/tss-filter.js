@@ -10,7 +10,7 @@
  *    TssFilter.plugin({ columns: ['部署', 2] });                          // 対象列を限定（data キー or index）
  *    TssFilter.plugin({ columns:['status'], initial:{ status:['承認待ち','取消依頼'] } }); // 最初から絞って開く
  *    grid.getPlugin('filter').setValues('status', ['承認済み']);          // あとから条件を差し込む／null で解除
- *    grid.getPlugin('filter').clearAll();                                  // 全条件クリア
+ *    grid.getPlugin('filter').clear();                                     // 全条件クリア
  *
  *  opts: columns（対象列の配列・省略=全列） / caseSensitive（既定 false・値一致は文字列） /
  *        initial（{ 列: [値,...] }・最初から「値を選択」で絞った状態で開く）。
@@ -67,7 +67,7 @@
       // 分けた値は前後の空白を取り、空は捨てる（「Java,Python」「Java, Python」のどちらでも同じ値になる）。値が1つも無い行は (空白)。
       // 未指定の列は null（今までどおりセル全体で1つの値）。
       function parts(c, row) {
-        const sp = grid.colCfg ? grid.colCfg(c).filterSplit : null;
+        const sp = grid.colCfg ? grid.getColumnDef(c).filterSplit : null;
         if (sp == null || sp === '') return null;
         const v = row[c];
         let arr = typeof sp === 'function' ? sp(v, row) : (v == null ? '' : String(v)).split(sp);
@@ -82,7 +82,7 @@
       const LEVEL_LEN = { year: 4, month: 7, day: 10 };
       const LEVEL_LABEL = { year: '年', month: '年月', day: '年月日', hour: '時', minute: '分', hm: '時分' };
       const RE_DATE = /^\d{4}(-\d{2}){0,2}$/, RE_TIME = /^(\d{2}):(\d{2})(?::\d{2})?$/;
-      const colT = c => (grid.colType ? grid.colType(c) : '');
+      const colT = c => (grid.colType ? grid.getColumnType(c) : '');
       function levelsOf(c) {
         const t = colT(c);
         if (t === 'time') return ['hour', 'minute', 'hm'];
@@ -106,7 +106,7 @@
         if (level === 'minute') return /^\d{2}$/.test(k) ? (+k) + '分' : k;
         if (level === 'hm' || !RE_DATE.test(k)) return k;
         if (level === unitLevel(c)) {
-          const f = grid.colCfg(c).format;
+          const f = grid.getColumnDef(c).format;
           const G = grid.constructor; if (typeof f === 'string' && G && G._applyDatePattern) { try { return G._applyDatePattern(k, f); } catch (_) {} }
           return k;
         }
@@ -119,7 +119,7 @@
       function parseBound(c, text) {
         const s = String(text == null ? '' : text).trim(); if (s === '') return null;
         const G = grid.constructor, t = colT(c);
-        if (t === 'number') { const n = G._parseNumber ? G._parseNumber(s, grid.colCfg(c)) : null; const v = G.toNum(n != null ? n : s); return v == null ? undefined : v; }
+        if (t === 'number') { const n = G._parseNumber ? G._parseNumber(s, grid.getColumnDef(c)) : null; const v = G.toNum(n != null ? n : s); return v == null ? undefined : v; }
         if (t === 'time') { const v = G._parseTime(s); return v == null ? undefined : v; }
         for (const u of ['day', 'month', 'year']) { const v = G._parseDate(s, u); if (v != null && v !== '') return v; }
         return undefined;
@@ -208,7 +208,7 @@
           if (!isTarget(c)) { if (btn) btn.remove(); return; }
           if (!btn) { btn = document.createElement('span'); btn.className = 'tg-filter-btn'; btn.innerHTML = FUNNEL; th.appendChild(btn); }
           btn.dataset.fc = c;
-          btn.classList.toggle('on', !!active[c]);
+          btn.classList.toggle('tg-on', !!active[c]);
         });
       }
       const origBuild = grid.buildTable.bind(grid);
@@ -268,7 +268,7 @@
         let mode = curMode;
         function showMode(m) {
           mode = m;
-          pop.querySelectorAll('.tg-filter-mode a').forEach(a => a.classList.toggle('on', a.dataset.mode === m));
+          pop.querySelectorAll('.tg-filter-mode a').forEach(a => a.classList.toggle('tg-on', a.dataset.mode === m));
           const isSet = m === 'set', isRange = m === 'range';
           textBox.style.display = (isSet || isRange) ? 'none' : '';
           if (rangeBox) rangeBox.style.display = isRange ? '' : 'none';
@@ -281,11 +281,11 @@
         // 日付の列: 単位（年／年月／年月日）を変えたら一覧を作り直す（前の単位のチェックは引き継がない＝全部チェック）
         function showLevel(l) {
           level = l; vals = distinctValues(c, level);
-          pop.querySelectorAll('.tg-filter-level a').forEach(a => a.classList.toggle('on', a.dataset.level === l));
+          pop.querySelectorAll('.tg-filter-level a').forEach(a => a.classList.toggle('tg-on', a.dataset.level === l));
           list.innerHTML = listHTML(); search.value = '';
         }
         pop.querySelectorAll('.tg-filter-level a').forEach(a => a.onclick = () => showLevel(a.dataset.level));
-        if (levels) pop.querySelectorAll('.tg-filter-level a').forEach(a => a.classList.toggle('on', a.dataset.level === level));
+        if (levels) pop.querySelectorAll('.tg-filter-level a').forEach(a => a.classList.toggle('tg-on', a.dataset.level === level));
         pop.querySelectorAll('.tg-filter-mode a').forEach(a => a.onclick = () => showMode(a.dataset.mode));
         if (curMode === 'range') { rangeMin.value = cur.rawMin || ''; rangeMax.value = cur.rawMax || ''; }
         else if (curMode !== 'set') textInput.value = cur.q;
@@ -357,7 +357,8 @@
 
       return {
         name: 'filter',
-        clearAll: () => grid.clearAllFilters(),
+        clear: () => grid.clearAllFilters(),
+        clearAll: function () { throw new Error('[TssGrid] clearAll() は 0.2.0 で clear() に変わりました'); },
         setValues: setValues,
         setRange: setRange,
         destroy: function () {

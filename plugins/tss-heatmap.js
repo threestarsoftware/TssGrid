@@ -1,13 +1,11 @@
-/*! TssHeatmap / TssDataBar — セル背景の連続ビジュアライズ（cellStyle フック用）。
+/*! TssHeatmap — セル背景の連続色（ヒートマップ・cellStyle フック用）。背景の棒は TssBar（tss-bar.js）。
  *
  *  コアの `cellStyle`（セルにインラインCSSを差すフック）に乗せる。cellClass（クラス＝離散色）では出せない
- *  **値に応じた連続色（ヒートマップ）／背景データバー**を、**編集できる数値セルのまま**実現する。
+ *  **値に応じた連続色（ヒートマップ）**を、**編集できる数値セルのまま**実現する。
  *
  *  使い方:
  *    // ヒートマップ: 値で背景色（低→高）。文字色は自動でコントラスト確保。
  *    { data:'m4', type:'number', cellStyle: TssHeatmap({ min:0, max:400000, colors:['#f8b4b4','#ffffff','#93c5fd'] }) }
- *    // データバー: 数値はそのまま見せつつ背景に棒（編集可）。
- *    { data:'score', type:'number', cellStyle: TssDataBar({ min:0, max:100, color:'rgba(13,148,136,.25)' }) }
  *
  *  ※ min/max は明示（cellStyle はセル単位呼び出しで列全体の範囲を知らないため）。既定 0..100。
  */
@@ -48,19 +46,9 @@
     };
   }
 
-  function TssDataBar(opts) {
-    opts = opts || {};
-    var min = (opts.min != null) ? opts.min : 0, max = (opts.max != null) ? opts.max : 100;
-    var color = opts.color || 'rgba(13,148,136,.25)';
-    var dir = (opts.align === 'right') ? 'to left' : 'to right';
-    return function (value) {
-      var s = String(value == null ? '' : value).trim();
-      if (s === '' || !isFinite(Number(s))) return null;
-      var pct = r2(Math.max(0, Math.min(100, ((Number(s) - min) / ((max - min) || 1)) * 100)));
-      return { background: 'linear-gradient(' + dir + ', ' + color + ' ' + pct + '%, transparent ' + pct + '%)' };
-    };
-  }
+  // TssDataBar は 0.2.0 で TssBar（tss-bar.js）にまとめた。呼ぶとエラーで案内。
+  function TssDataBar() { throw new Error('[TssGrid] TssDataBar は 0.2.0 で TssBar（plugins/tss-bar.js）に変わりました: cellStyle: TssBar({ min, max, color })'); }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { TssHeatmap: TssHeatmap, TssDataBar: TssDataBar };
+  if (typeof module !== 'undefined' && module.exports) module.exports = TssHeatmap;
   else { root.TssHeatmap = TssHeatmap; root.TssDataBar = TssDataBar; }
 })(typeof self !== 'undefined' ? self : this);

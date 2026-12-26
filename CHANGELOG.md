@@ -3,6 +3,74 @@
 TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) 準拠（ゆるめ）。
 数値は特記なき限り**自社調べ**（headless Chrome / Windows 11・環境差あり）。
 
+## [0.2.0] - 2026-12-26
+
+1.0.0 に向けて、名前と形を揃えました。**古い名前は残していません**（壊す変更）。古いメソッド名を呼ぶとエラーになり、メッセージに新しい名前が出ます。
+
+### 変更（壊す変更）
+- 列のメソッドを `Column` に揃えた（行は前から `Row`）: `selectCol` → `selectColumn`・`insertCol` → `insertColumn`・`deleteCols` → `deleteColumns`・`setColWidth` → `setColumnWidth`・`freezeCols` → `freezeColumns`。
+- 低レベルな名前を、何をするか分かる名前にした: `colCfg` → `getColumnDef`（列の定義。値は `getColumn`）・`colType` → `getColumnType`・`rectRange` → `getSelectedRange`・`toEdit` → `startEdit`。
+- 行数・列数は `rowCount` / `columnCount`。`ROWS` / `COLS` は型から消した（内部の持ち物なので値は読めるが、予告なく変わる）。
+- 飛び飛びの削除は配列を渡す形にした: `deleteRowsSet(rows)` → `deleteRows(rows)`・`deleteColsSet(cols)` → `deleteColumns(cols)`。
+- 表全体の `cellClass` / `cellStyle`（引数 `(r, c, value, row, src)`）をなくし、新しい `columnDefaults` に移した。引数は列の `cellClass` と同じ `(value, { r, c, row, src })`。例 `cellClass: (r, c) => c === 0 ? 'lbl' : ''` → `columnDefaults: { cellClass: (v, { c }) => c === 0 ? 'lbl' : '' }`。古い書き方は作る時にエラーで移り先を出す（黙って色が消えないように）。
+- `onStructureChange` / `onBeforeStructureChange` の `info.type` をメソッド名に合わせた: `'insertCol'` → `'insertColumn'`・`'deleteCols'` → `'deleteColumns'`。**これだけはエラーが出ない**（古い文字列と比べている所は当たらなくなるだけ）ので、探して直す。TypeScript なら型エラーで気づける。
+- 変えていないもの: オプション名（`colWidths`・`colHeaders`・`frozenCols` など）＝他の表ライブラリでも見慣れた名前。
+
+### 変更（同梱プラグイン・壊す変更）
+- 表に入れるプラグインは、全部 `plugins: [TssX.plugin(opts)]` の形にそろえた（作った後なら `grid.usePlugin(TssX.plugin(opts))`）。古い付け方は呼ぶとエラーで移り先を出す（`plugins: [...]` に古い物を渡すと黙って何も起きないため）。
+  - `plugins: [TssFormula]` → `plugins: [TssFormula.plugin()]`（`plugins: ['formula']` の名前での登録もやめた）
+  - `TssFurigana({…})` / `TssRunningTotal({…})` / `TssTotals({…})` → `TssFurigana.plugin({…})` など
+  - `TssComment(grid, {…})` → `TssComment.plugin({…})`。コントローラは `grid.getPlugin('comment')`（`usePlugin` の戻り値でも同じ）
+  - 列に付ける部品（エディタ・`format` / `cellStyle` / `parse` の関数）は今までどおり `TssX(opts)`。表どうしをつなぐ物（`TssSum.attach`・`TssShared.create`・`TssSyncScroll.link`）も今までどおり。
+- 名前をそろえた: TssFilter `clearAll()` → `clear()`・TssSum `detach()` → `destroy()`・TssSyncScroll `unlink()` → `destroy()`・TssAutocomplete の `max`（候補の件数）→ `limit`・TssComment のコントローラに `name: 'comment'`。古い名前はエラーで案内。
+- TssCombo の選択肢は `{ value, label }`（ほかの部品と同じ形）。`{ code, label }` はエラーで案内（黙って label をコードにするとデータがずれるため）。選んだ結果の `code` と `codeField` はそのまま。
+- 棒は `TssBar` 1つにまとめた: 列の `cellStyle` に乗せて数字の後ろに棒を敷く（`html:true` 不要・数字の形は列の `format`）。オプション `min`/`max`/`color`/`track`/`height`/`space`（数字の余白）/`align`。0.1.x の `TssBar`（`format` 用・`showValue`/`decimals`/`suffix`/`labelWidth`/`radius`）と `TssDataBar`（tss-heatmap.js）はエラーで案内。角の丸みは無くなった。
+- ファイル名と中の名前をそろえた: `plugins/tss-running.js` → `plugins/tss-running-total.js`（`TssRunningTotal`）。コントローラの名前も `getPlugin('running')` → `getPlugin('runningTotal')`。`tss-heatmap.js` は `TssHeatmap` だけ。
+- 型定義の無かった11本に型を付けた（tss-bar / calc / formula / furigana / heatmap / messages / running-total / shared / sparkline / syncscroll / totals）。
+
+### 変更（CSS の名前・壊す変更）
+クラス名と CSS 変数を全部 `tg-` / `--tg-` にそろえた（Bootstrap の `.nav` などがセルや編集欄に当たらないように）。**自分で書いた CSS で古い名前を狙っている所は、エラーは出ずに効かなくなる**ので、下の表で探して直す。
+
+| 古い名前 | 新しい名前 |
+|---|---|
+| `td.sel`（選択中のセル） | `td.tg-sel` |
+| `th.selhdr`（選択中の見出し） | `th.tg-selhdr` |
+| `th.rowhead`（行見出し） | `th.tg-rowhead` |
+| `th.corner`（左上の角） | `th.tg-corner` |
+| `.tg-editor.nav` / `.tg-editor.edit` | `.tg-editor.tg-nav` / `.tg-editor.tg-edit` |
+| `.tss-cal-*`・`.tss-dt-*`・`.tss-time*`・`.tss-ac-*`・`.tss-link` | `.tg-cal-*`・`.tg-dt-*`・`.tg-time*`・`.tg-ac-*`・`.tg-link` |
+| 小窓の中の状態 `.active`・`.on`・`.hi`・`.danger`、並べ替えの `.asc`/`.desc` | `.tg-active`・`.tg-on`・`.tg-hi`・`.tg-danger`・`.tg-asc`/`.tg-desc` |
+| `--cal-*`・`--dt-*`・`--time-*`・`--ac-*`・`--cmt-*` | `--tg-cal-*`・`--tg-dt-*`・`--tg-time-*`・`--tg-ac-*`・`--tg-cmt-*` |
+
+- 見た目は変えていない（全サンプル68本のセル・見出しと、カレンダー・時刻・日時・コンボ・カスケードの小窓を、0.1.72 と1要素ずつ見比べて一致）。
+
+### 追加
+- `columnDefaults`: 全列の既定。列の設定と同じ形で書き、全部の列に効く（列に同じ設定があれば列が勝つ・`data`/`title`/`hidden` は効かない）。条件付き書式のほか `align`・`readOnly`・`validator` なども書ける。指定しない表は今までと同じ動き・同じ速さ。後から変える時は `setColumnDefaults(新しい既定)`（null で外す）。React / Vue のアダプタでは `columnDefaults` プロップを変えれば反映される。
+- `selectColumn`・`setColumnWidth`・`setColumnChecked`・`getColumnDef`・`getColumnType` は、列番号のほか data キーでも指定できる。
+
+### 修正（同梱プラグイン）
+- TssCalendar / TssDatetime: 休日の `type`（`holidays` の `{ name, type }`）をそのままクラス名として HTML に入れていた。外から読んだ休日データに細工があると、日付のマスの属性を壊せた。クラス名に使える文字（英数字・`_`・`-`）だけを通すようにした。
+- TssRunningTotal: `initial` を文字（`'10000'` など）で渡すと、累計が足し算でなく文字のつなぎになっていた（`'100'` に 5・7 で `10057`）。数として足すようにした。
+- TssCalc: 2文字以上の `prefix`（`'calc:'` など）が効かなかった。`TssCalc.plugin({ columns })` で列番号を指定しても効かなかった（data キーだけだった）。元からある `parse` と合わせた時に、元の `parse` へセルの位置が渡っていなかった。
+- TssFurigana: `source` / `target` を列番号の 0 で指定すると、黙って無視されていた。列番号でも指定できるようにした。
+- TssShared: `create` の共通設定に書いた `onStructureChange` が呼ばれていなかった（`onAfterChange` は呼ばれていた）。
+- TssSyncScroll: 外した（`destroy()`）後も、返したオブジェクトの `grids` に表が残っていた。
+
+### 型定義（tssgrid.d.ts）
+- `TssGrid` の「何でも受ける」型（`[k: string]: any`）を外した。メソッド名の書き間違いが型エラーになる。内部の物に触る時は `(grid as any)._xxx`。
+  代わりに、よく使う物を型に書いた: `data`・`headers`・`root`・`wrap`・`table`・`editor`・`grid.onAfterChange = …` などの後からの代入・`TssGrid.registerPlugin`。
+- 実際の動きと違っていた型を直した: `getAlignment` の戻り値（文字列でなく `{ h, v }`）・`addShortcut` の `handler`（`(e, { grid, context })` で呼ばれる）・`getColumns` の戻り値（列名をキーにしたオブジェクト）・`setAlignment` の値。
+- `shortcuts`・`plugins` の型を付けた（`Shortcut`・`TssGridPlugin`）。列の `hidePickerOnReadOnly` を足した。
+- 遅延ロード（`setRowCount`・`fillRows`・`onViewportChange`・`onSortFilterChange`・`dataComplete`）と `appendRows` に `@experimental`（1.x の間でも形を変えることがある）。API リファレンスでは【実験的】と出る。
+
+### 文書
+- 仮想スクロールの説明を今の動きに合わせた: 行ごとの高さは使える（0.1.71 から）・絞り込み（`filter`）とも一緒に使える。
+- 条件付き書式の例: 行の色分けは `rowClass`、全部の列に効かせる規則は `columnDefaults` に。
+
+### 下流の方へ
+- 本体とプラグインと CSS は **0.2.0 どうしで揃えて**更新してください（同梱プラグインは新しい名前を使うので、古い本体では動きません。古いプラグインは新しい本体でエラーになります）。
+- 自前のコードで直す所: 上の改名（呼ぶとエラーで分かる）・表全体の `cellClass` / `cellStyle`（作る時にエラーで分かる）・プラグインの付け方（エラーで分かる）・**エラーが出ないので検索して直す所**＝`info.type === 'insertCol' / 'deleteCols'` と、自分の CSS の古いクラス名・変数（上の表）。
+
 ## [0.1.72] - 2026-12-24
 
 ### 修正

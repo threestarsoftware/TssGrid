@@ -1,25 +1,25 @@
 /* TssTime — スタイル。業務側は下の CSS 変数を上書きするだけでテーマを変えられる。
-   例: .tss-time { --time-accent:#c0392b; --time-radius:10px; } */
-.tss-time {
-  --time-bg: var(--tg-pop-bg, #fff);
-  --time-fg: var(--tg-pop-fg, #222);
-  --time-border: var(--tg-pop-border, #c3ccd6);
-  --time-accent: var(--tg-pop-pick, #2aa0d8);
-  --time-accent-fg: var(--tg-pop-accent-fg, #fff);
-  --time-hover: var(--tg-pop-hover, #eef4ff);
-  --time-radius: 8px;
-  --time-font: 13px "Segoe UI", "Meiryo", sans-serif;
+   例: .tg-time { --tg-time-accent:#c0392b; --tg-time-radius:10px; } */
+.tg-time {
+  --tg-time-bg: var(--tg-pop-bg, #fff);
+  --tg-time-fg: var(--tg-pop-fg, #222);
+  --tg-time-border: var(--tg-pop-border, #c3ccd6);
+  --tg-time-accent: var(--tg-pop-pick, #2aa0d8);
+  --tg-time-accent-fg: var(--tg-pop-accent-fg, #fff);
+  --tg-time-hover: var(--tg-pop-hover, #eef4ff);
+  --tg-time-radius: 8px;
+  --tg-time-font: 13px "Segoe UI", "Meiryo", sans-serif;
 
-  position: fixed; z-index: 10000; background: var(--time-bg); color: var(--time-fg);
-  border: 1px solid var(--time-border); border-radius: var(--time-radius);
-  box-shadow: 0 6px 24px var(--tg-pop-shadow, rgba(0,0,0,.18)); padding: 10px; font: var(--time-font); user-select: none; outline: none;
+  position: fixed; z-index: 10000; background: var(--tg-time-bg); color: var(--tg-time-fg);
+  border: 1px solid var(--tg-time-border); border-radius: var(--tg-time-radius);
+  box-shadow: 0 6px 24px var(--tg-pop-shadow, rgba(0,0,0,.18)); padding: 10px; font: var(--tg-time-font); user-select: none; outline: none;
 }
-.tss-time-row { display: flex; align-items: center; gap: 4px; }
-.tss-time-sep { font-weight: 600; padding: 0 1px; }
-.tss-time select { font: inherit; padding: 4px 6px; border: 1px solid var(--time-border); border-radius: 5px; background: var(--time-bg); color: var(--time-fg); cursor: pointer; }
-.tss-time select:focus { outline: 2px solid var(--time-accent); outline-offset: -1px; }
-.tss-time-btns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
-.tss-time-btns button { font: inherit; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--time-border); background: var(--time-bg); color: var(--time-fg); cursor: pointer; }
-.tss-time-btns button:hover { background: var(--time-hover); }
-.tss-time-btns .tss-time-ok { border-color: var(--time-accent); background: var(--time-accent); color: var(--time-accent-fg); }
-.tss-time-btns .tss-time-ok:hover { filter: brightness(1.05); }
+.tg-time-row { display: flex; align-items: center; gap: 4px; }
+.tg-time-sep { font-weight: 600; padding: 0 1px; }
+.tg-time select { font: inherit; padding: 4px 6px; border: 1px solid var(--tg-time-border); border-radius: 5px; background: var(--tg-time-bg); color: var(--tg-time-fg); cursor: pointer; }
+.tg-time select:focus { outline: 2px solid var(--tg-time-accent); outline-offset: -1px; }
+.tg-time-btns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.tg-time-btns button { font: inherit; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--tg-time-border); background: var(--tg-time-bg); color: var(--tg-time-fg); cursor: pointer; }
+.tg-time-btns button:hover { background: var(--tg-time-hover); }
+.tg-time-btns .tg-time-ok { border-color: var(--tg-time-accent); background: var(--tg-time-accent); color: var(--tg-time-accent-fg); }
+.tg-time-btns .tg-time-ok:hover { filter: brightness(1.05); }

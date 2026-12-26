@@ -167,7 +167,7 @@ export function Meisai({ data }) {
         { label: '合計', of: r => Number(r[3]) || 0 },   // r[3] = 4列目（金額）
       ],
     });
-    return () => sum.detach();
+    return () => sum.destroy();
   }, []);
   return (
     <>
@@ -202,7 +202,7 @@ onMounted(() => {          // ここでは表はもうできている
     ],
   });
 });
-onBeforeUnmount(() => sum?.detach());
+onBeforeUnmount(() => sum?.destroy());
 <\/script>
 
 <template>
@@ -245,7 +245,7 @@ import TssTotals from '${PKG}/plugins/tss-totals.js';
 export function List({ columns, data }) {
   const [total, setTotal] = useState(0);
   const plugins = useMemo(() => [
-    TssTotals({ columns: { amount: 'sum' }, onTotals: t => setTotal(t.amount) }),
+    TssTotals.plugin({ columns: { amount: 'sum' }, onTotals: t => setTotal(t.amount) }),
   ], []);
   return (
     <>
@@ -262,7 +262,7 @@ import TssTotals from '${PKG}/plugins/tss-totals.js';
 defineProps({ columns: Array, data: Array });
 const total = ref(0);
 const plugins = [
-  TssTotals({ columns: { amount: 'sum' }, onTotals: t => { total.value = t.amount; } }),
+  TssTotals.plugin({ columns: { amount: 'sum' }, onTotals: t => { total.value = t.amount; } }),
 ];
 <\/script>
 
@@ -274,7 +274,7 @@ const plugins = [
 <script>
   new TssGrid(el, {
     columns, data,
-    plugins: [ TssTotals({
+    plugins: [ TssTotals.plugin({
       columns: { amount: 'sum', price: 'avg' },     // data キー → sum / avg / count / min / max
       onTotals: t => { document.getElementById('total').textContent = t.amount; },
     }) ],

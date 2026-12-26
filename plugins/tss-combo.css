@@ -9,7 +9,7 @@
   padding: 5px 10px; border-radius: 5px; cursor: pointer; white-space: nowrap; outline: none;
 }
 .tg-combo .tg-combo-item:hover,
-.tg-combo .tg-combo-item.active { background: var(--tg-pop-accent, var(--tg-accent)); color: var(--tg-pop-accent-fg, #fff); }
+.tg-combo .tg-combo-item.tg-active { background: var(--tg-pop-accent, var(--tg-accent)); color: var(--tg-pop-accent-fg, #fff); }
 .tg-combo .tg-combo-other { font-style: italic; opacity: .95; }
 .tg-combo .tg-combo-sep { height: 1px; background: var(--tg-pop-line, #e2e7ee); margin: 4px 6px; }
 /* その他モードの入力欄 */

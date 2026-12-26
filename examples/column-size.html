@@ -159,7 +159,7 @@
     ],
   });
   document.getElementById('d-tall').onclick = () => {
-    const s = g4.rectRange(); for (let r = s.r0; r <= s.r1; r++) g4.setRowHeight(r, 60);
+    const s = g4.getSelectedRange(); for (let r = s.r0; r <= s.r1; r++) g4.setRowHeight(r, 60);
   };
   document.getElementById('d-reset').onclick = () => { for (let r = 0; r < g4.getRows().length; r++) g4.setRowHeight(r, 32); };
 

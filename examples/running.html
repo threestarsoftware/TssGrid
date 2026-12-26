@@ -24,7 +24,7 @@
 <div class="wrap">
   <h1>出納帳（残高） <span class="pill">running プラグイン</span></h1>
   <div class="note" style="margin-top:8px">
-  「前の行の残高 ＋ 入金 − 出金」で<b>縦に積む残高列</b>を作るプラグイン（<code>plugins/tss-running.js</code>）。<br>
+  「前の行の残高 ＋ 入金 − 出金」で<b>縦に積む残高列</b>を作るプラグイン（<code>plugins/tss-running-total.js</code>）。<br>
   入金・出金を編集したり、途中の行を挿入・削除すると<b>残高が上から全部引き直し</b>（右クリックで行挿入/削除）。残高列は<b>自動 readOnly</b>、書き込みは履歴に積まないので <b>Undo/Redo も追従</b>。下の<b>合計</b>は <code>tss-totals.js</code>（入金計・出金計）。行内の formula(横)・全体の totals(集計) では出せない<b>縦の連鎖</b>がこれ。
   </div>
 
@@ -36,7 +36,7 @@
 </div>
 
 <script src="../src/tssgrid.js"></script>
-<script src="../plugins/tss-running.js"></script>
+<script src="../plugins/tss-running-total.js"></script>
 <script src="../plugins/tss-totals.js"></script>
 <script>
   const yen = v => (v === '' || v == null) ? '' : '¥' + Number(v).toLocaleString('ja-JP');
@@ -52,7 +52,7 @@
       { data: 'withdraw', width: W.withdraw, readOnly: true, align: 'right', format: yen },
       { data: 'balance',  width: W.balance,  readOnly: true, align: 'right', format: yen },
     ],
-    cellClass: (r, c) => c === 0 ? 'sum-lbl' : '',
+    columnDefaults: { cellClass: (v, { c }) => c === 0 ? 'sum-lbl' : '' },
     data: [{ label: '合計', deposit: '', withdraw: '', balance: '' }],
   });
 
@@ -68,9 +68,9 @@
         cellClass: (v) => (v !== '' && Number(v) < 0) ? 'bal-neg' : '' },
     ],
     plugins: [
-      TssRunningTotal({ column: 'balance', initial: OPENING,
+      TssRunningTotal.plugin({ column: 'balance', initial: OPENING,
         step: (prev, row) => prev + Number(row.deposit || 0) - Number(row.withdraw || 0) }),
-      TssTotals({ columns: { deposit: 'sum', withdraw: 'sum' },
+      TssTotals.plugin({ columns: { deposit: 'sum', withdraw: 'sum' },
         onTotals: (t) => { sumGrid.setValueRaw(0, 'deposit', t.deposit); sumGrid.setValueRaw(0, 'withdraw', t.withdraw); } }),
     ],
     data: [
@@ -84,7 +84,7 @@
     ],
   });
   // 残高は最後に sumGrid へも反映（期末残高＝最終行の残高）。
-  const lastBalance = () => { for (let r = grid.ROWS - 1; r >= 0; r--) { const v = grid.getValue(r, 'balance'); if (v !== '') return v; } return OPENING; };
+  const lastBalance = () => { for (let r = grid.rowCount - 1; r >= 0; r--) { const v = grid.getValue(r, 'balance'); if (v !== '') return v; } return OPENING; };
   const syncEndBal = () => sumGrid.setValueRaw(0, 'balance', lastBalance());
   const _after = grid.onAfterChange;
   grid.onAfterChange = (ch, src) => { if (_after) _after(ch, src); syncEndBal(); };

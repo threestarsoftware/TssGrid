@@ -108,21 +108,21 @@
       var h = cur ? cur.h : null, mi = cur ? cur.m : null;
       var pm = cur && cur.pm != null ? cur.pm : (h != null ? h >= 12 : lo >= 12 * 60);
       // 時
-      var hSel = '<select class="tss-time-h" aria-label="時"><option value=""></option>';
+      var hSel = '<select class="tg-time-h" aria-label="時"><option value=""></option>';
       if (hour12) { for (var i = 1; i <= 12; i++) { var d24 = (h == null) ? null : ((h % 12) || 12); hSel += opt(i, i, d24 === i, !okH(to24(i, pm))); } }
       else { for (var j = 0; j <= 23; j++) hSel += opt(j, pad(j), h === j, !okH(j)); }
       hSel += '</select>';
       // 分（step 刻み。現在値が刻みに無ければ補う）。時が決まっていれば、その時で範囲の外の分を灰色に
       var mins = []; for (var k = 0; k < 60; k += step) mins.push(k);
       if (mi != null && mins.indexOf(mi) < 0) { mins.push(mi); mins.sort(function (a, b) { return a - b; }); }
-      var mSel = '<select class="tss-time-m" aria-label="分"><option value=""></option>';
+      var mSel = '<select class="tg-time-m" aria-label="分"><option value=""></option>';
       for (var n = 0; n < mins.length; n++) mSel += opt(mins[n], pad(mins[n]), mi === mins[n], h != null && !okT(h, mins[n]));
       mSel += '</select>';
       // AM/PM（範囲に午前／午後が1時間も無ければ灰色）
       var aSel = '';
-      if (hour12) aSel = '<select class="tss-time-ap" aria-label="午前/午後">' + opt('AM', 'AM', !pm, lo >= 12 * 60) + opt('PM', 'PM', pm, hi < 12 * 60) + '</select>';
-      pop.innerHTML = '<div class="tss-time-row">' + hSel + '<span class="tss-time-sep">:</span>' + mSel + aSel + '</div>'
-        + '<div class="tss-time-btns"><button type="button" class="tss-time-now">現在</button><button type="button" class="tss-time-ok">決定</button></div>';
+      if (hour12) aSel = '<select class="tg-time-ap" aria-label="午前/午後">' + opt('AM', 'AM', !pm, lo >= 12 * 60) + opt('PM', 'PM', pm, hi < 12 * 60) + '</select>';
+      pop.innerHTML = '<div class="tg-time-row">' + hSel + '<span class="tg-time-sep">:</span>' + mSel + aSel + '</div>'
+        + '<div class="tg-time-btns"><button type="button" class="tg-time-now">現在</button><button type="button" class="tg-time-ok">決定</button></div>';
     }
     function defaultViewOf(ctx) {
       var v = opts.defaultView;
@@ -131,7 +131,7 @@
     }
     function readValue() {
       if (shownOnly) return '';
-      var hS = pop.querySelector('.tss-time-h'), mS = pop.querySelector('.tss-time-m'), aS = pop.querySelector('.tss-time-ap');
+      var hS = pop.querySelector('.tg-time-h'), mS = pop.querySelector('.tg-time-m'), aS = pop.querySelector('.tg-time-ap');
       if (hS.value === '' || mS.value === '') return '';
       var h = +hS.value, m = +mS.value;
       if (hour12 && aS) { var ap = aS.value; h = ap === 'PM' ? (h === 12 ? 12 : h + 12) : (h === 12 ? 0 : h); }
@@ -140,14 +140,14 @@
     // 共有 input に見せる文字列。hour12 は 12h 表示形（"6:30 PM"＝列のセル表示と一致・parser も受ける）、
     // それ以外は 24h（= 保存値 = 表示）。これで編集中に 24h がちらっと出る食い違いを無くす。
     function readDisplay() {
-      var hS = pop.querySelector('.tss-time-h'), mS = pop.querySelector('.tss-time-m'), aS = pop.querySelector('.tss-time-ap');
+      var hS = pop.querySelector('.tg-time-h'), mS = pop.querySelector('.tg-time-m'), aS = pop.querySelector('.tg-time-ap');
       if (!hS || hS.value === '' || mS.value === '') return readValue();
       if (hour12 && aS) return (+hS.value) + ':' + pad(+mS.value) + ' ' + aS.value;
       return readValue();
     }
     // 時・午前午後を選び直した: 分を選び直せるように描き直す。今の分がその時で範囲の外なら、範囲の中で一番近い分へ寄せる
     function rerender() {
-      var hS = pop.querySelector('.tss-time-h'), mS = pop.querySelector('.tss-time-m'), aS = pop.querySelector('.tss-time-ap');
+      var hS = pop.querySelector('.tg-time-h'), mS = pop.querySelector('.tg-time-m'), aS = pop.querySelector('.tg-time-ap');
       var pm = aS ? aS.value === 'PM' : null;
       var h = hS.value === '' ? null : (hour12 ? to24(+hS.value, pm) : +hS.value), m = mS.value === '' ? null : +mS.value;
       if (h != null && !okH(h)) h = null;   // 午前午後を替えて時が外へ出た
@@ -175,8 +175,8 @@
       if (shownOnly) { shownOnly = false; mirrorToInput(); }   // 「決定」ボタン（inline でない型は Enter も）＝見せている時刻を採る（外を押した時は採らない）
       if (ictx && ictx.inline && ictx.input) commit(ictx.input.value); else commit(readValue()); }
     function onClick(e) {
-      if (e.target.classList.contains('tss-time-now')) { setNow(); return; }
-      if (e.target.classList.contains('tss-time-ok')) { commitFinal(); }
+      if (e.target.classList.contains('tg-time-now')) { setNow(); return; }
+      if (e.target.classList.contains('tg-time-ok')) { commitFinal(); }
     }
     function onKey(e) {
       if (e.key === 'Escape') { e.preventDefault(); cancel(); }
@@ -186,7 +186,7 @@
     function show(anchor, value, onPick, onCancel, ctx) {
       teardown();   // 既に開いていれば先に片付ける（open-while-open の取り残し防止・tss-calendar と同方針）
       done = false; ictx = ctx || null;
-      pop = document.createElement('div'); pop.className = 'tss-time' + (opts.className ? ' ' + opts.className : ''); pop.tabIndex = -1;
+      pop = document.createElement('div'); pop.className = 'tg-time' + (opts.className ? ' ' + opts.className : ''); pop.tabIndex = -1;
       document.body.appendChild(pop);
       pop.addEventListener('mousedown', function (e) { if (e.target.tagName !== 'SELECT') e.preventDefault(); });
       pop.addEventListener('click', onClick);
@@ -194,7 +194,7 @@
       pop.addEventListener('change', function (e) {
         if (e.target.tagName !== 'SELECT') return;
         shownOnly = false;
-        if (!e.target.classList.contains('tss-time-m')) rerender();   // 時・午前午後: 選べる分が変わる
+        if (!e.target.classList.contains('tg-time-m')) rerender();   // 時・午前午後: 選べる分が変わる
         mirrorToInput();
       });   // inline: select を選んだら共有 input に反映（打鍵と集約）
       var cur = parseHM(value), dv = cur ? null : defaultViewOf(ctx);

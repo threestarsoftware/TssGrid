@@ -119,8 +119,8 @@
     const tb = document.querySelector('#grid .tg-table tbody');
     if (!tb) return;
     const dataRows = [...tb.querySelectorAll('tr')].filter(tr => !tr.classList.contains('tg-vspace'));
-    const first = dataRows[0] && dataRows[0].querySelector('th.rowhead');
-    const last = dataRows[dataRows.length - 1] && dataRows[dataRows.length - 1].querySelector('th.rowhead');
+    const first = dataRows[0] && dataRows[0].querySelector('th.tg-rowhead');
+    const last = dataRows[dataRows.length - 1] && dataRows[dataRows.length - 1].querySelector('th.tg-rowhead');
     document.getElementById('ind').textContent = dataRows.length + ' 行';
     if (first && last) document.getElementById('stat').textContent = '表示中: ' + first.textContent + '〜' + last.textContent + ' 行目';
   }

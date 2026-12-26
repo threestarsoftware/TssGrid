@@ -6,7 +6,10 @@ import { TssGrid } from '../src/tssgrid';
 export = TssComment;
 export as namespace TssComment;
 
-declare function TssComment(grid: TssGrid, opts?: TssComment.Options): TssComment.Controller;
+declare const TssComment: {
+  /** `plugins: [TssComment.plugin({…})]`（作った後なら `grid.usePlugin(TssComment.plugin({…}))`）。`grid.getPlugin('comment')` で Controller。 */
+  plugin(opts?: TssComment.Options): (grid: TssGrid) => TssComment.Controller;
+};
 
 declare namespace TssComment {
   /** 保存済み/初期コメント1件（永続化の単位）。 */
@@ -70,6 +73,7 @@ declare namespace TssComment {
   }
 
   interface Controller {
+    name: 'comment';
     /** セルにコメントを設定（空文字なら削除扱い）。 */
     set(r: number, c: number, text: string): void;
     /** セルのコメント文字列（無ければ null）。 */

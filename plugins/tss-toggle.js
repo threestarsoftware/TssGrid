@@ -26,7 +26,7 @@
     return function (value) {
       var v = String(value == null ? '' : value);
       return '<span class="tg-toggle">' + opts.map(function (o) {
-        return '<span class="tg-seg' + (o.value === v ? ' active' : '') + '" data-tg-v="' + esc(o.value) + '">' + esc(o.label) + '</span>';
+        return '<span class="tg-seg' + (o.value === v ? ' tg-active' : '') + '" data-tg-v="' + esc(o.value) + '">' + esc(o.label) + '</span>';
       }).join('') + '</span>';
     };
   }
@@ -40,7 +40,7 @@
     return function (grid) {
       var byCol = {};   // 列index → 正規化オプション
       Object.keys(cols).forEach(function (key) {
-        var ci = -1; for (var c = 0; c < grid.COLS; c++) if (grid.columns[c] && grid.columns[c].data === key) { ci = c; break; }
+        var ci = -1; for (var c = 0; c < grid.columnCount; c++) if (grid.columns[c] && grid.columns[c].data === key) { ci = c; break; }
         if (ci < 0) return;
         var o = normOpts(cols[key]); if (o.length < 2) return;
         var cfg = grid.columns[ci];

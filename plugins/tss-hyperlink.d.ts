@@ -17,7 +17,7 @@ declare namespace TssHyperlink {
     separator?: string;
     /** リンクの target（既定 '_blank'）。 */
     target?: string;
-    /** <a>/<span> に付けるクラス。文字列 or 関数（行ごとに出し分け可。既定 'tss-link'）。 */
+    /** <a>/<span> に付けるクラス。文字列 or 関数（行ごとに出し分け可。既定 'tg-link'）。 */
     className?: string | Fn<string | null | undefined>;
     /** 指定するとモードB（値＝表示テキストだけ）。URL を文字列 or 関数で付与。
      *  安全な URL を返せば <a>、null/''/不正なら <span>（href 無し＝SPA クリック用）、false で素テキスト。 */

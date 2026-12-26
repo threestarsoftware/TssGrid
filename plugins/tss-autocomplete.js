@@ -15,7 +15,7 @@
  *               できなくなる（＝クリック/F2 で開いてから打つ）。表計算で一番よく使う操作を捨てる選択なので非推奨。
  *    strict   : true=候補から選んだ値のみ許可（既定 false=自由入力可）。
  *    minChars : この文字数以上で候補を出す（既定 0＝開いた時点で全件）。
- *    max      : 候補表示の最大件数（既定 20）。
+ *    limit    : 候補表示の最大件数（既定 20）。
  *    match    : 'includes'(既定) | 'startsWith' | (item, query)=>bool。大文字小文字は無視。
  *    openOnClick: 既定 true（プルダウン同様シングルクリックで開く）。
  *    icon     : セル右の目印（既定 '▾'）。className: ポップアップに付ける任意クラス。
@@ -103,7 +103,8 @@
     var getSource = typeof opts.source === 'function' ? opts.source : function () { return opts.source || []; };
     var strict = !!opts.strict;
     var minChars = opts.minChars || 0;
-    var max = opts.max || 20;
+    if (opts.max != null) throw new Error('[TssGrid] TssAutocomplete の max は 0.2.0 で limit に変わりました（候補の最大件数）');
+    var max = opts.limit || 20;
     var matcher = (typeof opts.match === 'function') ? opts.match
       : (opts.match === 'startsWith' ? function (it, q) { return norm(it).indexOf(q) === 0; }
         : function (it, q) { return norm(it).indexOf(q) >= 0; });
@@ -128,7 +129,7 @@
       items = filter(q);
       hi = items.length ? 0 : -1;
       list.innerHTML = items.map(function (it, i) {
-        return '<div class="tss-ac-item' + (i === hi ? ' hi' : '') + '" data-i="' + i + '">' + esc(it) + '</div>';
+        return '<div class="tg-ac-item' + (i === hi ? ' tg-hi' : '') + '" data-i="' + i + '">' + esc(it) + '</div>';
       }).join('');
       list.style.display = items.length ? 'block' : 'none';
     }
@@ -136,8 +137,8 @@
     function moveHi(d) {
       if (!items.length) return;
       hi = (hi + d + items.length) % items.length;
-      var els = list.querySelectorAll('.tss-ac-item');
-      for (var i = 0; i < els.length; i++) els[i].className = 'tss-ac-item' + (i === hi ? ' hi' : '');
+      var els = list.querySelectorAll('.tg-ac-item');
+      for (var i = 0; i < els.length; i++) els[i].className = 'tg-ac-item' + (i === hi ? ' tg-hi' : '');
       if (els[hi]) els[hi].scrollIntoView({ block: 'nearest' });
     }
     function chosenValue() {
@@ -163,11 +164,11 @@
     function show(anchor, value, ctx) {
       teardown();   // 既に開いていれば先に片付ける（open-while-open の取り残し防止・tss-calendar と同方針）
       done = false; ref = { ctx: ctx };
-      pop = document.createElement('div'); pop.className = 'tss-ac' + (opts.className ? ' ' + opts.className : ''); pop.tabIndex = -1;
+      pop = document.createElement('div'); pop.className = 'tg-ac' + (opts.className ? ' ' + opts.className : ''); pop.tabIndex = -1;
       // inline は候補リストだけ（自前 input を作らない＝打鍵/IME は本体の共有 input のまま）
-      pop.innerHTML = (inline ? '' : '<input class="tss-ac-input" type="text">') + '<div class="tss-ac-list"></div>';
+      pop.innerHTML = (inline ? '' : '<input class="tg-ac-input" type="text">') + '<div class="tg-ac-list"></div>';
       document.body.appendChild(pop);
-      list = pop.querySelector('.tss-ac-list');
+      list = pop.querySelector('.tg-ac-list');
       if (inline) {
         input = ctx.input;                    // ★ 打鍵/IME が入る本体の共有 input をそのまま参照（値は本体が持つ）
         // 変換中は候補を更新しない（classic と同じ挙動）。確定後に更新。
@@ -176,14 +177,14 @@
         input.addEventListener('compositionend', ce);
         unbindComp = function () { input.removeEventListener('compositionstart', cs); input.removeEventListener('compositionend', ce); };
       } else {
-        input = pop.querySelector('.tss-ac-input');
+        input = pop.querySelector('.tg-ac-input');
         input.value = value == null ? '' : value;
         input.addEventListener('compositionstart', function () { composing = true; });
         input.addEventListener('compositionend', function () { composing = false; render(); });   // 変換確定後に候補更新
         input.addEventListener('input', function () { if (!composing) render(); });
         input.addEventListener('keydown', onKey);
       }
-      list.addEventListener('mousedown', function (e) { var it = e.target.closest('.tss-ac-item'); if (it) { e.preventDefault(); commit(items[+it.dataset.i]); } });   // preventDefault＝フォーカスを奪わない
+      list.addEventListener('mousedown', function (e) { var it = e.target.closest('.tg-ac-item'); if (it) { e.preventDefault(); commit(items[+it.dataset.i]); } });   // preventDefault＝フォーカスを奪わない
       render(); pop.style.minWidth = anchor.getBoundingClientRect().width + 'px'; placer = tssPlace(pop, tssAnchor(anchor, ctx), { gap: 1 });
       if (!inline) {   // inline は外側クリック/blur を本体（_commitActive / blur）が処理する＝二重に閉じない
         outside = function (e) { if (pop && !pop.contains(e.target) && !(anchor && anchor.contains && anchor.contains(e.target))) { var v = chosenOnOutside(); if (v == null) cancel(); else commit(v); } };

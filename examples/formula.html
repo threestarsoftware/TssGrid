@@ -54,7 +54,7 @@
       { data: 'amount',   width: W.amount,   readOnly: true, align: 'right', format: yen },
       { data: 'withTax',  width: W.withTax,  readOnly: true, align: 'right', format: yen },
     ],
-    cellClass: (r, c) => c === 0 ? 'sum-lbl' : '',
+    columnDefaults: { cellClass: (v, { c }) => c === 0 ? 'sum-lbl' : '' },
     data: [{ label: '合計', quantity: '', price: '', amount: '', withTax: '' }],
   });
 
@@ -72,7 +72,7 @@
         formula: (row) => row.amount ? Math.round(row.amount * 1.1) : '' },   // ← 1つ前の formula 結果(amount)を参照
     ],
     // formula＝行の派生列 / totals＝列の集計（計算だけ）。onTotals で合計表(sumGrid)へ流す＝これが「別TssGridに表示」。
-    plugins: [TssFormula, TssTotals({
+    plugins: [TssFormula.plugin(), TssTotals.plugin({
       columns: { quantity: 'sum', amount: 'sum', withTax: 'sum' },
       onTotals: (t) => {
         sumGrid.setValueRaw(0, 'quantity', t.quantity);

@@ -22,7 +22,7 @@
  *      format: v => '¥' + Number(v).toLocaleString('ja-JP'),
  *      onCompute: vals => { ... },   // 計算後フック（上部の総額表示など）
  *    });
- *    sum.refresh();   // 手動再計算 / sum.detach();   // フック解除＋集計グリッド破棄
+ *    sum.refresh();   // 手動再計算 / sum.destroy();   // フック解除＋集計グリッド破棄
  *
  *  行の定義:
  *    { label, when?(row)->bool, of(row)->number, after?(sum)->number }
@@ -37,7 +37,7 @@
  *  opts: rows(必須) / valueCol(既定=最終列) / sumCol(of 省略時に合計する列) / format / rowHeight(既定28)
  *        / onCompute(vals) / name / TssGrid・TssMerge(モジュール利用時に注入＝import では window に載らないため)
  *        / cursor(既定 false＝見せるだけの表なので選択枠を出さない。true で出す)
- *  返り値: { grid, refresh, detach }
+ *  返り値: { grid, refresh, destroy }
  *  注意: ラベルの横結合に opts.TssMerge か window.TssMerge を使う（無ければラベルは先頭列のみ）。集計グリッドは表示専用。
  */
 (function (root) {
@@ -50,7 +50,7 @@
     var Grid = opts.TssGrid || root.TssGrid;
     if (!Grid) throw new Error('TssSum: TssGrid が見つかりません（opts.TssGrid で渡してください）');
     var rows = opts.rows || [];
-    var COLS = source.COLS;
+    var COLS = source.columnCount;
     var valueCol = (opts.valueCol != null) ? opts.valueCol : COLS - 1;
     var fmt = opts.format || function (v) { return v; };
 
@@ -153,7 +153,7 @@
     source.onAfterChange = function () { if (origAC) origAC.apply(this, arguments); refresh(); };
     source.onStructureChange = function () { if (origSC) origSC.apply(this, arguments); refresh(); };
     source.onAfterRowMove = function () { if (origRM) origRM.apply(this, arguments); refresh(); };
-    // setData（データの差し替え＝Vue の :data / React の data プロップ変更もこれ）でも再計算。tss-running / tss-totals と同じ包み方
+    // setData（データの差し替え＝Vue の :data / React の data プロップ変更もこれ）でも再計算。tss-running-total / tss-totals と同じ包み方
     var hadOwnSetData = Object.prototype.hasOwnProperty.call(source, 'setData'), origSetData = source.setData;
     source.setData = function () { var ret = origSetData.apply(source, arguments); refresh(); return ret; };   // rowReorder で空の行が途中に動く等、中身が変わる場合がある
     refresh();
@@ -162,7 +162,8 @@
     return {
       grid: tg,
       refresh: refresh,
-      detach: function () {
+      detach: function () { throw new Error('[TssGrid] detach() は 0.2.0 で destroy() に変わりました'); },
+      destroy: function () {
         source.onAfterChange = origAC; source.onStructureChange = origSC; source.onAfterRowMove = origRM;
         source.onColumnWidthsChange = origCW;
         if (hadOwnSetData) source.setData = origSetData; else delete source.setData;

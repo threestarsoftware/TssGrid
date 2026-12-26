@@ -56,7 +56,7 @@ declare namespace TssSum {
     grid: TssGrid;
     /** 手動で再計算する。 */
     refresh(): void;
-    /** 明細へのフックを外し、合計の表を破棄する。 */
-    detach(): void;
+    /** 明細へのフックを外し、合計の表を破棄する（0.1.x の detach）。 */
+    destroy(): void;
   }
 }

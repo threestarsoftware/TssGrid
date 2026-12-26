@@ -5,7 +5,7 @@
 }
 .tssgrid .tg-table thead th .tg-filter-btn .tg-filter-ico { display: block; }
 .tssgrid .tg-table thead th .tg-filter-btn:hover { color: var(--tg-filter-hover); background: var(--tg-filter-hover-bg); }
-.tssgrid .tg-table thead th .tg-filter-btn.on { color: var(--tg-accent); background: var(--tg-filter-on-bg); }   /* 適用中はロートがアクセント色＋白地で明確 */
+.tssgrid .tg-table thead th .tg-filter-btn.tg-on { color: var(--tg-accent); background: var(--tg-filter-on-bg); }   /* 適用中はロートがアクセント色＋白地で明確 */
 
 .tg-filter-pop {
   position: fixed; z-index: 1000; width: 220px; background: var(--tg-pop-bg, #fff); color: var(--tg-pop-fg, #1f2733);
@@ -19,13 +19,13 @@
   font-size: 11.5px; white-space: nowrap; user-select: none;
 }
 .tg-filter-pop .tg-filter-mode a:hover { background: var(--tg-pop-hover, #e7edf6); }
-.tg-filter-pop .tg-filter-mode a.on { background: var(--tg-pop-accent, #2f6fed); color: var(--tg-pop-accent-fg, #fff); }
+.tg-filter-pop .tg-filter-mode a.tg-on { background: var(--tg-pop-accent, #2f6fed); color: var(--tg-pop-accent-fg, #fff); }
 /* 日付・時間の列: まとめる単位（年／年月／年月日・時／分／時分）。モードの切り替えより控えめ（下線で今の単位） */
 .tg-filter-pop .tg-filter-level { display: flex; gap: 10px; margin: -2px 2px 7px; font-size: 11.5px; color: var(--tg-pop-muted, #5b6470); }
 .tg-filter-pop .tg-filter-level::before { content: '単位'; opacity: .75; }
 .tg-filter-pop .tg-filter-level a { cursor: pointer; user-select: none; padding: 0 1px 1px; border-bottom: 2px solid transparent; }
 .tg-filter-pop .tg-filter-level a:hover { color: var(--tg-pop-fg, FieldText); }
-.tg-filter-pop .tg-filter-level a.on { color: var(--tg-pop-accent, #2f6fed); border-bottom-color: var(--tg-pop-accent, #2f6fed); font-weight: 600; }
+.tg-filter-pop .tg-filter-level a.tg-on { color: var(--tg-pop-accent, #2f6fed); border-bottom-color: var(--tg-pop-accent, #2f6fed); font-weight: 600; }
 .tg-filter-pop .tg-filter-text input,
 .tg-filter-pop .tg-filter-search input,
 .tg-filter-pop .tg-filter-range input {

@@ -68,8 +68,8 @@
   const mkStat = id => ({ count, total, cleared }) => { document.getElementById(id).textContent = cleared ? `全 ${total}` : `${count} / ${total}`; };
   const gridA = shared.attach(document.getElementById('gridA'), { plugins: [TssFilter.plugin()], onFilter: mkStat('statA') });
   const gridB = shared.attach(document.getElementById('gridB'), { plugins: [TssFilter.plugin()], onFilter: mkStat('statB') });
-  document.getElementById('statA').textContent = `全 ${gridA.ROWS}`;
-  document.getElementById('statB').textContent = `全 ${gridB.ROWS}`;
+  document.getElementById('statA').textContent = `全 ${gridA.rowCount}`;
+  document.getElementById('statB').textContent = `全 ${gridB.rowCount}`;
 </script>
 </body>
 </html>

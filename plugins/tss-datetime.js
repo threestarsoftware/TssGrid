@@ -126,61 +126,61 @@
 
     function calHTML() {
       var y = view.getFullYear(), m = view.getMonth(), start = new Date(y, m, 1).getDay(), today = new Date();
-      var lo = Math.min(yrLo, y), hi = Math.max(yrHi, y), yrSel = '<select class="tss-cal-sel-yr" aria-label="年">';
+      var lo = Math.min(yrLo, y), hi = Math.max(yrHi, y), yrSel = '<select class="tg-cal-sel-yr" aria-label="年">';
       for (var yy = lo; yy <= hi; yy++) yrSel += '<option value="' + yy + '"' + (yy === y ? ' selected' : '') + '>' + yy + '年</option>';
       yrSel += '</select>';
-      var monSel = '<select class="tss-cal-sel-mon" aria-label="月">';
+      var monSel = '<select class="tg-cal-sel-mon" aria-label="月">';
       for (var mm = 0; mm < 12; mm++) monSel += '<option value="' + mm + '"' + (mm === m ? ' selected' : '') + '>' + (mm + 1) + '月</option>';
       monSel += '</select>';
-      var html = '<div class="tss-cal-head">'
-        + '<button type="button" class="tss-cal-nav" data-nav="-1" aria-label="前の月">‹</button>'
-        + '<span class="tss-cal-sels">' + yrSel + monSel + '</span>'
-        + '<button type="button" class="tss-cal-nav" data-nav="1" aria-label="次の月">›</button></div>'
-        + '<div class="tss-cal-grid">';
-      for (var w = 0; w < 7; w++) { var wc = w === 0 ? ' tss-cal-sun' : (w === 6 ? ' tss-cal-sat' : ''); html += '<div class="tss-cal-wl' + wc + '">' + esc(weekLabels[w]) + '</div>'; }
+      var html = '<div class="tg-cal-head">'
+        + '<button type="button" class="tg-cal-nav" data-nav="-1" aria-label="前の月">‹</button>'
+        + '<span class="tg-cal-sels">' + yrSel + monSel + '</span>'
+        + '<button type="button" class="tg-cal-nav" data-nav="1" aria-label="次の月">›</button></div>'
+        + '<div class="tg-cal-grid">';
+      for (var w = 0; w < 7; w++) { var wc = w === 0 ? ' tg-cal-sun' : (w === 6 ? ' tg-cal-sat' : ''); html += '<div class="tg-cal-wl' + wc + '">' + esc(weekLabels[w]) + '</div>'; }
       var d = new Date(y, m, 1 - start);
       for (var i = 0; i < 42; i++) {
-        var cls = 'tss-cal-day', dow = d.getDay(), k = isoD(d), h = holidays[k], nm = holName(h), tp = holType(h);
-        if (d.getMonth() !== m) cls += ' tss-cal-other';
-        if (dow === 0) cls += ' tss-cal-sun'; else if (dow === 6) cls += ' tss-cal-sat';
-        if (h) { cls += ' tss-cal-holiday'; if (tp) cls += ' tss-cal-hol-' + tp; }
-        if (sameDay(d, today)) cls += ' tss-cal-today';
-        if (sameDay(d, selD)) cls += ' tss-cal-sel';
-        if (dDisabled(d)) cls += ' tss-cal-disabled';
+        var cls = 'tg-cal-day', dow = d.getDay(), k = isoD(d), h = holidays[k], nm = holName(h), tp = holType(h);
+        if (d.getMonth() !== m) cls += ' tg-cal-other';
+        if (dow === 0) cls += ' tg-cal-sun'; else if (dow === 6) cls += ' tg-cal-sat';
+        if (h) { cls += ' tg-cal-holiday'; if (tp && /^[A-Za-z0-9_-]+$/.test(String(tp))) cls += ' tg-cal-hol-' + tp; }   // 種類はクラス名に入る＝安全な文字だけ（外から読んだ休日データで属性を壊させない）
+        if (sameDay(d, today)) cls += ' tg-cal-today';
+        if (sameDay(d, selD)) cls += ' tg-cal-sel';
+        if (dDisabled(d)) cls += ' tg-cal-disabled';
         html += '<div class="' + cls + '" data-d="' + k + '"' + (nm ? ' title="' + esc(nm) + '"' : '') + '>' + d.getDate() + '</div>';
         d.setDate(d.getDate() + 1);
       }
       return html + '</div>';
     }
     function timeHTML() {
-      var hSel = '<select class="tss-time-h" aria-label="時"><option value=""></option>';
+      var hSel = '<select class="tg-time-h" aria-label="時"><option value=""></option>';
       if (hour12) { for (var i = 1; i <= 12; i++) { var d24 = (selH == null) ? null : ((selH % 12) || 12); hSel += '<option value="' + i + '"' + (d24 === i ? ' selected' : '') + '>' + i + '</option>'; } }
       else { for (var j = 0; j <= 23; j++) hSel += '<option value="' + j + '"' + (selH === j ? ' selected' : '') + '>' + pad(j) + '</option>'; }
       hSel += '</select>';
       var mins = []; for (var k = 0; k < 60; k += step) mins.push(k);
       if (selM != null && mins.indexOf(selM) < 0) { mins.push(selM); mins.sort(function (a, b) { return a - b; }); }
-      var mSel = '<select class="tss-time-m" aria-label="分"><option value=""></option>';
+      var mSel = '<select class="tg-time-m" aria-label="分"><option value=""></option>';
       for (var n = 0; n < mins.length; n++) mSel += '<option value="' + mins[n] + '"' + (selM === mins[n] ? ' selected' : '') + '>' + pad(mins[n]) + '</option>';
       mSel += '</select>';
       var aSel = '';
-      if (hour12) { var pm = selH != null && selH >= 12; aSel = '<select class="tss-time-ap" aria-label="午前/午後"><option value="AM"' + (!pm ? ' selected' : '') + '>AM</option><option value="PM"' + (pm ? ' selected' : '') + '>PM</option></select>'; }
-      return '<div class="tss-dt-time-lbl">時刻</div><div class="tss-time-row">' + hSel + '<span class="tss-time-sep">:</span>' + mSel + aSel + '</div>';
+      if (hour12) { var pm = selH != null && selH >= 12; aSel = '<select class="tg-time-ap" aria-label="午前/午後"><option value="AM"' + (!pm ? ' selected' : '') + '>AM</option><option value="PM"' + (pm ? ' selected' : '') + '>PM</option></select>'; }
+      return '<div class="tg-dt-time-lbl">時刻</div><div class="tg-time-row">' + hSel + '<span class="tg-time-sep">:</span>' + mSel + aSel + '</div>';
     }
     function readoutHTML() {
       var hasT = selH != null || selM != null;
       var t = hasT ? pad(selH == null ? 0 : selH) + ':' + pad(selM == null ? 0 : selM) : '';
-      if (!selD) return hasT ? '<b class="tss-dt-ro-wd">' + t + '</b><span class="tss-dt-ro-empty">（日付なし）</span>' : '<span class="tss-dt-ro-empty">日付/時刻を選択</span>';
+      if (!selD) return hasT ? '<b class="tg-dt-ro-wd">' + t + '</b><span class="tg-dt-ro-empty">（日付なし）</span>' : '<span class="tg-dt-ro-empty">日付/時刻を選択</span>';
       var wd = (opts.weekLabels || WD)[selD.getDay()];
-      return isoD(selD).replace(/-/g, '/') + '<b class="tss-dt-ro-wd">(' + esc(wd) + ')</b>' + (hasT ? ' ' + t : '');
+      return isoD(selD).replace(/-/g, '/') + '<b class="tg-dt-ro-wd">(' + esc(wd) + ')</b>' + (hasT ? ' ' + t : '');
     }
     function render() {
-      pop.innerHTML = '<div class="tss-dt-readout">' + readoutHTML() + '</div>'
-        + '<div class="tss-dt-body"><div class="tss-dt-cal">' + calHTML() + '</div><div class="tss-dt-time">' + timeHTML() + '</div></div>'
-        + '<div class="tss-dt-btns"><button type="button" class="tss-dt-clear">クリア</button><span class="tss-dt-spacer"></span>'
-        + '<button type="button" class="tss-dt-now">現在</button><button type="button" class="tss-dt-ok">決定</button></div>';
+      pop.innerHTML = '<div class="tg-dt-readout">' + readoutHTML() + '</div>'
+        + '<div class="tg-dt-body"><div class="tg-dt-cal">' + calHTML() + '</div><div class="tg-dt-time">' + timeHTML() + '</div></div>'
+        + '<div class="tg-dt-btns"><button type="button" class="tg-dt-clear">クリア</button><span class="tg-dt-spacer"></span>'
+        + '<button type="button" class="tg-dt-now">現在</button><button type="button" class="tg-dt-ok">決定</button></div>';
     }
     function readTime() {
-      var hS = pop.querySelector('.tss-time-h'), mS = pop.querySelector('.tss-time-m'), aS = pop.querySelector('.tss-time-ap');
+      var hS = pop.querySelector('.tg-time-h'), mS = pop.querySelector('.tg-time-m'), aS = pop.querySelector('.tg-time-ap');
       selH = hS && hS.value !== '' ? +hS.value : null;
       selM = mS && mS.value !== '' ? +mS.value : null;
       if (hour12 && aS && selH != null) { selH = aS.value === 'PM' ? (selH === 12 ? 12 : selH + 12) : (selH === 12 ? 0 : selH); }
@@ -200,15 +200,15 @@
       if (nav) { view = new Date(view.getFullYear(), view.getMonth() + (+nav), 1); render(); syncInput(); return; }
       var dd = t.getAttribute && t.getAttribute('data-d');
       if (dd) { readTime(); var d = parseISOd(dd); if (!dDisabled(d)) { selD = d; render(); syncInput(); } return; }   // 日付選択しても閉じない（時刻も決めるため）
-      if (t.classList.contains('tss-dt-now')) { var now = new Date(); selD = now; selH = now.getHours(); selM = Math.round(now.getMinutes() / step) * step; if (selM >= 60) selM = 60 - step; view = new Date(now.getFullYear(), now.getMonth(), 1); render(); syncInput(); return; }
-      if (t.classList.contains('tss-dt-clear')) { commit(''); return; }
-      if (t.classList.contains('tss-dt-ok')) { commit(value()); return; }
+      if (t.classList.contains('tg-dt-now')) { var now = new Date(); selD = now; selH = now.getHours(); selM = Math.round(now.getMinutes() / step) * step; if (selM >= 60) selM = 60 - step; view = new Date(now.getFullYear(), now.getMonth(), 1); render(); syncInput(); return; }
+      if (t.classList.contains('tg-dt-clear')) { commit(''); return; }
+      if (t.classList.contains('tg-dt-ok')) { commit(value()); return; }
     }
     function onChange(e) {
       var t = e.target;
-      if (t.classList.contains('tss-cal-sel-yr')) { view = new Date(+t.value, view.getMonth(), 1); render(); }
-      else if (t.classList.contains('tss-cal-sel-mon')) { view = new Date(view.getFullYear(), +t.value, 1); render(); }
-      else if (t.classList.contains('tss-time-h') || t.classList.contains('tss-time-m') || t.classList.contains('tss-time-ap')) { readTime(); var ro = pop.querySelector('.tss-dt-readout'); if (ro) ro.innerHTML = readoutHTML(); }
+      if (t.classList.contains('tg-cal-sel-yr')) { view = new Date(+t.value, view.getMonth(), 1); render(); }
+      else if (t.classList.contains('tg-cal-sel-mon')) { view = new Date(view.getFullYear(), +t.value, 1); render(); }
+      else if (t.classList.contains('tg-time-h') || t.classList.contains('tg-time-m') || t.classList.contains('tg-time-ap')) { readTime(); var ro = pop.querySelector('.tg-dt-readout'); if (ro) ro.innerHTML = readoutHTML(); }
       syncInput();   // 年/月/時/分/AM-PM いずれの変更も共有 input（表示形）へ反映＋input へフォーカスを戻す
     }
     function onKey(e) {
@@ -224,7 +224,7 @@
       selH = p ? p.h : (tp ? tp.h : null);
       selM = p ? p.mi : (tp ? tp.m : null);
       view = selD ? new Date(selD.getFullYear(), selD.getMonth(), 1) : new Date();
-      pop = document.createElement('div'); pop.className = 'tss-dt' + (opts.className ? ' ' + opts.className : ''); pop.tabIndex = -1;
+      pop = document.createElement('div'); pop.className = 'tg-dt' + (opts.className ? ' ' + opts.className : ''); pop.tabIndex = -1;
       document.body.appendChild(pop);
       pop.addEventListener('mousedown', function (e) { if (e.target.tagName !== 'SELECT') e.preventDefault(); });   // フォーカスを奪わない（select 除く）
       pop.addEventListener('click', onClick);
@@ -245,7 +245,7 @@
     return {
       open: function (ctx) {
         // 列に parse が無ければ付与＝表示形↔保存形の round-trip（打鍵追従・blur/Enter 確定）を成立させる。
-        if (ctx.grid && typeof ctx.c === 'number') { var cc = ctx.grid.colCfg(ctx.c); if (cc && typeof cc.parse !== 'function') cc.parse = TssDatetime.parse; }
+        if (ctx.grid && typeof ctx.c === 'number') { var cc = ctx.grid.getColumnDef(ctx.c); if (cc && typeof cc.parse !== 'function') cc.parse = TssDatetime.parse; }
         show(ctx.td, ctx.value, function (v) { ctx.commit(v); }, function () { ctx.cancel(); }, ctx);
       },
       close: function () { teardown(); },

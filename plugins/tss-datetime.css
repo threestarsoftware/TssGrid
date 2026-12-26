@@ -1,40 +1,40 @@
 /* TssDatetime — 日付＋時刻 同時ピッカーのレイアウト。
-   カレンダー部は tss-calendar.css（.tss-cal-*）、時刻部は tss-time.css（.tss-time-*）のスタイルを再利用するので、
-   この3枚を読み込む（または .tss-dt 配下に必要分を内包）。ここは「合体ポップアップ」の枠だけ定義。 */
-.tss-dt {
-  --dt-bg: var(--tg-pop-bg, #fff);
-  --dt-fg: var(--tg-pop-fg, #222);
-  --dt-border: var(--tg-pop-border, #c3ccd6);
-  --dt-accent: var(--tg-pop-pick, #2aa0d8);
-  --dt-accent-fg: var(--tg-pop-accent-fg, #fff);
-  --dt-hover: var(--tg-pop-hover, #eef4ff);
-  --dt-muted: var(--tg-pop-muted, #889);
-  --dt-danger: var(--tg-pop-danger, #b6473e);
-  --dt-radius: 8px;
-  --dt-font: 13px "Segoe UI", "Meiryo", sans-serif;
+   カレンダー部は tss-calendar.css（.tg-cal-*）、時刻部は tss-time.css（.tg-time-*）のスタイルを再利用するので、
+   この3枚を読み込む（または .tg-dt 配下に必要分を内包）。ここは「合体ポップアップ」の枠だけ定義。 */
+.tg-dt {
+  --tg-dt-bg: var(--tg-pop-bg, #fff);
+  --tg-dt-fg: var(--tg-pop-fg, #222);
+  --tg-dt-border: var(--tg-pop-border, #c3ccd6);
+  --tg-dt-accent: var(--tg-pop-pick, #2aa0d8);
+  --tg-dt-accent-fg: var(--tg-pop-accent-fg, #fff);
+  --tg-dt-hover: var(--tg-pop-hover, #eef4ff);
+  --tg-dt-muted: var(--tg-pop-muted, #889);
+  --tg-dt-danger: var(--tg-pop-danger, #b6473e);
+  --tg-dt-radius: 8px;
+  --tg-dt-font: 13px "Segoe UI", "Meiryo", sans-serif;
 
-  position: fixed; z-index: 10000; background: var(--dt-bg); color: var(--dt-fg);
-  border: 1px solid var(--dt-border); border-radius: var(--dt-radius);
-  box-shadow: 0 6px 24px var(--tg-pop-shadow, rgba(0,0,0,.18)); padding: 8px; font: var(--dt-font); user-select: none; outline: none;
+  position: fixed; z-index: 10000; background: var(--tg-dt-bg); color: var(--tg-dt-fg);
+  border: 1px solid var(--tg-dt-border); border-radius: var(--tg-dt-radius);
+  box-shadow: 0 6px 24px var(--tg-pop-shadow, rgba(0,0,0,.18)); padding: 8px; font: var(--tg-dt-font); user-select: none; outline: none;
 }
 /* 選択中の値リードアウト＝標準の日時に無い「曜日」をここで必ず見せる */
-.tss-dt-readout { font-size: 13px; padding: 3px 6px 7px; margin-bottom: 4px; border-bottom: 1px dashed var(--dt-border); font-variant-numeric: tabular-nums; }
-.tss-dt-readout .tss-dt-ro-wd { color: var(--dt-accent); margin: 0 2px; }
-.tss-dt-readout .tss-dt-ro-empty { color: var(--tg-pop-faint, #99a); }
+.tg-dt-readout { font-size: 13px; padding: 3px 6px 7px; margin-bottom: 4px; border-bottom: 1px dashed var(--tg-dt-border); font-variant-numeric: tabular-nums; }
+.tg-dt-readout .tg-dt-ro-wd { color: var(--tg-dt-accent); margin: 0 2px; }
+.tg-dt-readout .tg-dt-ro-empty { color: var(--tg-pop-faint, #99a); }
 
-.tss-dt-body { display: flex; gap: 12px; align-items: flex-start; }
-.tss-dt-time { padding-top: 2px; }
-.tss-dt-time-lbl { font-size: 11px; color: var(--dt-muted); margin: 0 0 4px 2px; }
+.tg-dt-body { display: flex; gap: 12px; align-items: flex-start; }
+.tg-dt-time { padding-top: 2px; }
+.tg-dt-time-lbl { font-size: 11px; color: var(--tg-dt-muted); margin: 0 0 4px 2px; }
 
 /* 合体ポップアップ内ではカレンダー/時刻の各ポップアップ枠（影・border・fixed）を無効化＝中身だけ使う */
-.tss-dt .tss-cal, .tss-dt .tss-time { position: static; box-shadow: none; border: 0; padding: 0; z-index: auto; }
-.tss-dt .tss-time-row { display: flex; align-items: center; gap: 4px; }
-.tss-dt .tss-time-row select { font: inherit; padding: 2px 4px; border: 1px solid var(--dt-border); border-radius: 5px; background: var(--dt-bg); color: var(--dt-fg); cursor: pointer; }
-.tss-dt .tss-time-sep { font-weight: 600; }
+.tg-dt .tg-cal, .tg-dt .tg-time { position: static; box-shadow: none; border: 0; padding: 0; z-index: auto; }
+.tg-dt .tg-time-row { display: flex; align-items: center; gap: 4px; }
+.tg-dt .tg-time-row select { font: inherit; padding: 2px 4px; border: 1px solid var(--tg-dt-border); border-radius: 5px; background: var(--tg-dt-bg); color: var(--tg-dt-fg); cursor: pointer; }
+.tg-dt .tg-time-sep { font-weight: 600; }
 
-.tss-dt-btns { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
-.tss-dt-btns .tss-dt-spacer { flex: 1 1 auto; }
-.tss-dt-btns button { font: inherit; padding: 4px 12px; border: 1px solid var(--dt-border); background: var(--dt-bg); color: var(--dt-fg); border-radius: 6px; cursor: pointer; }
-.tss-dt-btns button:hover { background: var(--dt-hover); }
-.tss-dt-btns .tss-dt-ok { border-color: var(--dt-accent); background: var(--dt-accent); color: var(--dt-accent-fg); }
-.tss-dt-btns .tss-dt-clear { color: var(--dt-danger); }
+.tg-dt-btns { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.tg-dt-btns .tg-dt-spacer { flex: 1 1 auto; }
+.tg-dt-btns button { font: inherit; padding: 4px 12px; border: 1px solid var(--tg-dt-border); background: var(--tg-dt-bg); color: var(--tg-dt-fg); border-radius: 6px; cursor: pointer; }
+.tg-dt-btns button:hover { background: var(--tg-dt-hover); }
+.tg-dt-btns .tg-dt-ok { border-color: var(--tg-dt-accent); background: var(--tg-dt-accent); color: var(--tg-dt-accent-fg); }
+.tg-dt-btns .tg-dt-clear { color: var(--tg-dt-danger); }

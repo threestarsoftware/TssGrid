@@ -59,7 +59,14 @@
   class TssGrid {
     constructor(container, opts = {}) {
       this.name = opts.name || 'grid';
+      if (opts.cellClass || opts.cellStyle) {   // 0.1.x の表全体版。黙って無視すると色が消えるだけになるので、作る時に止めて移り先を出す
+        throw new Error('[TssGrid] 表全体の ' + (opts.cellClass ? 'cellClass' : 'cellStyle') + ' は 0.2.0 でなくなりました。' +
+          'columnDefaults: { ' + (opts.cellClass ? 'cellClass' : 'cellStyle') + ': (value, { r, c, row, src }) => … } に書いてください（引数の順番が列版と同じになります）');
+      }
       this.columns = opts.columns || [];
+      // 全列の既定（columnDefaults）: 列に無い設定はここから補う（窓口は getColumnDef）。data・title・hidden は列ごとの物なので補わない。
+      this._colDefaults = (opts.columnDefaults && typeof opts.columnDefaults === 'object') ? TssGrid._colDefPick(opts.columnDefaults) : null;   // 作る時の値を写す
+      this._colProxies = this._colDefaults ? new WeakMap() : null;
       TssGrid._warnColumnTypes(this.columns);
       TssGrid._warnOptionNames(opts);
       // 見出し: 明示 headers > columns の title/data 由来 > 既定 A,B,C
@@ -181,7 +188,7 @@
       const _cw = opts.colWidths;
       if (Array.isArray(_cw)) this.colW = _cw.slice();
       else if (_cw && typeof _cw === 'object') for (const k in _cw) { const ci = this._resolveCol(k); if (ci >= 0) this.colW[ci] = _cw[k]; }
-      for (let c = 0; c < this.COLS; c++) if (this.colW[c] == null && this.colCfg(c).width != null) this.colW[c] = this.colCfg(c).width;
+      for (let c = 0; c < this.COLS; c++) if (this.colW[c] == null && this.getColumnDef(c).width != null) this.colW[c] = this.getColumnDef(c).width;
       // rowH[r] = px（未指定は既定）。配列（位置指定）でも { 行番号: px } のオブジェクトでも可（d.ts/README の約束どおり）。
       const _rh = opts.rowHeights;
       this.rowH = Array.isArray(_rh) ? _rh.slice() : [];
@@ -275,8 +282,8 @@
       this.autoWrapCol = !!opts.autoWrapCol;         // Enter で列末→次列頭に折り返し
       this.navSkipReadOnly = !!opts.navSkipReadOnly; // Tab/Enter 送りで readonly セルを飛ばす（伝票入力向け＝編集する所だけ移動）
       // 仮想スクロール（簡易版・固定行高ウィンドウイング）: 大量行で「可視窓＋バッファ」だけ描画。
-      // 全行は data に保持・行座標は絶対のまま、tbody は窓ぶん＋上下スペーサ行のみ。幾何はモデル（一定行高）。
-      // 制約(v1): 行高一定／セル結合・固定行列・折り返し非対応。指定時は無効化して警告。OFF時は一切作動せず従来通り。
+      // 全行は data に保持・行座標は絶対のまま、tbody は窓ぶん＋上下スペーサ行のみ。幾何はモデル（行ごとの高さを積み上げた表 _vTopsArr）。
+      // 制約: セル結合・固定行列・折り返し非対応。指定時は無効化して警告。OFF時は一切作動せず従来通り。
       this.virtual = !!opts.virtual;
       this._vBuf = (opts.virtual && typeof opts.virtual === 'object' && opts.virtual.buffer) || 6;  // 窓の上下バッファ行数
       this._vStart = 0; this._vEnd = 0; this._vRAF = 0; this._vRendered = false;
@@ -291,12 +298,7 @@
       this.minRows = opts.minRows | 0; this.maxRows = opts.maxRows | 0;
       this.minCols = opts.minCols | 0; this.maxCols = opts.maxCols | 0;
       this.className = opts.className || null;        // コンテナ(.tssgrid)へ付ける任意クラス
-      // 条件付き書式: 値/行/列を見てセルに付けるCSSクラスを返す。全体版 cellClass(r,c,value,row)（row=値配列）。
-      // 列版は columns[c].cellClass(value,{r,c,row})。見た目は業務側CSS（.tssgrid td.xxx{…}）で。
-      this.cellClass = opts.cellClass || null;
-      // セル単位インラインスタイル: cellStyle(r,c,value,row,src)→{CSSプロパティ} or 'k:v;…'。列版 columns[c].cellStyle(value,{r,c,row,src})。
-      // クラス（離散）では出せない連続色・データバー幅(CSS変数)向け。例: cellStyle:(r,c,v)=>({background:heat(v)})
-      this.cellStyle = opts.cellStyle || null;
+      // 条件付き書式は列の cellClass / cellStyle（全列に効かせるなら columnDefaults）。表全体版は 0.2.0 でなくした。
       // 行ごとに <tr> へ付けるクラス（行の色付け向け）。rowClass(r, row, src)→クラス文字列/配列。
       // 全体版 cellClass でも代用できるが（全 td に付く）、行単位はこちらが素直。編集で再描画時に追従（_applyRowClass）。
       this.rowClass = opts.rowClass || null;
@@ -339,7 +341,7 @@
     }
 
     // ---- データモデル（配列 / オブジェクト配列の両対応） ----
-    _key(c) { const d = this.colCfg(c).data; return d != null ? d : null; }   // 列 c のバインド先キー（'a' / 'a.b.c' のネストパス可）
+    _key(c) { const d = this.getColumnDef(c).data; return d != null ? d : null; }   // 列 c のバインド先キー（'a' / 'a.b.c' のネストパス可）
     _cellStr(v) { return v == null ? '' : String(v); }
     _colByKey(key) { for (let c = 0; c < this.COLS; c++) if (this._key(c) === key) return c; return -1; }
     // 列指定を index に解決（数値はそのまま / 文字列は data キーとして探す）
@@ -399,7 +401,7 @@
     }
     getRow(r, opts) { return this.getRows(opts)[r]; }
     _typedVal(c, v) {
-      const t = this.colType(c);
+      const t = this.getColumnType(c);
       if (t === 'number') {
         if (v === '' || v == null) return null;
         if (typeof v === 'number') return v;
@@ -434,6 +436,7 @@
     // 列構造が変わるので per-cell 状態（整列/セル readOnly）はクリア、frozen/選択は範囲内へクランプ。
     setColumns(columns, headers) {
       this.columns = columns || [];
+      if (this._colDefaults) this._colProxies = new WeakMap();
       TssGrid._warnColumnTypes(this.columns);
       this.headers = this._deriveHeaders(headers);
       this.COLS = this.headers.length;
@@ -453,12 +456,20 @@
       this.buildTable(); this.setActive(this.active.r, this.active.c);
     }
     // グリッド全体の読み取り専用を実行時に切替（Vue の :readonly 等）。
+    // 全列の既定を後から差し替える（null で外す）。写し取って使う＝渡した後にオブジェクトを書き換えても効かない（変えたらもう一度呼ぶ）。
+    // 列幅（width）は作る時・setColumns の時に決まるので、ここでは変えない（setColumnWidth で）。
+    setColumnDefaults(defaults) {
+      if (this.mode === 'edit') this._commitActive();
+      this._colDefaults = (defaults && typeof defaults === 'object') ? TssGrid._colDefPick(defaults) : null;
+      this._colProxies = this._colDefaults ? new WeakMap() : null;
+      this.buildTable(); this.setActive(this.active.r, this.active.c);
+    }
     setReadOnly(flag) { this.readOnly = !!flag; this._applyViewClass(); this.buildTable(); this.setActive(this.active.r, this.active.c); }
     // 見せるだけの表（cursor:false かつ全体 readOnly）は「編集できない灰色」を付けない＝普通の表の色で読みやすく。
     // 列/セル単位の readOnly だけの表は従来どおり灰色（編集できる所とできない所の区別が要るため）。
     _applyViewClass() { if (this.root) this.root.classList.toggle('tg-view', !this.cursor && !!this.readOnly); }
-    // 現在の選択範囲を取得（矩形＋active/extent）。rectRange の公開版。
-    getSelection() { const g = this.rectRange(); return { r0: g.r0, c0: g.c0, r1: g.r1, c1: g.c1, active: { ...this.active }, extent: { ...this.extent } }; }
+    // 現在の選択範囲を取得（矩形＋active/extent）。getSelectedRange に active・extent を足したもの。
+    getSelection() { const g = this.getSelectedRange(); return { r0: g.r0, c0: g.c0, r1: g.r1, c1: g.c1, active: { ...this.active }, extent: { ...this.extent } }; }
     // 背景で"育てる"追記（progressive）: data 末尾へ rows を足し ROWS を更新、可視窓＋上下スペーサだけ再描画する。
     // buildTable 全再描画をしない＝スクロール位置・アクティブセル・フォーカス・選択範囲・編集中のエディタと値を保つ。
     // history には積まない（背景成長は undo 対象外）。既存の setData/insertRows 経路は不変＝完全 opt-in。
@@ -934,7 +945,7 @@
       return TssGrid._themeBase || (TssGrid._themeBase = 'cell-bg fg border wrap-border header-bg header-fg accent accent-fg edit-accent invalid-fg changed radius font-size box-width'.split(' ').map(s => '--tg-' + s));
     }
     // ② 作る色を持つ要素（表と同梱プラグインの小窓）
-    static get THEME_HOSTS() { return '.tssgrid, .tss-cal, .tss-time, .tss-dt, .tss-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor'; }
+    static get THEME_HOSTS() { return '.tssgrid, .tg-cal, .tg-time, .tg-dt, .tg-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor'; }
     // setTheme で書ける色の名前（tssgrid.css と同梱プラグインの --tg-*。打ち間違いの警告用）
     static get THEME_VARS() {
       return TssGrid._themeVars || (TssGrid._themeVars = ('accent accent-fg blur-sel border box-color box-width cell-bg cell-fg changed colheader-bg copy danger ' +
@@ -977,8 +988,8 @@
         '<div class="tg-copybox"></div><div class="tg-fillpreview"></div>' +
         '<div class="tg-resizeguide"></div>' +
         (this.cursor ? '<input class="tg-navsent tg-navsent-prev" type="text" autocomplete="off" aria-hidden="true">' : '') +
-        '<input class="tg-editor nav" type="text" autocomplete="off" spellcheck="false">' +
-        '<textarea class="tg-editor tg-editor-multi nav" autocomplete="off" spellcheck="false" style="display:none"></textarea>' +
+        '<input class="tg-editor tg-nav" type="text" autocomplete="off" spellcheck="false">' +
+        '<textarea class="tg-editor tg-editor-multi tg-nav" autocomplete="off" spellcheck="false" style="display:none"></textarea>' +
         '<select class="tg-select" style="display:none"></select>' +
         (this.cursor ? '<input class="tg-navsent tg-navsent-next" type="text" autocomplete="off" aria-hidden="true">' : '') +
         '</div>' +
@@ -1058,8 +1069,16 @@
     renderDump() { if (this._renderPaused) { this._renderDirty = true; return; } if (this.dumpEl) this.dumpEl.textContent = JSON.stringify(this.data); if (this.onChange) this.onChange(this); }
 
     // ---- 列定義（セルタイプ / バリデータ） ----
-    colCfg(c) { return this.columns[c] || {}; }
-    colType(c) { return this.colCfg(c).type || 'text'; }
+    getColumnDef(c) {
+      if (typeof c !== 'number') c = this._resolveCol(c);
+      const t = this.columns[c];
+      if (!this._colDefaults) return t || {};
+      const key = t || TssGrid._BLANK_COL;   // 定義の無い列も既定は効く（書き込みは今までどおり捨てる）
+      let p = this._colProxies.get(key);
+      if (!p) { p = TssGrid._colDefView(key, this._colDefaults); this._colProxies.set(key, p); }
+      return p;
+    }
+    getColumnType(c) { return this.getColumnDef(c).type || 'text'; }
     // 読み取り専用判定（グリッド全体 / 列 readOnly: bool/関数 / セル単位 setCellReadOnly）。
     _isReadOnly(r, c) {
       if (!this.data[r]) return true;   // 行が無い（0件で打った等）＝編集に入らない
@@ -1067,7 +1086,7 @@
       if (this.readOnly) return true;
       if (this._merges && this._isCovered(r, c)) return true;   // 結合の従属セルは編集不可（貼付/フィルは既存の readOnly 経路で巻戻し）
       if (this._cellRO.has(r + ',' + c)) return true;   // セル単位の実行時トグル
-      const ro = this.colCfg(c).readOnly;
+      const ro = this.getColumnDef(c).readOnly;
       if (typeof ro === 'function') { try { return !!ro(this.data[r][c], { r, c }); } catch (_) { return false; } }
       return !!ro;
     }
@@ -1075,16 +1094,16 @@
     _allReadOnly(r0, c0, r1, c1) {
       if (this.readOnly) return true;
       if (!this._hasReadOnly()) return false;
-      if ((r1 - r0 + 1) * (c1 - c0 + 1) > 2000) { for (let c = c0; c <= c1; c++) if (this.colCfg(c).readOnly !== true) return false; return true; }
+      if ((r1 - r0 + 1) * (c1 - c0 + 1) > 2000) { for (let c = c0; c <= c1; c++) if (this.getColumnDef(c).readOnly !== true) return false; return true; }
       for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (!this._isReadOnly(r, c)) return false;
       return true;
     }
-    _hasReadOnly() { return this.readOnly || (this._merges && this._merges.length > 0) || this._cellRO.size > 0 || this.columns.some(cfg => cfg && cfg.readOnly); }
+    _hasReadOnly() { return this.readOnly || (this._merges && this._merges.length > 0) || this._cellRO.size > 0 || this.columns.some(cfg => cfg && cfg.readOnly) || !!(this._colDefaults && this._colDefaults.readOnly); }
     // ---- セル単位の可変状態（整列 / 実行時 readOnly）。キーは "r,c"。 ----
     _ck(r, c) { return r + ',' + c; }
     // 列既定(align/valign) ＋ セル上書きを合成した実効整列。
     _cellAlign(r, c) {
-      const cell = this._align.get(this._ck(r, c)) || {}, col = this.colCfg(c);
+      const cell = this._align.get(this._ck(r, c)) || {}, col = this.getColumnDef(c);
       return { h: cell.h || col.align || null, v: cell.v || col.valign || null };
     }
     _parseAlign(a) {
@@ -1096,7 +1115,7 @@
     getAlignment(r, c) { return this._cellAlign(r, c); }
     // 整列を設定（range 省略時は現在の選択範囲）。align='left|center|right|top|middle|bottom'|{h,v}|'reset'。非 Undo。
     setAlignment(align, range) {
-      range = range || this.rectRange();
+      range = range || this.getSelectedRange();
       const reset = align === 'reset' || align === 'none' || align == null;
       const { h, v } = reset ? {} : this._parseAlign(align);
       for (let r = range.r0; r <= range.r1; r++) for (let c = range.c0; c <= range.c1; c++) {
@@ -1110,7 +1129,7 @@
     }
     // セル単位の読み取り専用を設定（range 省略時は選択範囲）。非 Undo。
     setCellReadOnly(flag, range) {
-      range = range || this.rectRange();
+      range = range || this.getSelectedRange();
       for (let r = range.r0; r <= range.r1; r++) for (let c = range.c0; c <= range.c1; c++) {
         const k = this._ck(r, c);
         if (flag) this._cellRO.add(k); else this._cellRO.delete(k);
@@ -1136,8 +1155,8 @@
         case 'insertRow': { const at = info.at; return (r, c) => [r >= at ? r + 1 : r, c]; }
         case 'insertRows': { const { at, count } = info; return (r, c) => [r >= at ? r + count : r, c]; }
         case 'deleteRows': { const { r0, r1 } = info, n = r1 - r0 + 1; return (r, c) => (r >= r0 && r <= r1) ? null : [r > r1 ? r - n : r, c]; }
-        case 'insertCol': { const at = info.at; return (r, c) => [r, c >= at ? c + 1 : c]; }
-        case 'deleteCols': { const { c0, c1 } = info, m = c1 - c0 + 1; return (r, c) => (c >= c0 && c <= c1) ? null : [r, c > c1 ? c - m : c]; }
+        case 'insertColumn': { const at = info.at; return (r, c) => [r, c >= at ? c + 1 : c]; }
+        case 'deleteColumns': { const { c0, c1 } = info, m = c1 - c0 + 1; return (r, c) => (c >= c0 && c <= c1) ? null : [r, c > c1 ? c - m : c]; }
         default: return null;
       }
     }
@@ -1158,8 +1177,8 @@
           else if (r0 > bot) { /* 全て下で削除=影響なし */ }
           else { rowspan -= (Math.min(r1, bot) - Math.max(r0, top) + 1); if (r0 < top) r = r0; }   // 部分重なり=縮小
         }
-        else if (info.type === 'insertCol') { const at = info.at; if (at <= c) c++; else if (at < c + colspan) colspan++; }
-        else if (info.type === 'deleteCols') {
+        else if (info.type === 'insertColumn') { const at = info.at; if (at <= c) c++; else if (at < c + colspan) colspan++; }
+        else if (info.type === 'deleteColumns') {
           const { c0, c1 } = info, n = c1 - c0 + 1, left = c, right = c + colspan - 1;
           if (c0 <= left && c1 >= right) continue;                       // 横方向すべて消える
           if (c1 < left) c -= n;                                         // 全て左で削除=左シフト
@@ -1170,14 +1189,14 @@
       }
       this._merges = out.length ? out : null;
     }
-    _cbChecked(c) { const cfg = this.colCfg(c); return 'checked' in cfg ? String(cfg.checked) : '1'; }
-    _cbUnchecked(c) { const cfg = this.colCfg(c); return 'unchecked' in cfg ? String(cfg.unchecked) : ''; }
+    _cbChecked(c) { const cfg = this.getColumnDef(c); return 'checked' in cfg ? String(cfg.checked) : '1'; }
+    _cbUnchecked(c) { const cfg = this.getColumnDef(c); return 'unchecked' in cfg ? String(cfg.unchecked) : ''; }
     _isCheckedVal(c, v) {
-      const cfg = this.colCfg(c);
+      const cfg = this.getColumnDef(c);
       if ('checked' in cfg) return v === String(cfg.checked);
       return v === '1' || v === 'true' || v === 'TRUE' || v === 'yes' || v === '✓';
     }
-    _hasColRules() { return this.columns.some(cfg => cfg && ((cfg.type && cfg.type !== 'text') || typeof cfg.validator === 'function' || typeof cfg.parse === 'function' || cfg.maxLength > 0 || cfg.allowChars)); }
+    _hasColRules() { const rule = cfg => cfg && ((cfg.type && cfg.type !== 'text') || typeof cfg.validator === 'function' || typeof cfg.parse === 'function' || cfg.maxLength > 0 || cfg.allowChars); return this.columns.some(rule) || !!rule(this._colDefaults); }
     static _isISODate(s) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
       const [y, m, d] = s.split('-').map(Number);
@@ -1219,9 +1238,9 @@
       return unit === 'month' ? iso.slice(0, 7) : iso;
     }
     // 日付の列の細かさ（columns[c].unit）: 'day'（既定）| 'month' | 'year'。date 型でない列は null。
-    _dateUnit(c) { const cfg = this.colCfg(c); if ((cfg.type || 'text') !== 'date') return null; return cfg.unit === 'month' || cfg.unit === 'year' ? cfg.unit : 'day'; }
+    _dateUnit(c) { const cfg = this.getColumnDef(c); if ((cfg.type || 'text') !== 'date') return null; return cfg.unit === 'month' || cfg.unit === 'year' ? cfg.unit : 'day'; }
     // 年度の始まりの月（columns[c].fiscalStart・1〜12・既定 1＝暦の年）。年度は始まりの年で数える（4月始まりなら 2027年2月＝2026年度）。
-    _fiscalStart(c) { const v = this.colCfg(c).fiscalStart; return (v | 0) === v && v >= 1 && v <= 12 ? v : 1; }
+    _fiscalStart(c) { const v = this.getColumnDef(c).fiscalStart; return (v | 0) === v && v >= 1 && v <= 12 ? v : 1; }
     static _fiscalYear(d, fs) { return d.getMonth() + 1 >= (fs || 1) ? d.getFullYear() : d.getFullYear() - 1; }
     // エディタに渡す日付の列の情報（カレンダー等が列と同じ細かさ・年度で開く）。date 型でない列は空。
     _dateCtx(c) { const u = this._dateUnit(c); return u ? { unit: u, fiscalStart: this._fiscalStart(c) } : {}; }
@@ -1279,7 +1298,7 @@
     }
     // 編集中の欄を allowChars で絞る（変わった時だけ書き戻す・カーソルは前にあった文字の数で保つ）
     _filterEditorChars() {
-      const cfg = this.colCfg(this.active.c), ed = this.editor;
+      const cfg = this.getColumnDef(this.active.c), ed = this.editor;
       if (!cfg.allowChars || !ed) return;
       const v = ed.value, nv = TssGrid.allowCharsFilter(cfg, v);
       if (nv === v) return;
@@ -1325,7 +1344,7 @@
     // 「この列が入力をどう読むか」の唯一の定義。_coerceCell（確定の関所）と ctx.parseCell（inline エディタ）が
     // ここを共有する＝エディタ側が独自パーサを持って本体と食い違う事故を構造的に防ぐ。
     _parseInput(r, c, v) {
-      const cfg = this.colCfg(c), t = cfg.type || 'text';
+      const cfg = this.getColumnDef(c), t = cfg.type || 'text';
       if (v === '') return '';
       if (typeof cfg.parse === 'function') {   // カスタム parse 優先
         let p; try { p = cfg.parse(v, { r, c }); } catch (_) { p = null; }
@@ -1337,7 +1356,7 @@
       return v;
     }
     _coerceCell(r, c, value) {
-      const cfg = this.colCfg(c); let v = value;
+      const cfg = this.getColumnDef(c); let v = value;
       const t = cfg.type || 'text';
       // 打てる文字（allowChars）: 貼り付け・setValue・編集の確定のどれもここを通る（parse の前＝入力の文字を絞ってから解釈）
       if (cfg.allowChars && (typeof v === 'string' || typeof v === 'number')) v = TssGrid.allowCharsFilter(cfg, v);
@@ -1368,7 +1387,7 @@
     }
     // メッセージカタログ解決: code → { level, message }（{label}/{value}/params を差込）。カタログ未設定/未登録は code をそのまま。
     _resolveMessage(code, params, r, c, v) {
-      const ctx = Object.assign({ label: (this.colCfg(c).title || this._key(c) || ''), value: v }, params || {});
+      const ctx = Object.assign({ label: (this.getColumnDef(c).title || this._key(c) || ''), value: v }, params || {});
       const interp = t => String(t).replace(/\{(\w+)\}/g, (_, k) => (ctx[k] != null ? ctx[k] : '{' + k + '}'));
       const cat = this.messages;
       if (typeof cat === 'function') { let t; try { t = cat(code, ctx); } catch (_) {} return { level: 'error', message: t != null ? String(t) : (code || '') }; }
@@ -1440,7 +1459,7 @@
       const k = this._tcColsK;
       if (k && k.cols === this.columns && k.n === this.COLS) return k;
       const tok = [], skip = [];
-      for (let c = 0; c < this.COLS; c++) { tok.push(this._colTok(c)); skip.push(this.colCfg(c).trackChanges === false); }
+      for (let c = 0; c < this.COLS; c++) { tok.push(this._colTok(c)); skip.push(this.getColumnDef(c).trackChanges === false); }
       return (this._tcColsK = { cols: this.columns, n: this.COLS, tok, skip });
     }
     _tcTouch(row) {
@@ -1605,7 +1624,7 @@
     }
     // ネイティブ入力(date/time ピッカー)を使う列か。使わない=テキスト入力。
     _nativeInputType(c) {
-      const cfg = this.colCfg(c), t = cfg.type;
+      const cfg = this.getColumnDef(c), t = cfg.type;
       // カスタム editor を付けた列は、そのエディタが入力/表示を握る＝ネイティブ picker を重ねない
       // （重ねるとブラウザのロケールで AM/PM 等が出て、セル表示と食い違う）。picker:false を書き忘れても破綻しない。
       if ((t === 'date' || t === 'time') && cfg.picker !== false && !cfg.format && typeof cfg.parse !== 'function' && !cfg.hour12 && !cfg.editor) {
@@ -1615,16 +1634,16 @@
       return null;
     }
     _usesTextEditor(c) {
-      const ed = this.colCfg(c).editor;
+      const ed = this.getColumnDef(c).editor;
       // カスタムエディタは共有 input を使わない（multiline は textarea を優先）。
       // ただし editor.inline=true は「入力は本体の IME 堅牢な共有 input に任せ、エディタは候補を描くだけ」＝共有 input に乗る。
-      if (ed && !ed.inline && !this.colCfg(c).multiline) return false;
-      const t = this.colType(c);
+      if (ed && !ed.inline && !this.getColumnDef(c).multiline) return false;
+      const t = this.getColumnType(c);
       return t !== 'checkbox' && t !== 'dropdown' && !this._nativeInputType(c);   // inline でも dropdown/checkbox/ネイティブ日付は対象外
     }
     // 保存値 → セル表示文字列（format 適用）。getData は保存値のまま。
     _displayValue(r, c) {
-      const cfg = this.colCfg(c), v = this.data[r][c];
+      const cfg = this.getColumnDef(c), v = this.data[r][c];
       if (v === '') {
         // formatEmpty:true = 空でも関数 format を呼ぶ（値を持たず行から計算して見せる列＝数量×単価 など）。既定は空を素通し＝既存の '¥'+v 等が空行に '¥0' を出さない。
         if (cfg.formatEmpty && typeof cfg.format === 'function') { try { const out = cfg.format(v, { r, c }, this.data[r]); return out == null ? '' : String(out); } catch (_) { return v; } }
@@ -1643,7 +1662,7 @@
     // options が関数なら (r, row)=>[…] で行依存（依存ドロップダウン）。row はその行の値配列（this.data[r]）。
     // 静的配列はそのまま（r は無視）＝後方互換。
     _optList(c, r) {
-      let opts = this.colCfg(c).options;
+      let opts = this.getColumnDef(c).options;
       if (typeof opts === 'function') { try { opts = opts(r, r != null ? this.data[r] : undefined) || []; } catch (_) { opts = []; } }
       return (opts || []).map(o =>
         (o && typeof o === 'object') ? { value: String(o.value), label: String(o.label != null ? o.label : o.value) }
@@ -1654,36 +1673,35 @@
     // ネイティブ(date/time picker)は保存値、それ以外のテキスト編集は表示形。
     _editText(r, c) {
       if (this._nativeInputType(c)) return this.data[r][c];
-      if (this.colType(c) === 'number') return this.data[r][c];
+      if (this.getColumnType(c) === 'number') return this.data[r][c];
       // html:true は format の出力が markup（<a>/<span> 等）＝編集対象は生の値。整形後を入れるとタグを編集して崩れる。
-      if (this.colCfg(c).html) return this.data[r][c];
+      if (this.getColumnDef(c).html) return this.data[r][c];
       return this._displayValue(r, c);
     }
     // td の中身を型に応じて描画。data は確定済み前提。空セルは placeholder（あれば）を表示。
     _cellHTML(r, c) {
-      if (this.colType(c) === 'checkbox')
-        return '<input type="' + (this.colCfg(c).radio ? 'radio" class="tg-cb tg-radio' : 'checkbox" class="tg-cb') + '" tabindex="-1"' + (this._isReadOnly(r, c) ? ' disabled' : '') + (this._isCheckedVal(c, this.data[r][c]) ? ' checked' : '') + '>';
+      if (this.getColumnType(c) === 'checkbox')
+        return '<input type="' + (this.getColumnDef(c).radio ? 'radio" class="tg-cb tg-radio' : 'checkbox" class="tg-cb') + '" tabindex="-1"' + (this._isReadOnly(r, c) ? ' disabled' : '') + (this._isCheckedVal(c, this.data[r][c]) ? ' checked' : '') + '>';
       if (this.data[r][c] === '' && this._placeholder(c) != null) return TssGrid.esc(this._placeholder(c));
       // html:true の列は表示だけ生HTML（値はテキスト保存のまま）。エスケープを外す＝XSS責任は format/値の提供側。
       // 空セルでも format を走らせる＝ボタン/アイコン等の"飾り"を全行に描ける（_displayValue は空を素通しするので html+関数formatだけ特別扱い）。
-      if (this.colCfg(c).html) {
-        const fmt = this.colCfg(c).format;
+      if (this.getColumnDef(c).html) {
+        const fmt = this.getColumnDef(c).format;
         if (typeof fmt === 'function' && this.data[r][c] === '') { try { const o = fmt('', { r, c }, this.data[r]); return o == null ? '' : String(o); } catch (_) { return ''; } }
         return this._displayValue(r, c);
       }
       const _h = TssGrid.esc(this._displayValue(r, c));
       // 複数行セルは絶対配置のクリップ箱で包む＝行を押し広げない（行高一定・仮想スクロール維持／行高ぶんだけ表示）
-      if (this.colCfg(c).multiline) return '<div class="tg-ml-clip">' + _h + '</div>';
+      if (this.getColumnDef(c).multiline) return '<div class="tg-ml-clip">' + _h + '</div>';
       return _h;
     }
-    // 条件付き書式: 列版 columns[c].cellClass(value,{r,c,row,src}) ＋ 全体版 cellClass(r,c,value,row,src)。
+    // 条件付き書式: 列の cellClass(value,{r,c,row,src})（columnDefaults の既定も getColumnDef 経由で効く）。
     // src = 元レコード（オブジェクトデータ時。非表示フィールドも見える＝休日区分など隠し列基準の色付けに）。
     _cellClasses(r, c) {
       const out = [], v = this.data[r][c], src = this._src ? this._src[r] : null;
       const push = x => { if (x) out.push(...(Array.isArray(x) ? x : String(x).split(/\s+/))); };
-      const cc = this.colCfg(c).cellClass;
+      const cc = this.getColumnDef(c).cellClass;
       if (typeof cc === 'function') { try { push(cc(v, { r, c, row: this.data[r], src })); } catch (_) {} }
-      if (typeof this.cellClass === 'function') { try { push(this.cellClass(r, c, v, this.data[r], src)); } catch (_) {} }   // row=値配列, src=元レコード
       return TssGrid._clsSafe(out);   // クラス名として安全なトークンのみ（class 属性/classList.add へ生で入るため）
     }
     // 条件付きクラスをセルに反映（前回分 data-ccls を外してから付け直す＝値変更で追従）。
@@ -1710,7 +1728,7 @@
       if (next) { for (const k of next.split(/\s+/)) if (k) tr.classList.add(k); tr.dataset.rcls = next; }
       else delete tr.dataset.rcls;
     }
-    // セル単位のインラインスタイル: 列版 columns[c].cellStyle(value,{r,c,row,src}) ＋ 全体版 cellStyle(r,c,value,row,src)。
+    // セル単位のインラインスタイル: 列の cellStyle(value,{r,c,row,src})（columnDefaults の既定も効く）。
     // 返り値は CSSプロパティのオブジェクト {'background':'#fde','--pct':'42%'} か文字列 'background:#fde;--pct:42%'。
     // cellClass（クラス＝離散）では出せない**連続値の背景色・データバー幅（CSS変数）**などに（プロパティ名は kebab/標準名 or --var）。
     _cellStyleObj(r, c) {
@@ -1720,9 +1738,8 @@
         if (typeof res === 'string') res.split(';').forEach(d => { const i = d.indexOf(':'); if (i > 0) out[d.slice(0, i).trim()] = d.slice(i + 1).trim(); });
         else if (typeof res === 'object') for (const k in res) out[k] = res[k];
       };
-      const cs = this.colCfg(c).cellStyle;
+      const cs = this.getColumnDef(c).cellStyle;
       if (typeof cs === 'function') { try { merge(cs(v, { r, c, row: this.data[r], src })); } catch (_) {} }
-      if (typeof this.cellStyle === 'function') { try { merge(this.cellStyle(r, c, v, this.data[r], src)); } catch (_) {} }
       return out;
     }
     // インラインスタイルをセルに反映（前回分 data-cstyle のプロパティを消してから付け直す＝値変更で追従）。
@@ -1737,8 +1754,8 @@
       if (this._renderPaused) { this._renderDirty = true; return; }   // バッチ描画中は最後の buildTable が全セルを一括で描く
       if (this._merges && this._isCovered(r, c)) return;   // 従属セルは描画対象なし（cellEl はアンカーへ解決＝誤って上書きしない）
       const td = this.cellEl(r, c); if (!td) return;
-      const ph = (this.data[r][c] === '' && this.colType(c) !== 'checkbox') ? this._placeholder(c) : null;
-      if (this.colType(c) === 'checkbox' || ((this.colCfg(c).html || this.colCfg(c).multiline) && ph == null)) td.innerHTML = this._cellHTML(r, c);
+      const ph = (this.data[r][c] === '' && this.getColumnType(c) !== 'checkbox') ? this._placeholder(c) : null;
+      if (this.getColumnType(c) === 'checkbox' || ((this.getColumnDef(c).html || this.getColumnDef(c).multiline) && ph == null)) td.innerHTML = this._cellHTML(r, c);
       else td.textContent = ph != null ? ph : this._displayValue(r, c);
       td.classList.toggle('tg-placeholder', ph != null);
       if (this._marksInvalid || this._extErr || td.classList.contains('tg-invalid')) {   // keep モードの検証結果 ／ setInvalid・validateAll で外から付けた誤り
@@ -1747,8 +1764,8 @@
         if (err) td.dataset.errLevel = err.level; else delete td.dataset.errLevel;   // CSS で level 別トーン可
         if (this.invalidTitle) { if (err) td.title = err.message; else td.removeAttribute('title'); }
       }
-      if (this.cellClass || this.colCfg(c).cellClass) this._applyCellClass(td, r, c);   // 条件付き書式
-      if (this.cellStyle || this.colCfg(c).cellStyle) this._applyCellStyle(td, r, c);   // セル単位インラインスタイル
+      if (this.getColumnDef(c).cellClass) this._applyCellClass(td, r, c);   // 条件付き書式
+      if (this.getColumnDef(c).cellStyle) this._applyCellStyle(td, r, c);   // セル単位インラインスタイル
       if (this.rowClass) this._applyRowClass(r);   // 行クラス（編集で行の色付けが即追従）
       if (this._tc) {   // 変更の追跡: セルの印と行の印
         const row = this.data[r], maybe = this._tcMaybeDirty(row);
@@ -1770,7 +1787,7 @@
       if (digits > 4) {
         let m = this._rhDigitW;
         if (!m) {
-          const el = this.table && this.table.querySelector('th.rowhead[data-r]');
+          const el = this.table && this.table.querySelector('th.tg-rowhead[data-r]');
           let font = '600 13px sans-serif', pad = 12;
           if (el) {
             const cs = (this.table.ownerDocument.defaultView || window).getComputedStyle(el);
@@ -1858,7 +1875,7 @@
       return this._stepVisCol(m ? (dir > 0 ? m.c + m.colspan - 1 : m.c) : c, dir);
     }
     // 矢印・Tab・Enter の横移動: columns[c].skipNav の列を飛ばす（クリックでは選べる）。先が全部 skipNav なら c のまま。
-    _navSkip(c) { return !!this.colCfg(c).skipNav; }
+    _navSkip(c) { return !!this.getColumnDef(c).skipNav; }
     _stepNavCol(r, c, dir) {
       for (let n = c; ;) { const s = this._stepColM(r, n, dir); if (s === n) return c; n = s; if (!this._navSkip(n)) return n; }
     }
@@ -1920,7 +1937,7 @@
       this.buildTable(); this.setActive(this.active.r, this.active.c);
     }
     toggleColumn(c) { this.isColumnHidden(c) ? this.showColumn(c) : this.hideColumn(c); }
-    _placeholder(c) { const p = this.colCfg(c).placeholder; return p != null ? String(p) : this.placeholder; }
+    _placeholder(c) { const p = this.getColumnDef(c).placeholder; return p != null ? String(p) : this.placeholder; }
     _totalWidth() { let w = this._rhW(); for (let c = 0; c < this.COLS; c++) if (!this._isHidden(c)) w += this._colWidth(c); return w + this._delW(); }
     // テーブルに合計幅を明示。これが無いと狭い枠で fixed レイアウトが列を比例圧縮し、
     // 保存値(colW)と実描画幅がズレてリサイズのプレビュー線が外れる。
@@ -1947,7 +1964,7 @@
       });
     }
     // 左から n 列を固定（実行時変更可）
-    freezeCols(n) { this.frozenCols = Math.max(0, Math.min(this.COLS, n | 0)); this.buildTable(); this.setActive(this.active.r, this.active.c); }
+    freezeColumns(n) { this.frozenCols = Math.max(0, Math.min(this.COLS, n | 0)); this.buildTable(); this.setActive(this.active.r, this.active.c); }
     // 行固定: 上から frozenRows 行を sticky top で固定。top はヘッダ高＋上の固定行高の累積。
     _applyFrozenRows() {
       if (!this.frozenRows) return;
@@ -1962,16 +1979,16 @@
     freezeRows(n) { this.frozenRows = Math.max(0, Math.min(this.ROWS, n | 0)); this.buildTable(); this.setActive(this.active.r, this.active.c); }
     // リーフ（実列に対応する）ヘッダ行を生成。labels 指定時はその文字列/ {label} を見出しに使う。
     _leafHeaderTr(withCorner, labels, delHdr) {
-      let html = '<tr>' + (withCorner ? '<th class="rowhead corner"></th>' : '');
+      let html = '<tr>' + (withCorner ? '<th class="tg-rowhead tg-corner"></th>' : '');
       const lastV = this._borderLastCol();
       for (let c = 0; c < this.COLS; c++) {
         const cls = [];
         if (c < this.frozenCols) { cls.push('tg-frozen'); if (c === this.frozenCols - 1) cls.push('tg-frozen-edge'); }
         if (this._isHidden(c)) cls.push('tg-hidden');
         else if (c === lastV) cls.push('tg-lastvis');
-        cls.push(...TssGrid._clsSafe(this.colCfg(c).headerClass));   // 列の headerClass＝見出し th に付けるクラス（見出しの文字は変えない＝CSV の見出し等に混ざらない）
+        cls.push(...TssGrid._clsSafe(this.getColumnDef(c).headerClass));   // 列の headerClass＝見出し th に付けるクラス（見出しの文字は変えない＝CSV の見出し等に混ざらない）
         const a = cls.length ? ' class="' + cls.join(' ') + '"' : '';
-        const grip = (this.resizeCols && this.colCfg(c).resizable !== false) ? '<div class="tg-colgrip"></div>' : '';
+        const grip = (this.resizeCols && this.getColumnDef(c).resizable !== false) ? '<div class="tg-colgrip"></div>' : '';
         let lbl = labels ? labels[c] : this.headers[c];
         if (lbl && typeof lbl === 'object') lbl = lbl.label != null ? lbl.label : '';
         const lblStr = lbl != null ? String(lbl) : '';
@@ -1996,7 +2013,7 @@
     // 遅延ロード: 未取得(PENDING)行は data[r][c] を一切読まず「読込中」プレースホルダ行を描く。
     _pendingRowHTML(r) {
       const rh = this.rowHeaders;
-      const head = rh ? '<th class="rowhead" data-r="' + r + '">' + this._rowHeadLabel(r) + '</th>' : '';
+      const head = rh ? '<th class="tg-rowhead" data-r="' + r + '">' + this._rowHeadLabel(r) + '</th>' : '';
       const cell = '<td class="tg-pending-cell" colspan="' + this.COLS + '" data-r="' + r + '" data-c="0"><span class="tg-pending-dots"></span></td>';
       const del = this._hasDelCol() ? '<td class="tg-rowdel-cell"></td>' : '';   // 読込中行は🗑を出さない（値未取得）＝列合わせの空セルのみ
       return '<tr data-r="' + r + '" class="tg-row tg-pending-row" style="height:' + this._rowHeight(r) + 'px">' + head + cell + del + '</tr>';
@@ -2017,7 +2034,7 @@
       const _tcD = (this._tc && this._tcMaybeDirty(this.data[r])) ? this._tcDirtyCols(this.data[r]) : null;   // 変更の追跡（控えがある／足した行だけ・1回で比べる）
       const tcc = _tcD ? ' tg-row-changed' : '';
       const lastV = this._borderLastCol();   // 見えている一番右の列（右の罫線を描かない）
-      let html = '<tr data-r="' + r + '" class="tg-row' + rcls + tcc + (rowc ? ' ' + rowc : '') + '"' + (rowc ? ' data-rcls="' + TssGrid.esc(rowc) + '"' : '') + ' style="height:' + this._rowHeight(r) + 'px">' + (rh ? '<th class="rowhead' + rhCls + '" data-r="' + r + '">' + inner + rgrip + '</th>' : '');
+      let html = '<tr data-r="' + r + '" class="tg-row' + rcls + tcc + (rowc ? ' ' + rowc : '') + '"' + (rowc ? ' data-rcls="' + TssGrid.esc(rowc) + '"' : '') + ' style="height:' + this._rowHeight(r) + 'px">' + (rh ? '<th class="tg-rowhead' + rhCls + '" data-r="' + r + '">' + inner + rgrip + '</th>' : '');
       for (let c = 0; c < this.COLS; c++) {
         if (this._merges && this._isCovered(r, c)) continue;   // 結合に覆われた従属セルは td を出さない（アンカーが colspan で覆う）
         const cs = this._merges ? this._colspanAt(r, c) : 1;   // 結合アンカーは colspan で従属列ぶんを覆う
@@ -2027,28 +2044,28 @@
         if (c < this.frozenCols) { cls.push('tg-frozen'); if (c === this.frozenCols - 1) cls.push('tg-frozen-edge'); }
         if (this._isHidden(c)) cls.push('tg-hidden');   // 非表示列
         else if (c <= lastV && c + cs - 1 >= lastV) cls.push('tg-lastvis');   // 見えている一番右の列（結合はその列を覆うアンカー）
-        if (this.colType(c) === 'dropdown') cls.push('tg-dropdown');  // ▾ キャレット表示用
-        if (this.colType(c) === 'number') cls.push('tg-num');  // 数値は右寄せ
+        if (this.getColumnType(c) === 'dropdown') cls.push('tg-dropdown');  // ▾ キャレット表示用
+        if (this.getColumnType(c) === 'number') cls.push('tg-num');  // 数値は右寄せ
         if (!this._inputBgCol(c)) cls.push('tg-no-input-bg');   // --tg-input-bg（入れる所の色）を塗らない列（チェック・ラジオ／inputBg:false）
         if (_tcD && _tcD[c]) cls.push('tg-changed');   // 変更の追跡: 保存していない直し
         if (this._isReadOnly(r, c)) cls.push('tg-readonly');  // 読み取り専用（淡色＋カーソル既定）
-        if (this.colCfg(c).wordWrap) cls.push('tg-wrap-cell');  // 列単位の折り返し
-        if (this.colCfg(c).ellipsis) cls.push('tg-ellip-cell');  // 列単位の … 省略
-        if (this.colCfg(c).hidePickerOnReadOnly) cls.push('tg-hide-ro-pick-cell');  // 列単位: 読取専用セルのピッカー▾を消す
-        if (this.colCfg(c).multiline) cls.push('tg-multiline-cell');  // 複数行（改行保持＝pre-wrap）
+        if (this.getColumnDef(c).wordWrap) cls.push('tg-wrap-cell');  // 列単位の折り返し
+        if (this.getColumnDef(c).ellipsis) cls.push('tg-ellip-cell');  // 列単位の … 省略
+        if (this.getColumnDef(c).hidePickerOnReadOnly) cls.push('tg-hide-ro-pick-cell');  // 列単位: 読取専用セルのピッカー▾を消す
+        if (this.getColumnDef(c).multiline) cls.push('tg-multiline-cell');  // 複数行（改行保持＝pre-wrap）
         if (this.data[r][c] === '' && this._placeholder(c) != null) cls.push('tg-placeholder');  // 空セルのヒント
         const al = this._cellAlign(r, c);   // 整列（列既定＋セル上書き）
         if (al.h) cls.push('tg-h-' + al.h); if (al.v) cls.push('tg-v-' + al.v);
         let titleAttr = '';
         if (this._marksInvalid || this._extErr) { const _iv = this._cellErr(r, c); if (_iv) { cls.push('tg-invalid'); titleAttr = ' data-err-level="' + TssGrid.esc(_iv.level) + '"'; if (this.invalidTitle) titleAttr += ' title="' + TssGrid.esc(_iv.message) + '"'; } }
-        const ed = this.colCfg(c).editor;   // カスタムエディタが icon を申告していれば右端に表示
+        const ed = this.getColumnDef(c).editor;   // カスタムエディタが icon を申告していれば右端に表示
         const ico = (ed && ed.icon) ? ' data-ico="' + TssGrid.esc(ed.icon) + '"' : '';
         if (ico) cls.push('tg-haspicker');
-        const ccls = (this.cellClass || this.colCfg(c).cellClass) ? this._cellClasses(r, c) : [];   // 条件付き書式
+        const ccls = this.getColumnDef(c).cellClass ? this._cellClasses(r, c) : [];   // 条件付き書式
         for (const k of ccls) cls.push(k);
         const dccls = ccls.length ? ' data-ccls="' + TssGrid.esc(ccls.join(' ')) + '"' : '';
         let sty = '';   // セル単位インラインスタイル（連続色・データバー幅などCSS変数も）
-        if (this.cellStyle || this.colCfg(c).cellStyle) {
+        if (this.getColumnDef(c).cellStyle) {
           const so = this._cellStyleObj(r, c), sk = Object.keys(so);
           if (sk.length) { let css = ''; for (const k of sk) css += k + ':' + so[k] + ';'; sty = ' style="' + TssGrid.esc(css) + '" data-cstyle="' + TssGrid.esc(sk.join(' ')) + '"'; }
         }
@@ -2180,7 +2197,7 @@
         if (this.nestedHeaders) {
           const nRows = this.nestedHeaders.length, leaf = this.nestedHeaders[nRows - 1];
           this.nestedHeaders.slice(0, -1).forEach((row, ri) => {   // 上段グループ行（colspan）
-            html += '<tr class="tg-group-row">' + (rh && ri === 0 ? '<th class="rowhead corner" rowspan="' + nRows + '"></th>' : '');
+            html += '<tr class="tg-group-row">' + (rh && ri === 0 ? '<th class="tg-rowhead tg-corner" rowspan="' + nRows + '"></th>' : '');
             let c = 0;
             for (const spec of row) {
               const isObj = spec && typeof spec === 'object';
@@ -2193,7 +2210,7 @@
               html += '<th class="tg-grouphdr' + froz + lv + '" colspan="' + span + '" data-c0="' + c + '" data-c1="' + c1 + '">' + TssGrid.esc(label) + '</th>';
               c += span;
             }
-            if (this._hasDelCol() && ri === 0) html += '<th class="tg-rowdel-hdr corner" rowspan="' + nRows + '"></th>';   // 右端削除列の角（全ヘッダ段を rowspan で覆う）
+            if (this._hasDelCol() && ri === 0) html += '<th class="tg-rowdel-hdr tg-corner" rowspan="' + nRows + '"></th>';   // 右端削除列の角（全ヘッダ段を rowspan で覆う）
             html += '</tr>';
           });
           html += this._leafHeaderTr(false, leaf, false);     // リーフ段（左角も右削除角も上段で rowspan 済み）
@@ -2280,8 +2297,8 @@
     }
     // ヘッダに全選択チェックを出す列か（checkbox 列・headerCheckbox:false でない・radio でない＝1つしか選べない列に全選択は無い）
     // 入れる所の色（--tg-input-bg）を塗る列か: columns[c].inputBg があればそれ、無ければチェック・ラジオの列（行を選ぶ列＝入力欄ではない）以外
-    _inputBgCol(c) { const v = this.colCfg(c).inputBg; return v != null ? !!v : this.colType(c) !== 'checkbox'; }
-    _hasHeadCb(c) { const cfg = this.colCfg(c); return this.colType(c) === 'checkbox' && cfg.headerCheckbox !== false && !cfg.radio; }
+    _inputBgCol(c) { const v = this.getColumnDef(c).inputBg; return v != null ? !!v : this.getColumnType(c) !== 'checkbox'; }
+    _hasHeadCb(c) { const cfg = this.getColumnDef(c); return this.getColumnType(c) === 'checkbox' && cfg.headerCheckbox !== false && !cfg.radio; }
     // radio 列（checkbox 列の radio:true）: 行 r にチェックが入ったら、ほかの行のチェックを外す（同じ changes に積む＝Undo 一発で戻る）。
     // フィルタで隠れている行は表に無い（r で書けない）ので直接外す（その分は Undo・onAfterChange に出ない）。
     _radioExclusive(r, c, changes) {
@@ -2301,8 +2318,9 @@
     }
     // 列 c の checkbox を全 ON/OFF（readOnly はスキップ）。1コマンドで履歴に積む＝Undo 一発。radio 列は全 ON にしない（全 OFF だけ）。
     setColumnChecked(c, flag) {
-      if (this.colType(c) !== 'checkbox') return;
-      if (flag && this.colCfg(c).radio) return;
+      if (typeof c !== 'number') { c = this._resolveCol(c); if (c < 0) return; }
+      if (this.getColumnType(c) !== 'checkbox') return;
+      if (flag && this.getColumnDef(c).radio) return;
       const val = flag ? this._cbChecked(c) : this._cbUnchecked(c);
       const before = this.snapSel(), changes = [];
       for (let r = 0; r < this.ROWS; r++) { if (this._isReadOnly(r, c) || this._rowBlankExcept(r, c)) continue; this.setCell(r, c, val, changes); }
@@ -2311,29 +2329,29 @@
     }
     // ヘッダのチェックボックスクリック: 全 ON or 全 OFF をトグル（全部 ON なら OFF、それ以外は ON）。
     _toggleColumnAll(c) {
-      if (this.colType(c) !== 'checkbox') return;
+      if (this.getColumnType(c) !== 'checkbox') return;
       if (this._columnAllReadOnly(c)) return;   // 全 readOnly＝ヘッダは無効（押しても何もしない）
       this.setColumnChecked(c, this._columnCheckState(c) !== 'all');
     }
     // 列ストレッチ: 余白を埋めるよう col 幅を伸ばす（枠に幅制約がある時だけ効く）。colW は変えない。
     // 列幅の配り直し（stretchH の余白配分 ／ flex 列の伸び縮み）。実際に描く幅を this._effW に持ち、変わったら onColumnWidthsChange で知らせる。
     // flex 列がある表は flex を優先: 置き場との差（足りなくても）を flex 列が minWidth〜maxWidth の範囲で吸収し、吸収しきれない分は横スクロール。
-    _hasFlex() { for (let c = 0; c < this.COLS; c++) if (!this._isHidden(c) && this.colCfg(c).flex) return true; return false; }
+    _hasFlex() { for (let c = 0; c < this.COLS; c++) if (!this._isHidden(c) && this.getColumnDef(c).flex) return true; return false; }
     _flexAvail() {   // flex が使える幅（置き場の内寸）。width 指定あり=枠の内寸／無し=親要素(root)の幅から枠の罫線・縦スクロールバーぶんを引く
       if (!this.wrap) return 0;
       if (this.width) return this.wrap.clientWidth;
       const rw = this.root ? this.root.clientWidth : 0; if (!rw) return 0;
       return rw - (this.wrap.offsetWidth - this.wrap.clientWidth);
     }
-    _colMin(c) { const m = this.colCfg(c).minWidth; return Math.max(this.minColW, m > 0 ? m : 0); }
-    _colMax(c) { const m = this.colCfg(c).maxWidth; return m > 0 ? m : Infinity; }
+    _colMin(c) { const m = this.getColumnDef(c).minWidth; return Math.max(this.minColW, m > 0 ? m : 0); }
+    _colMax(c) { const m = this.getColumnDef(c).maxWidth; return m > 0 ? m : Infinity; }
     _applyStretch() {
       const base = this._rhW() + this._delW(), widths = [];   // 削除列は固定幅＝配分対象外
       // 隠し列は幅0のまま＝配分の対象にも合計にも入れない（入れると隠した列が空の列として現れる）。
       const vis = this._visCols();
       let sum = 0;
       for (let c = 0; c < this.COLS; c++) { const wd = this._isHidden(c) ? 0 : this._colWidth(c); widths.push(wd); sum += wd; }
-      const flex = vis.filter(c => this.colCfg(c).flex);
+      const flex = vis.filter(c => this.getColumnDef(c).flex);
       let tableW = null;
       if (flex.length && this.table) {
         if (!this.width && this.wrap) { this.wrap.style.maxWidth = '100%'; this.wrap.style.boxSizing = 'border-box'; }   // 縮めて最小に達したら枠の中で横スクロール（罫線込みで置き場に収める＝ページをはみ出さない）
@@ -2341,7 +2359,7 @@
         if (avail > 0) {
           let rem = avail - base - sum, act = flex.slice();
           for (let it = 0; it < 8 && act.length && Math.abs(rem) >= 1; it++) {
-            const wt = c => { const f = this.colCfg(c).flex; return typeof f === 'number' && f > 0 ? f : 1; };   // flex: 数値=配分の重み
+            const wt = c => { const f = this.getColumnDef(c).flex; return typeof f === 'number' && f > 0 ? f : 1; };   // flex: 数値=配分の重み
             const tw = act.reduce((a, c) => a + wt(c), 0), next = [];
             let used = 0, given = 0;
             act.forEach((c, i) => {
@@ -2358,7 +2376,7 @@
           // flex 列が全部 maxWidth に当たって余った幅は stretchH へ（flex でない見えている列に 'last'=最後の列／'all'=均等）。
           // 以前は捨てていた＝width:'100%' の枠の右に余りが空いた（jimu の休暇申請: 理由 flex・maxWidth 90 ＋ stretchH:'last'）
           if (rem >= 1 && this.stretchH && this.stretchH !== 'none') {
-            const rest = vis.filter(c => !this.colCfg(c).flex), ex = Math.floor(rem);
+            const rest = vis.filter(c => !this.getColumnDef(c).flex), ex = Math.floor(rem);
             if (rest.length) {
               const last = rest[rest.length - 1];
               if (this.stretchH === 'last') widths[last] += ex;
@@ -2518,7 +2536,7 @@
       if (topFixed > 0 && r0 >= this.frozenRows) ct = Math.max(0, (this.wrap.scrollTop + topFixed) - top);
       elem.style.clipPath = (cl || ct) ? ('inset(' + ct + 'px 0 0 ' + cl + 'px)') : '';
     }
-    rectRange() {
+    getSelectedRange() {
       if (!this.ROWS) return { r0: 0, r1: -1, c0: Math.min(this.active.c, this.extent.c), c1: Math.max(this.active.c, this.extent.c) };   // 0件（emptyRow:false・フィルタで全部隠れた）＝行の範囲は空（for (r0..r1) が回らない）
       return {
         r0: Math.min(this.active.r, this.extent.r), r1: Math.max(this.active.r, this.extent.r),
@@ -2526,8 +2544,8 @@
       };
     }
     highlightRange() {
-      this.table.querySelectorAll('td.sel, th.selhdr').forEach(el => el.classList.remove('sel', 'selhdr'));
-      const { r0, r1, c0, c1 } = this.rectRange();
+      this.table.querySelectorAll('td.tg-sel, th.tg-selhdr').forEach(el => el.classList.remove('tg-sel', 'tg-selhdr'));
+      const { r0, r1, c0, c1 } = this.getSelectedRange();
       // 選択範囲が及ぶ行/列ヘッダをハイライト（Excel 風のアフォーダンス）。仮想時は行ヘッダを窓内にクランプ（大量行で querySelector を無駄打ちしない）。
       const hlo = this.virtual ? Math.max(r0, this._vStart) : r0;
       const hhi = this.virtual ? Math.min(r1, this._vEnd - 1) : r1;
@@ -2535,8 +2553,8 @@
       // スクロール追従）に任せる＝O(行×列) の DOM 変異を回避（1000行貼付で updateSelectionUI ~175ms→~1ms）。
       // 画面に収まる通常選択（~2000セル未満）は従来どおり全セルをシェード＝見た目不変。
       const rows = hhi - hlo + 1, bigSel = rows > 300 || rows * (c1 - c0 + 1) > 2000;
-      for (let c = c0; c <= c1; c++) { const th = this.table.querySelector('thead th[data-c="' + c + '"]'); if (th) th.classList.add('selhdr'); }
-      if (!bigSel) for (let r = hlo; r <= hhi; r++) { const th = this.table.querySelector('th.rowhead[data-r="' + r + '"]'); if (th) th.classList.add('selhdr'); }
+      for (let c = c0; c <= c1; c++) { const th = this.table.querySelector('thead th[data-c="' + c + '"]'); if (th) th.classList.add('tg-selhdr'); }
+      if (!bigSel) for (let r = hlo; r <= hhi; r++) { const th = this.table.querySelector('th.tg-rowhead[data-r="' + r + '"]'); if (th) th.classList.add('tg-selhdr'); }
       { const fg = this._selhdrTextColor(); if (fg) this.wrap.style.setProperty('--tg-selhdr-fg-auto', fg); else this.wrap.style.removeProperty('--tg-selhdr-fg-auto'); }   // 選択ヘッダ文字色を背景輝度から自動（暗背景→白）。--tg-selhdr-fg（テーマ・業務 CSS）があればそちらが勝つ
       if (this.crosshair || this._crossOn) this._applyCross();   // カーソルの行・列の薄い背景（crosshair）
       if (r0 === r1 && c0 === c1) return;
@@ -2547,21 +2565,21 @@
           const a = this._anchorOf(r, c), mc1 = a.c + this._colspanAt(a.r, a.c) - 1, mr1 = a.r + this._rowspanAt(a.r, a.c) - 1;
           if (a.r < r0 || mr1 > r1 || a.c < c0 || mc1 > c1) continue;   // 結合が選択範囲に収まらない＝塗らない
         }
-        const el = this.cellEl(r, c); if (el) el.classList.add('sel');
+        const el = this.cellEl(r, c); if (el) el.classList.add('tg-sel');
       }
       // 飛び飛びの列選択（Ctrl+ヘッダクリック）: 集合の各列をヘッダ＋セルまでハイライト（連続選択は矩形と重複＝無害）
       if (this._headerSel === 'col' && this._selCols && this._selCols.size > 1) {
         for (const sc of this._selCols) {
-          const th = this.table.querySelector('thead th[data-c="' + sc + '"]'); if (th) th.classList.add('selhdr');
-          for (let r = hlo; r <= hhi; r++) { const el = this.cellEl(r, sc); if (el) el.classList.add('sel'); }
+          const th = this.table.querySelector('thead th[data-c="' + sc + '"]'); if (th) th.classList.add('tg-selhdr');
+          for (let r = hlo; r <= hhi; r++) { const el = this.cellEl(r, sc); if (el) el.classList.add('tg-sel'); }
         }
       }
       // 飛び飛びの行選択（Ctrl+行ヘッダクリック）: 集合の各行を行ヘッダ＋セルまでハイライト
       if (this._headerSel === 'row' && this._selRows && this._selRows.size > 1) {
         for (const sr of this._selRows) {
           if (this.virtual && (sr < this._vStart || sr >= this._vEnd)) continue;   // 仮想: 窓外は描かない
-          const th = this.table.querySelector('th.rowhead[data-r="' + sr + '"]'); if (th) th.classList.add('selhdr');
-          for (let c = c0; c <= c1; c++) { const el = this.cellEl(sr, c); if (el) el.classList.add('sel'); }
+          const th = this.table.querySelector('th.tg-rowhead[data-r="' + sr + '"]'); if (th) th.classList.add('tg-selhdr');
+          for (let c = c0; c <= c1; c++) { const el = this.cellEl(sr, c); if (el) el.classList.add('tg-sel'); }
         }
       }
     }
@@ -2602,12 +2620,12 @@
     updateSelectionUI() {
       if (this._renderPaused) return;   // バッチ描画中は選択枠の位置決めを保留（resume 後に1回）
       if (!this.cursor) {   // 表示専用: カーソル（1セルの枠）・フィルハンドルは出さない。2セル以上の範囲（Shift+クリック・ドラッグ・Ctrl+A）だけ見せる＝コピーされる所が見える
-        const { r0, r1, c0, c1 } = this.rectRange();
+        const { r0, r1, c0, c1 } = this.getSelectedRange();
         // コピーの点線枠: 表示専用は貼り付け先を選ぶ表ではない＝選択が変わったら消す（Excel のように Esc まで残さない）
         const k = this._copyRect;
         if (k && this.copybox.style.display !== 'none' && (k.r0 !== r0 || k.r1 !== r1 || k.c0 !== c0 || k.c1 !== c1)) this.clearCopyMarquee();
         if (r0 !== r1 || c0 !== c1) this.highlightRange();
-        else this.table.querySelectorAll('td.sel, th.selhdr').forEach(el => el.classList.remove('sel', 'selhdr'));
+        else this.table.querySelectorAll('td.tg-sel, th.tg-selhdr').forEach(el => el.classList.remove('tg-sel', 'tg-selhdr'));
         this._placeOverlays();
         return;
       }
@@ -2623,7 +2641,7 @@
     // 枠の位置合わせだけ（クラス操作なし）。スクロール時はこちらだけ呼ぶ＝ちらつかない。
     _placeOverlays() {
       this._placeCopyBox();
-      const { r0, r1, c0, c1 } = this.rectRange();
+      const { r0, r1, c0, c1 } = this.getSelectedRange();
       if (!this.cursor) {   // 表示専用: 範囲の枠だけ（1セルなら何も出さない）。スクロールの時もここを通る＝updateSelectionUI と同じ見え方
         if (r0 !== r1 || c0 !== c1) { this.placeRect(this.selrange, r0, c0, r1, c1); this.selrange.style.display = 'block'; }
         else this.selrange.style.display = 'none';
@@ -2640,7 +2658,7 @@
     _placeHandles() {
       if (!this.handles) return;
       if (!this.ROWS) { this.fillhandle.style.display = 'none'; this.selhTL.style.display = 'none'; this.selhBR.style.display = 'none'; return; }   // 0件＝引ける角が無い
-      const { r0, r1, c0, c1 } = this.rectRange(), w = this.wrap;
+      const { r0, r1, c0, c1 } = this.getSelectedRange(), w = this.wrap;
       const bx = w.offsetLeft + w.clientLeft - w.scrollLeft, by = w.offsetTop + w.clientTop - w.scrollTop;   // 表の座標 → 層の座標
       const sTop = w.scrollTop, sLeft = w.scrollLeft, vBottom = sTop + w.clientHeight, vRight = sLeft + w.clientWidth;
       const inView = (x, y, r, c) => {   // 角 (x,y) が見えている所にあるか（r/c が固定の部分なら固定の内側も見える）
@@ -2669,7 +2687,7 @@
       const tl = this.selhTL, br = this.selhBR;
       // 列の touchSelect:false＝選んだセルが全部その列なら丸を出さない（メニュー・フィル■も出ない）。引いている最中は消さない（戻れなくなる）
       let colOff = !this._selDrag;
-      for (let c = c0; colOff && c <= c1; c++) if (this.colCfg(c).touchSelect !== false) colOff = false;
+      for (let c = c0; colOff && c <= c1; c++) if (this.getColumnDef(c).touchSelect !== false) colOff = false;
       if (touchUI && !colOff && !this._touchFill && (this.mode === 'nav' || selOpen || (this._customEditor && this._customEditor._tgTouchList))) {
         const V = this.touchSelect !== 'horizontal', H = this.touchSelect !== 'vertical';   // 縦・横どちらへ伸ばせるか
         const TL = this._cellRectAuto(r0, c0), BR = this._cellRectAuto(r1, c1);
@@ -2693,7 +2711,7 @@
     // 「フィル」を選ぶと右下の丸がフィル■に替わり、引けばフィル。引き終わる・ほかをタップすると丸に戻る。
     // 横一列のバーを選択の上に出す（入らなければ下）＝選択や丸に被せない（被せると次に丸を掴もうとしてメニューを押す）。
     _showHandleMenu() {
-      const s = this.rectRange(), items = [];
+      const s = this.getSelectedRange(), items = [];
       ['cut', 'copy', 'paste', 'clear'].forEach(k => { const it = this._builtinItem(k, s); if (it) { it.icon = TssGrid.MENU_ICONS[k]; items.push(k === 'clear' ? Object.assign(it, { label: 'クリア' }) : it); } });   // 横一列は短く（スマホの幅に収める）
       if (this.fillHandle && !this._allReadOnly(s.r0, s.c0, s.r1, s.c1)) {
         items.push({ sep: true }, { label: 'フィル', icon: TssGrid.MENU_ICONS.fill, act: () => { this._touchFill = s.r0 + ',' + s.c0 + ',' + s.r1 + ',' + s.c1; this._placeHandles(); } });
@@ -2761,7 +2779,7 @@
       this._beginEdit(t.r, t.c);
     }
     _navFocusEditor() { try { this.editor.focus({ preventScroll: true }); } catch (_) { this.editor.focus(); } }
-    _isMultiline(c) { return !!this.colCfg(c).multiline; }
+    _isMultiline(c) { return !!this.getColumnDef(c).multiline; }
     // アクティブ列に応じて this.editor を input↔textarea に張り替える（非アクティブ側は隠す）。
     _pickEditor(c) {
       const next = this._isMultiline(c) ? this._edMulti : this._edInput;
@@ -2775,13 +2793,13 @@
     // フォーカスは外さない（iPad の外付けキーボードの矢印でセルを動けるように）。打てるセルは列の inputMode（数字のキーボード等）。
     // 出す/出さないが変わる時は、付いているフォーカスを一度外す（iOS は付いたままの inputmode の変更をキーボードに映さないことがある）。
     // パソコン: 読み取り専用・チェックのセルでは隠れた入力欄を readonly に＝IME がオンのまま打っても変換の候補が出ない（打てる様に見えない）。
-    // 矢印・Ctrl+C/X（keydown で受ける）・Ctrl+V（readonly でも paste イベントは来る）は今までどおり。編集を始める時は toEdit で外す。
+    // 矢印・Ctrl+C/X（keydown で受ける）・Ctrl+V（readonly でも paste イベントは来る）は今までどおり。編集を始める時は startEdit で外す。
     // タッチは inputmode=none で足りている＝readonly は足さない（iPad の入力欄は挙動が変わりやすい）。
     _syncNavKeyboard() {
       const r = this.active.r, c = this.active.c, el = this.editor;
-      const lock = (this._isReadOnly(r, c) || this.colType(c) === 'checkbox');
+      const lock = (this._isReadOnly(r, c) || this.getColumnType(c) === 'checkbox');
       if (!this._coarse) { this._edInput.readOnly = lock; this._edMulti.readOnly = lock; return; }
-      const want = lock ? 'none' : (this.colCfg(c).inputMode || null);
+      const want = lock ? 'none' : (this.getColumnDef(c).inputMode || null);
       const cur = el.getAttribute('inputmode');
       if (want === cur) return;
       if ((want === 'none') !== (cur === 'none') && document.activeElement === el) { try { el.blur(); } catch (_) {} }
@@ -2825,7 +2843,7 @@
     // エディタはフォーカスを持たない前提（ポップアップ側は mousedown を preventDefault すること）。
     // 確定は本体 commit＝関所を通るので検証/整形/readOnly/履歴はそのまま効く。
     _openInlineEditor() {
-      const r = this.active.r, c = this.active.c, def = this.colCfg(c).editor;
+      const r = this.active.r, c = this.active.c, def = this.getColumnDef(c).editor;
       if (!def || !def.inline || this._inlineEd) return;
       const ed = typeof def === 'function' ? def() : def;
       if (!ed || typeof ed.open !== 'function') return;
@@ -2858,7 +2876,7 @@
       this._closeInlineEditor();   // 編集終了の締めどころ（commit/Esc/blur/選択移動＝全経路がここを通る）
       this.mode = 'nav';
       if (!this.cursor && this._coarse) { this._edInput.disabled = true; this._edMulti.disabled = true; }   // 選べない表（タッチ）: ＜ ＞ で止まらない（編集に入る時に戻す）
-      this.editor.className = (this.editor === this._edMulti) ? 'tg-editor tg-editor-multi nav' : 'tg-editor nav';
+      this.editor.className = (this.editor === this._edMulti) ? 'tg-editor tg-editor-multi tg-nav' : 'tg-editor tg-nav';
       if (this.editor === this._edInput) this.editor.type = 'text';   // type は input 専用（textarea は readonly で throw する）
       this.editor.value = '';
       if (this.select) this.select.style.display = 'none';
@@ -2895,7 +2913,7 @@
       try { this.copy(e.type === 'cut'); } finally { this._clipEv = null; }
     }
     _clickOpenUntouched(ed) { return this.mode === 'edit' && !!this._editByClick && ed === this.editor && this.editor.value === this._editOpenValue; }
-    toEdit(value, caretEnd) {
+    startEdit(value, caretEnd) {
       if (this._isReadOnly(this.active.r, this.active.c)) { this._roAttempt(this.active.r, this.active.c, value); return; }  // 読み取り専用は編集モードに入らない（知らせだけ）
       const starting = this.mode !== 'edit';
       if (this._edInput.disabled) { this._edInput.disabled = false; this._edMulti.disabled = false; }
@@ -2903,12 +2921,12 @@
       this._editByClick = false;   // クリックで開いた印（openOnClick の所で立て直す）。キー/F2 で始めた編集は立たない
       if (starting && !this._keepMarquee) this.clearCopyMarquee();   // 編集開始でコピー/カットのマーキー（点線）を消す（Excel 流）。クリックで開いた時は残す（_beginEdit の quiet）
       this.mode = 'edit';
-      this.editor.className = (this.editor === this._edMulti) ? 'tg-editor tg-editor-multi edit' : 'tg-editor edit';
+      this.editor.className = (this.editor === this._edMulti) ? 'tg-editor tg-editor-multi tg-edit' : 'tg-editor tg-edit';
       this.fillhandle.style.display = 'none';
       if (this.editor === this._edInput) this.editor.type = this._nativeInputType(this.active.c) || 'text';   // type は input 専用
-      const _ml = this.colCfg(this.active.c).maxLength;   // 桁数(文字数)上限＝打鍵をブロック（貼付/投入は _coerceCell で切り詰め）
+      const _ml = this.getColumnDef(this.active.c).maxLength;   // 桁数(文字数)上限＝打鍵をブロック（貼付/投入は _coerceCell で切り詰め）
       if (typeof _ml === 'number' && _ml > 0) this.editor.maxLength = _ml; else this.editor.removeAttribute('maxlength');
-      const _im = this.colCfg(this.active.c).inputMode;   // スマホのキーボードの種類（'numeric' で数字のキーボード）
+      const _im = this.getColumnDef(this.active.c).inputMode;   // スマホのキーボードの種類（'numeric' で数字のキーボード）
       if (_im) this.editor.setAttribute('inputmode', _im); else this.editor.removeAttribute('inputmode');
       if (value != null) this.editor.value = value;
       if (value != null && !this._imeOn) this._filterEditorChars();   // 打ち始めの1文字・F2 で入れた値も allowChars で絞る（変換中は触らない＝確定で絞る）
@@ -2922,7 +2940,7 @@
     }
     _fireSelection() {
       if (!this.onSelectionChange) return;
-      try { this.onSelectionChange({ range: this.rectRange(), active: { ...this.active }, extent: { ...this.extent } }); } catch (_) {}
+      try { this.onSelectionChange({ range: this.getSelectedRange(), active: { ...this.active }, extent: { ...this.extent } }); } catch (_) {}
     }
     // 選択変更の「前」フック。false を返すと選択を変えない（ナビゲーション/クリック/範囲拡張に効く）。
     _beforeSel(a, e) {
@@ -2958,8 +2976,8 @@
     }
     static _normTouchSelect(v) { return v === false ? false : (v === 'vertical' || v === 'horizontal') ? v : 'both'; }
     // タッチでのドロップダウンの開き方: 'tap'＝タップ1回で開く（既定）／'secondTap'＝1回目は選択・同じセルの2回目で開く。列指定が優先。
-    _touchDropdown(c) { const v = this.colCfg(c).touchDropdown; return v === 'secondTap' || v === 'tap' ? v : this.touchDropdown; }
-    _touchPicker(c) { const v = this.colCfg(c).touchPicker; return v === 'native' || v === 'list' ? v : this.touchPicker; }
+    _touchDropdown(c) { const v = this.getColumnDef(c).touchDropdown; return v === 'secondTap' || v === 'tap' ? v : this.touchDropdown; }
+    _touchPicker(c) { const v = this.getColumnDef(c).touchPicker; return v === 'native' || v === 'list' ? v : this.touchPicker; }
     setTouchSelect(v, edge) {
       this.touchSelect = TssGrid._normTouchSelect(v);
       if (edge !== undefined) this.touchSelectEdge = edge === 'hide' ? 'hide' : 'keep';
@@ -3016,7 +3034,7 @@
     }
 
     // ---- 行 / 列 / 全体 の選択（ヘッダクリック） ----
-    selectCol(c) { c = this.clampC(c); this._colAnchor = c; this.selectRect(0, c, this.ROWS - 1, c); this._headerSel = 'col'; this._selCols = new Set([c]); this.updateSelectionUI(); }
+    selectColumn(c) { c = this.clampC(this._resolveCol(c)); this._colAnchor = c; this.selectRect(0, c, this.ROWS - 1, c); this._headerSel = 'col'; this._selCols = new Set([c]); this.updateSelectionUI(); }
     selectRow(r) { r = this.clampR(r); this._rowAnchor = r; this.selectRect(r, 0, r, this.COLS - 1); this._headerSel = 'row'; this._selRows = new Set([r]); this.updateSelectionUI(); }
     selectAll() { this._colAnchor = 0; this._rowAnchor = 0; this.selectRect(0, 0, this.ROWS - 1, this.COLS - 1); this._headerSel = 'all'; this.updateSelectionUI(); }
     _extendCol(c) { const a = { r: 0, c: this._colAnchor }, e = { r: this.ROWS - 1, c: this.clampC(c) }; if (!this._beforeSel(a, e)) return; this._headerSel = 'col'; this.active = a; this.extent = e;
@@ -3066,7 +3084,8 @@
     // 選択中の行インデックス（飛び飛び対応・昇順）。行選択モードでなければ空配列。
     getSelectedRows() { return this._headerSel === 'row' ? [...this._selRows].sort((a, b) => a - b) : []; }
     // ---- 列幅 / 行高 のリサイズ ----
-    setColWidth(c, w) {
+    setColumnWidth(c, w) {
+      if (typeof c !== 'number') { c = this._resolveCol(c); if (c < 0) return; }
       w = Math.min(this._colMax(c), Math.max(this._colMin(c), Math.round(w))); this.colW[c] = w;   // 列の minWidth / maxWidth（ドラッグ・自動調整でも効く）
       const col = this.table.querySelector('colgroup col[data-c="' + c + '"]');
       if (col) col.style.width = w + 'px';
@@ -3090,20 +3109,20 @@
     }
     // 列 c を内容に合わせて自動幅調整（min/max でクランプ）。checkbox は最小固定。
     autoSizeColumn(c) {
-      if (this._isHidden(c) || this.colCfg(c).resizable === false) return;
+      if (this._isHidden(c) || this.getColumnDef(c).resizable === false) return;
       const cellFont = this._colFont(false), hdrFont = this._colFont(true);
-      let max = (this.colHeaders && this.colType(c) !== 'checkbox') ? this._measureText(this.headers[c] || '', hdrFont) : 0;
-      if (this.colType(c) !== 'checkbox') {
+      let max = (this.colHeaders && this.getColumnType(c) !== 'checkbox') ? this._measureText(this.headers[c] || '', hdrFont) : 0;
+      if (this.getColumnType(c) !== 'checkbox') {
         for (let r = 0; r < this.ROWS; r++) {
           const v = this._displayValue(r, c);
           if (v) max = Math.max(max, this._measureText(v, cellFont));
         }
       }
       let extra = 14;   // padding 6+6 + slack 2
-      if (this.colType(c) === 'dropdown') extra += 14;   // ▾ キャレット
-      const w = this.colType(c) === 'checkbox' ? this.minColW : Math.max(this.minColW, Math.ceil(max + extra));
+      if (this.getColumnType(c) === 'dropdown') extra += 14;   // ▾ キャレット
+      const w = this.getColumnType(c) === 'checkbox' ? this.minColW : Math.max(this.minColW, Math.ceil(max + extra));
       const cap = this.autoColumnSizeMax || (typeof this.autoColumnSize === 'number' ? this.autoColumnSize : 0);
-      this.setColWidth(c, cap ? Math.min(w, cap) : w);
+      this.setColumnWidth(c, cap ? Math.min(w, cap) : w);
     }
     autoSizeAllColumns() { for (let c = 0; c < this.COLS; c++) if (!this._isHidden(c)) this.autoSizeColumn(c); }
     setRowHeight(r, h) {
@@ -3136,7 +3155,7 @@
       const rz = this.resizing; if (!rz) return;
       if (rz.type === 'col') {
         rz.size = Math.max(this.minColW, rz.base + (clientX - rz.start));
-        if (this.resizeMode === 'live') this.setColWidth(rz.c, rz.size);
+        if (this.resizeMode === 'live') this.setColumnWidth(rz.c, rz.size);
         else this._showGuide('col', rz.edge + rz.size);
       } else {
         rz.size = Math.max(this.minRowH, rz.base + (clientY - rz.start));
@@ -3149,7 +3168,7 @@
       const rz = this.resizing; if (!rz) return;
       this.resizing = null; this.resizeGuide.style.display = 'none';
       if (this.resizeMode !== 'live' && rz.size != null) {
-        if (rz.type === 'col') this.setColWidth(rz.c, rz.size); else this.setRowHeight(rz.r, rz.size);
+        if (rz.type === 'col') this.setColumnWidth(rz.c, rz.size); else this.setRowHeight(rz.r, rz.size);
       }
       this._reflow();
     }
@@ -3158,7 +3177,7 @@
       e.preventDefault(); e.stopPropagation();
       const th = e.target.closest('th[data-r]'); if (!th) return;
       if (this.mode === 'edit') this._commitActive();
-      const from = +th.dataset.r, sel = this.rectRange();
+      const from = +th.dataset.r, sel = this.getSelectedRange();
       let r0 = from, r1 = from;
       if (sel.r1 > sel.r0 && from >= sel.r0 && from <= sel.r1) { r0 = sel.r0; r1 = sel.r1; }  // 範囲選択内を掴んだら範囲ごと
       this.rowMove = { r0, r1, to: from };
@@ -3245,7 +3264,7 @@
         if (ctrl && e.shiftKey) this._addColRange(c);   // Ctrl+Shift=範囲を集合に追加
         else if (ctrl) this._toggleCol(c);              // Ctrl=飛び飛びトグル
         else if (e.shiftKey) this._extendCol(c);        // Shift=連続範囲
-        else this.selectCol(c);                          // 素=単一
+        else this.selectColumn(c);                          // 素=単一
         this._navFocus(); this.headerDrag = ctrl ? null : 'col';   // Ctrl中はドラッグ範囲選択を無効（飛び飛びを壊さない）
       } else if (th.dataset.r != null) {                // 行ヘッダ
         const r = +th.dataset.r, ctrl = (e.ctrlKey || e.metaKey) && this.disjointSelect;   // disjointSelect:false なら単一選択に落ちる
@@ -3271,7 +3290,7 @@
       if (this._tc) this._tcTouch(this.data[r]);   // 変更の追跡: この行を初めて変える直前に元の値を控える（変えた行の分だけ）
       this.data[r][c] = val; this._renderCell(r, c);
       // radio 列: 入れたらほかの行を外す（クリック・Space・貼り付け・フィル・setValue の全部がここを通る＝貼り付けで複数入れたら最後の行が残る）
-      if (this.colCfg(c).radio && this.colType(c) === 'checkbox' && this._isCheckedVal(c, val)) this._radioExclusive(r, c, changes);
+      if (this.getColumnDef(c).radio && this.getColumnType(c) === 'checkbox' && this._isCheckedVal(c, val)) this._radioExclusive(r, c, changes);
     }
     _applyCells(changes, key, source) {
       // 大量（大きな貼り付けの Undo 等）は1セルずつ描かず、最後に表を1回描く（1セルずつ＝1万行×10列で100秒超かかっていた）
@@ -3380,7 +3399,7 @@
       const djRow = this._headerSel === 'row' && this._selRows && this._selRows.size > 1;
       if (djCol) { for (const c of this._selCols) for (let r = 0; r < this.ROWS; r++) this.setCell(r, c, '', changes); }          // 飛び飛び列の内容クリア
       else if (djRow) { for (const r of this._selRows) for (let c = 0; c < this.COLS; c++) this.setCell(r, c, '', changes); }    // 飛び飛び行の内容クリア
-      else { const { r0, r1, c0, c1 } = this.rectRange(); for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) this.setCell(r, c, '', changes); }
+      else { const { r0, r1, c0, c1 } = this.getSelectedRange(); for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) this.setCell(r, c, '', changes); }
       this.pushCmd(changes, before, this.snapSel(), 'delete');
     }
     // フォーマット文字列 or 関数で日時を成形。トークン: YYYY/MM/DD（日付）・HH/mm（時刻）。
@@ -3399,7 +3418,7 @@
       const d = new Date(), p2 = n => String(n).padStart(2, '0');
       let val;
       if (isTime) {
-        val = this.colType(c) === 'time' ? (p2(d.getHours()) + ':' + p2(d.getMinutes()))   // time 列は保存形式 HH:MM
+        val = this.getColumnType(c) === 'time' ? (p2(d.getHours()) + ':' + p2(d.getMinutes()))   // time 列は保存形式 HH:MM
                                          : this._fmtDateTime(d, this.nowFormat, true);
       } else {
         const u = this._dateUnit(c);   // date 列は保存の形（表示は列 format）。年月＝今月・年＝今年（fiscalStart があれば今の年度）
@@ -3412,7 +3431,7 @@
     }
     // Excel の Ctrl+D / Ctrl+R 相当。選択範囲を先頭行/左端列の値で埋める（単一セルなら上/左のセルをコピー）。readOnly はスキップ・1 undo。
     _fillFrom(dir) {
-      const { r0, r1, c0, c1 } = this.rectRange();
+      const { r0, r1, c0, c1 } = this.getSelectedRange();
       const single = (r0 === r1 && c0 === c1);
       const before = this.snapSel(), changes = [];
       const put = (r, c, v) => { if (!this._isReadOnly(r, c)) this.setCell(r, c, v, changes); };
@@ -3480,7 +3499,7 @@
     // 構造変更を実行＋履歴に積む共通処理。doIt/undoIt は冪等（redo で再実行される）。
     _structCmd(doIt, undoIt, selAfterFn, selBefore, info) {
       // 挿入/削除の「前」フック。false で中止（履歴にも積まない）。redo では呼ばれない（確定済みの再実行）。
-      if (this.onBeforeStructureChange && !this._skipBeforeStruct) { let r; try { r = this.onBeforeStructureChange(info); } catch (_) {} if (r === false) return; }   // 一括(deleteRowsSet 等)は呼び出し側で1回だけ
+      if (this.onBeforeStructureChange && !this._skipBeforeStruct) { let r; try { r = this.onBeforeStructureChange(info); } catch (_) {} if (r === false) return; }   // 一括(飛び飛びの deleteRows([…]) 等)は呼び出し側で1回だけ
       const grid = this, remap = this._structRemapFn(info);
       const cellBefore = this._cloneCellState();   // セル状態(整列/RO)の undo 用スナップショット
       const mergeBefore = this._merges ? this._merges.map(m => ({ ...m })) : null;   // 結合の undo 用スナップショット
@@ -3538,6 +3557,7 @@
       this._structCmd(doIt, undoIt, () => ({ active: { r: at, c }, extent: { r: at + count - 1, c } }), before, { type, at, count });
     }
     deleteRows(r0, r1) {
+      if (Array.isArray(r0)) return this._deleteRowsSet(r0);   // 飛び飛びの行（配列）
       if (!this.allowDeleteRows) return;
       if (r1 == null) r1 = r0;
       const n = r1 - r0 + 1;
@@ -3571,7 +3591,7 @@
       for (let c = 0; c < this.COLS; c++) { if (this._isReadOnly(r, c)) continue; this.setCell(r, c, '', changes); }
       this.pushCmd(changes, before, this.snapSel(), 'delete');   // changes 空（既に空/全 readOnly）なら pushCmd 側で no-op
     }
-    insertCol(ci, where = 'left') {
+    insertColumn(ci, where = 'left') {
       if (!this.allowInsertCols) return;
       if (this._allRows) return;   // v1: フィルタ中は構造変更ロック
       if (this.maxCols && this.COLS >= this.maxCols) return;   // 上限
@@ -3592,9 +3612,10 @@
         grid.COLS--; if (frozenBump) grid.frozenCols--;
         grid.hiddenCols = new Set([...grid.hiddenCols].map(h => h > at ? h - 1 : h));
       };
-      this._structCmd(doIt, undoIt, () => ({ active: { r, c: at }, extent: { r, c: at } }), before, { type: 'insertCol', at });
+      this._structCmd(doIt, undoIt, () => ({ active: { r, c: at }, extent: { r, c: at } }), before, { type: 'insertColumn', at });
     }
-    deleteCols(c0, c1) {
+    deleteColumns(c0, c1) {
+      if (Array.isArray(c0)) return this._deleteColumnsSet(c0);   // 飛び飛びの列（配列）
       if (!this.allowDeleteCols) return;
       if (this._allRows) return;   // v1: フィルタ中は構造変更ロック
       if (c1 == null) c1 = c0;
@@ -3616,24 +3637,24 @@
         grid.COLS += m; grid.frozenCols += frozenDelta;
         grid.hiddenCols = new Set(saved.hidden);   // 隠し状態を完全復元
       };
-      this._structCmd(doIt, undoIt, () => { const cc = Math.min(c0, grid.COLS - 1); return { active: { r, c: cc }, extent: { r, c: cc } }; }, before, { type: 'deleteCols', c0, c1 });
+      this._structCmd(doIt, undoIt, () => { const cc = Math.min(c0, grid.COLS - 1); return { active: { r, c: cc }, extent: { r, c: cc } }; }, before, { type: 'deleteColumns', c0, c1 });
     }
     // 飛び飛びの列/行をまとめて削除。高index側から順に消す＝先の削除で後のindexがズレない。
-    // N回の deleteCols/deleteRows を _batchHistory で1つのUndo/Redo段にまとめる（1発で戻る/やり直す）。
-    deleteColsSet(cols) {
+    // N回の deleteColumns/deleteRows を _batchHistory で1つのUndo/Redo段にまとめる（1発で戻る/やり直す）。
+    _deleteColumnsSet(cols) {
       const sorted = [...new Set(cols)].sort((a, b) => b - a);
       if (!sorted.length || !this.allowDeleteCols || this._allRows) return;
-      if (this.onBeforeStructureChange) {   // deleteRowsSet と同じく「前」フックはまとめて1回（info.cols＝飛び飛びの列一覧・昇順）
+      if (this.onBeforeStructureChange) {   // _deleteRowsSet と同じく「前」フックはまとめて1回（info.cols＝飛び飛びの列一覧・昇順）
         const asc = [...sorted].reverse(); let ret;
-        try { ret = this.onBeforeStructureChange({ type: 'deleteCols', c0: asc[0], c1: asc[asc.length - 1], cols: asc, count: asc.length }); } catch (_) {}
+        try { ret = this.onBeforeStructureChange({ type: 'deleteColumns', c0: asc[0], c1: asc[asc.length - 1], cols: asc, count: asc.length }); } catch (_) {}
         if (ret === false) return;
       }
       this._skipBeforeStruct = true;
-      try { this._batchHistory(() => { for (const c of sorted) this.deleteCols(c, c); }); }
+      try { this._batchHistory(() => { for (const c of sorted) this.deleteColumns(c, c); }); }
       finally { this._skipBeforeStruct = false; }
       this._selCols = new Set(); this._headerSel = null; this.updateSelectionUI();
     }
-    deleteRowsSet(rows) {
+    _deleteRowsSet(rows) {
       const sorted = [...new Set(rows)].sort((a, b) => b - a);
       if (!sorted.length || !this.allowDeleteRows) return;
       // 「前」フックはまとめて1回（行ごとに呼ぶと確認ダイアログが行数ぶん出て、途中で中止すると一部だけ消える）。
@@ -3649,7 +3670,7 @@
       this._selRows = new Set(); this._headerSel = null; this.updateSelectionUI();
     }
     // 複数の構造変更を1つのUndo/Redo段にまとめる。history.push を一時横取りしてサブコマンドを集め、
-    // 合成コマンドを1つ積む（apply=順に実行 / revert=逆順に実行）。各 deleteCols のロジックはそのまま再利用。
+    // 合成コマンドを1つ積む（apply=順に実行 / revert=逆順に実行）。各 deleteColumns のロジックはそのまま再利用。
     _batchHistory(fn) {
       const h = this.history, orig = h.push, batch = [];
       h.push = (cmd) => { batch.push(cmd); };
@@ -3699,11 +3720,11 @@
       // 右クリック位置に選択を移す（既存選択の中ならそのまま＝範囲削除に使える）＋対象種別を記録（メニュー項目へ渡す）
       let ctx;
       if (td) {
-        const r = +td.dataset.r, c = +td.dataset.c, s = this.rectRange();
+        const r = +td.dataset.r, c = +td.dataset.c, s = this.getSelectedRange();
         if (!(r >= s.r0 && r <= s.r1 && c >= s.c0 && c <= s.c1)) this.setActive(r, c);
         ctx = { on: 'cell', r, c };
-      } else if (th.dataset.c != null) { const c = +th.dataset.c, s = this.rectRange(); const inDj = this._headerSel === 'col' && this._selCols && this._selCols.has(c); if (!inDj && !(c >= s.c0 && c <= s.c1)) this.selectCol(c); ctx = { on: 'col', r: -1, c }; }   // 既存選択(連続 or 飛び飛び)の中なら維持
-      else if (th.dataset.r != null) { const r = +th.dataset.r, s = this.rectRange(); const inDj = this._headerSel === 'row' && this._selRows && this._selRows.has(r); if (!inDj && !(r >= s.r0 && r <= s.r1)) this.selectRow(r); ctx = { on: 'row', r, c: -1 }; }   // 同上（飛び飛び行も維持）
+      } else if (th.dataset.c != null) { const c = +th.dataset.c, s = this.getSelectedRange(); const inDj = this._headerSel === 'col' && this._selCols && this._selCols.has(c); if (!inDj && !(c >= s.c0 && c <= s.c1)) this.selectColumn(c); ctx = { on: 'col', r: -1, c }; }   // 既存選択(連続 or 飛び飛び)の中なら維持
+      else if (th.dataset.r != null) { const r = +th.dataset.r, s = this.getSelectedRange(); const inDj = this._headerSel === 'row' && this._selRows && this._selRows.has(r); if (!inDj && !(r >= s.r0 && r <= s.r1)) this.selectRow(r); ctx = { on: 'row', r, c: -1 }; }   // 同上（飛び飛び行も維持）
       else ctx = { on: 'corner', r: -1, c: -1 };   // 隅（全体）ヘッダ
       this._menuCtx = ctx;
       this._showMenu(x, y);
@@ -3733,18 +3754,18 @@
         case 'row_below': return this.allowInsertRows ? { label: '行を下に挿入', act: () => this.insertRow(s.r1, 'below') } : null;
         case 'remove_row': { if (!this.allowDeleteRows) return null;
           const dj = this._headerSel === 'row' && this._selRows && this._selRows.size > 1, set = dj ? [...this._selRows] : null, n = dj ? set.length : rows;   // 飛び飛び行は集合を削除
-          return { label: n > 1 ? n + ' 行を削除' : '行を削除', danger: true, disabled: this.ROWS - n < Math.max(1, this.minRows), act: dj ? () => this.deleteRowsSet(set) : () => this.deleteRows(s.r0, s.r1) }; }
-        case 'col_left': return this.allowInsertCols ? { label: '列を左に挿入', act: () => this.insertCol(s.c0, 'left') } : null;
-        case 'col_right': return this.allowInsertCols ? { label: '列を右に挿入', act: () => this.insertCol(s.c1, 'right') } : null;
+          return { label: n > 1 ? n + ' 行を削除' : '行を削除', danger: true, disabled: this.ROWS - n < Math.max(1, this.minRows), act: dj ? () => this.deleteRows(set) : () => this.deleteRows(s.r0, s.r1) }; }
+        case 'col_left': return this.allowInsertCols ? { label: '列を左に挿入', act: () => this.insertColumn(s.c0, 'left') } : null;
+        case 'col_right': return this.allowInsertCols ? { label: '列を右に挿入', act: () => this.insertColumn(s.c1, 'right') } : null;
         case 'remove_col': { if (!this.allowDeleteCols) return null;
           const dj = this._headerSel === 'col' && this._selCols && this._selCols.size > 1, set = dj ? [...this._selCols] : null, n = dj ? set.length : cols;   // 飛び飛び列は集合を削除
-          return { label: n > 1 ? n + ' 列を削除' : '列を削除', danger: true, disabled: this.COLS - n < Math.max(1, this.minCols), act: dj ? () => this.deleteColsSet(set) : () => this.deleteCols(s.c0, s.c1) }; }
+          return { label: n > 1 ? n + ' 列を削除' : '列を削除', danger: true, disabled: this.COLS - n < Math.max(1, this.minCols), act: dj ? () => this.deleteColumns(set) : () => this.deleteColumns(s.c0, s.c1) }; }
         case 'copy': return { label: 'コピー', disabled: !this.copyPaste, act: () => this.copy(false) };
         case 'cut': return { label: '切り取り', disabled: !this.copyPaste, act: () => this.copy(true) };
         case 'paste': return { label: '貼り付け', disabled: !this.copyPaste, act: () => this.paste() };
         case 'clear': return { label: '内容をクリア', act: () => this.clearRange() };
-        case 'check_column': return (this.colType(s.c0) === 'checkbox' && !this.colCfg(s.c0).radio && !this._columnAllReadOnly(s.c0)) ? { label: 'すべてチェック', act: () => this.setColumnChecked(s.c0, true) } : null;   // 全 read-only 列は no-op なので出さない（ヘッダ無効と整合）
-        case 'uncheck_column': return (this.colType(s.c0) === 'checkbox' && !this._columnAllReadOnly(s.c0)) ? { label: 'すべて外す', act: () => this.setColumnChecked(s.c0, false) } : null;
+        case 'check_column': return (this.getColumnType(s.c0) === 'checkbox' && !this.getColumnDef(s.c0).radio && !this._columnAllReadOnly(s.c0)) ? { label: 'すべてチェック', act: () => this.setColumnChecked(s.c0, true) } : null;   // 全 read-only 列は no-op なので出さない（ヘッダ無効と整合）
+        case 'uncheck_column': return (this.getColumnType(s.c0) === 'checkbox' && !this._columnAllReadOnly(s.c0)) ? { label: 'すべて外す', act: () => this.setColumnChecked(s.c0, false) } : null;
         case 'undo': return { label: '元に戻す', disabled: !this.history.canUndo(), act: () => this.history.undo() };
         case 'redo': return { label: 'やり直し', disabled: !this.history.canRedo(), act: () => this.history.redo() };
         default: return /^-+$/.test(key) || key === 'separator' ? { sep: true } : null;
@@ -3796,7 +3817,7 @@
       return '<span class="tg-mi-ico" aria-hidden="true">' + ico + '</span><span class="tg-mi-label">' + TssGrid.esc(it.label) + '</span>';
     }
     _showMenuCore(x, y) {
-      const s = this.rectRange(), ctx = this._menuCtx;
+      const s = this.getSelectedRange(), ctx = this._menuCtx;
       const config = this._menuConfig || this._defaultMenuKeys();
       this._showMenuItems(this._resolveMenuItems(config, s, ctx), x, y);
     }
@@ -3805,7 +3826,7 @@
       this._showMenuCore(x, y);
     }
     _showMenuItems(items, x, y) {
-      const s = this.rectRange(), ctx = this._menuCtx;
+      const s = this.getSelectedRange(), ctx = this._menuCtx;
       if (!items.length) { this._hideMenu(); return; }   // 該当項目なし＝メニューを出さない（前回の残りも隠す）
       this._menuActions = [];
       this.menuEl.innerHTML = this._renderMenuItems(items, s, ctx);
@@ -3845,7 +3866,7 @@
     // Excel流（touchDropdown:'secondTap'）で指がドロップダウンのセルをタップ（touchend で呼ぶ）。1回目は選択だけ・同じセルの2回目で開く。
     // 文字入力欄にはフォーカスしない（ソフトキーボードを出さない）。標準（tap）は互換 mousedown 経由で開く（そちらが iPad で安定）。
     _touchDropdownTap(r, c) {
-      const sp = this.rectRange(), wasActiveHere = !this._headerSel && sp.r0 === r && sp.r1 === r && sp.c0 === c && sp.c1 === c;
+      const sp = this.getSelectedRange(), wasActiveHere = !this._headerSel && sp.r0 === r && sp.r1 === r && sp.c0 === c && sp.c1 === c;
       if (this.mode === 'edit') this._commitActive();
       this._noEditorFocus = true;
       try { this.setActive(r, c); } finally { this._noEditorFocus = false; }
@@ -3863,7 +3884,7 @@
       if (this.active.r !== r || this.active.c !== c) return;
       this._navFocus();
       // 標準(tap)のドロップダウン: select をセル上に置くだけ（タップの外なので focus しても iOS は開かない）。次のタップで iOS がネイティブに開く
-      if (this.colType(c) === 'dropdown' && this._touchDropdown(c) === 'tap') this._openSelect({ focus: false });
+      if (this.getColumnType(c) === 'dropdown' && this._touchDropdown(c) === 'tap') this._openSelect({ focus: false });
     }
     // タッチでメニューを出した時はソフトキーボードを下ろす（メニューと被る）。次にセルをタップすれば再フォーカス＝入力可。
     _dropSoftKeyboard() {
@@ -3945,7 +3966,7 @@
     // ---- コピペ ----
     copy(cut) {
       if (!this.copyPaste || !this.ROWS) return;
-      const sel = this.rectRange(); let buf = [];
+      const sel = this.getSelectedRange(); let buf = [];
       // 飛び飛び選択(Ctrl+ヘッダ)は「選んだ列×全行」または「選んだ行×全列」＝きれいな長方形になり Excel にそのまま貼れる。
       const djCol = this._headerSel === 'col' && this._selCols && this._selCols.size > 1;
       const djRow = this._headerSel === 'row' && this._selRows && this._selRows.size > 1;
@@ -4034,7 +4055,7 @@
       }
     }
     _pasteGridBody(g) {
-      const before = this.snapSel(), changes = [], sel = this.rectRange();
+      const before = this.snapSel(), changes = [], sel = this.getSelectedRange();
       const visAll = this._visCols();
       let after;
       // Excel と同じ貼付: コピー元ブロック(H×W)を、選択の縦・横それぞれで判定して繰り返す。
@@ -4294,18 +4315,18 @@
         });
         ed.addEventListener('compositionstart', () => {
           if (this.mode !== 'nav') return;
-          if (this._usesTextEditor(this.active.c)) this.toEdit(null, false);
+          if (this._usesTextEditor(this.active.c)) this.startEdit(null, false);
         });
         ed.addEventListener('beforeinput', (e) => {
           if (this.mode !== 'nav' || !(e.inputType || '').startsWith('insert')) return;
-          const c = this.active.c, t = this.colType(c);
+          const c = this.active.c, t = this.getColumnType(c);
           // 読み取り専用で打った＝文字は入れず、打った文字を添えて知らせるだけ（全型共通）
           if (this._isReadOnly(this.active.r, c)) { e.preventDefault(); this._roAttempt(this.active.r, c, e.data); return; }
-          if (this._usesTextEditor(c)) { this.toEdit(null, false); return; }  // text / multiline / parse・format 付き date・time
+          if (this._usesTextEditor(c)) { this.startEdit(null, false); return; }  // text / multiline / parse・format 付き date・time
           e.preventDefault();
-          if (this.colCfg(c).editor) this._openCustomEditor(this.active.r, c);   // カスタムエディタ
+          if (this.getColumnDef(c).editor) this._openCustomEditor(this.active.r, c);   // カスタムエディタ
           else if (t === 'dropdown') this._openSelect();
-          else if (t === 'date' || t === 'time') this.toEdit(this.data[this.active.r][c], true);  // ネイティブピッカー
+          else if (t === 'date' || t === 'time') this.startEdit(this.data[this.active.r][c], true);  // ネイティブピッカー
           // checkbox は文字入力を無視（Space / クリックでトグル）
         });
         ed.addEventListener('blur', (e) => {
@@ -4381,18 +4402,18 @@
         // 同じセルでカスタムエディタが開いていたら、再クリックは「閉じるだけ」（トグル）
         const wasOpenHere = this._customEditor && this._customCell && this._customCell.r === r && this._customCell.c === c;
         // 押す前から「このセルだけ」を選択していたか（タッチの touchDropdown:'secondTap' ＝2回目のタップで開く判定用）
-        const sp = this.rectRange(), wasActiveHere = !this._headerSel && sp.r0 === r && sp.r1 === r && sp.c0 === c && sp.c1 === c;
+        const sp = this.getSelectedRange(), wasActiveHere = !this._headerSel && sp.r0 === r && sp.r1 === r && sp.c0 === c && sp.c1 === c;
         if (this.mode === 'edit') this._commitActive();
         if (e.shiftKey) { this.toNav(); this.setExtent(r, c); this.editor.focus(); return; }
         const byTouch = this._lastTouchEnd && Date.now() - this._lastTouchEnd < 1000;   // 指のタップから来た互換 mousedown か（タッチPCのマウスは除外）
-        const ddTouch = byTouch && this.colType(c) === 'dropdown';
+        const ddTouch = byTouch && this.getColumnType(c) === 'dropdown';
         if (ddTouch) this._noEditorFocus = true;
         try { this.setActive(r, c); } finally { this._noEditorFocus = false; }
         this.dragging = true;
         // チェックボックスを直接クリックしたらトグル（範囲選択は阻害しない）
         if (e.target.classList && e.target.classList.contains('tg-cb')) { this.dragging = false; this._toggleCheckbox(r, c); return; }
         // ドロップダウンはシングルクリックで即開く。タッチで touchDropdown:'secondTap' なら1回目は選択だけ（丸ハンドルで範囲選択できる）・同じセルをもう一度タップで開く（スマホ版 Excel 流）
-        if (this.colType(c) === 'dropdown') {
+        if (this.getColumnType(c) === 'dropdown') {
           this.dragging = false;
           // 自前の一覧を開いていた同じセルの再タップ＝閉じるだけ（純正 select の再タップと同じトグル）。一覧は pointerdown で先に閉じているので印で判定
           const tg = this._ddListToggle; this._ddListToggle = null;
@@ -4403,7 +4424,7 @@
           else this._openSelect();
         }
         // カスタムエディタが openOnClick を申告していれば、ドロップダウン同様シングルクリックで開く（再クリックは開かない＝トグル）
-        else { const ed = this.colCfg(c).editor; if (ed && ed.openOnClick && !wasOpenHere) { this.dragging = false; if (ed.inline) { this._beginEdit(r, c, true); if (this.mode === 'edit') { this._editByClick = true; this._editOpenValue = this.editor.value; } } else this._openCustomEditor(r, c); } }   // inline は共有 input を開く（_beginEdit→toEdit→ed.open）
+        else { const ed = this.getColumnDef(c).editor; if (ed && ed.openOnClick && !wasOpenHere) { this.dragging = false; if (ed.inline) { this._beginEdit(r, c, true); if (this.mode === 'edit') { this._editByClick = true; this._editOpenValue = this.editor.value; } } else this._openCustomEditor(r, c); } }   // inline は共有 input を開く（_beginEdit→toEdit→ed.open）
       });
       // ヘッダ全選択チェックは mousedown で処理済み。click のネイティブ・トグルを止めて二重反転を防ぐ
       this.table.addEventListener('click', (e) => {
@@ -4423,11 +4444,11 @@
         }
         const td = e.target.closest('td[data-r]'); if (!td) return;
         // 指の素早い2回タップ（開く→閉じる）が dblclick になって開き直す＋入力欄 focus（キーボード）になるのを防ぐ。ドロップダウンはタップ単位で開閉済み
-        if (this._lastTouchEnd && Date.now() - this._lastTouchEnd < 1000 && this.colType(+td.dataset.c) === 'dropdown') return;
+        if (this._lastTouchEnd && Date.now() - this._lastTouchEnd < 1000 && this.getColumnType(+td.dataset.c) === 'dropdown') return;
         this.setActive(+td.dataset.r, +td.dataset.c); this._beginEdit(this.active.r, this.active.c);
       });
       // フィル開始（掴む）＝マウスもタッチも同じ。touch は passive:false で preventDefault 可＝掴んだ瞬間スクロールしない。
-      const _startFill = (e) => { e.preventDefault(); e.stopPropagation(); this.filling = { src: this.rectRange() }; this._fillRow = null; };
+      const _startFill = (e) => { e.preventDefault(); e.stopPropagation(); this.filling = { src: this.getSelectedRange() }; this._fillRow = null; };
       this.fillhandle.addEventListener('mousedown', _startFill);
       this.fillhandle.addEventListener('touchstart', (e) => { this._noCtxUntil = Date.now() + 1000; _startFill(e); }, { passive: false });
       // 選択の丸（左上・右下の角）: 引けば反対の角を起点に範囲を伸縮／動かさずに離せばメニュー（_endSelDrag）。
@@ -4436,7 +4457,7 @@
         // 掴んだ時の範囲と角を記録。setActive は呼ばない＝選択を1セルに潰さない＆タッチでキーボードを出さない。
         if (this.select.style.display !== 'none') this._closeSelectQuiet();   // 開いたドロップダウンは値を変えずに閉じてから範囲選択へ
         const t = (e.touches && e.touches[0]) || e;
-        this._selDrag = { which, s: this.rectRange(), x: t.clientX, y: t.clientY, moved: false };
+        this._selDrag = { which, s: this.getSelectedRange(), x: t.clientX, y: t.clientY, moved: false };
         this._noCtxUntil = Date.now() + 1000;
       };
       [['tl', this.selhTL], ['br', this.selhBR]].forEach(([w, el]) => {
@@ -4539,7 +4560,7 @@
             const rt = this._rowTouch;
             if (!rt || rt.started) return;   // 既に移動/リサイズへ化けていたら何もしない
             rt.lp = true;
-            const rr = rt.r, s = this.rectRange();
+            const rr = rt.r, s = this.getSelectedRange();
             const inDj = this._headerSel === 'row' && this._selRows && this._selRows.has(rr);
             if (!inDj && !(rr >= s.r0 && rr <= s.r1)) this.selectRow(rr);   // 対象行を選択（既存選択の中ならそのまま＝複数行削除に使える）
             try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) {}
@@ -4593,7 +4614,7 @@
           // 標準（tap）は互換 mousedown で開く＝iOS がタップとして扱う経路（touchend 直開きは iPad 実測で不安定だった）
           const td = ct.target.matches && ct.target.matches('td[data-r]') ? ct.target : null;
           if (td && !ct.fromSelect && e.type === 'touchend' && e.cancelable && Date.now() - ct.t0 < 500 && td.isConnected
-              && !this.filling && !this.resizing && !this.rowMove && !this._selDrag && this.colType(+td.dataset.c) === 'dropdown'
+              && !this.filling && !this.resizing && !this.rowMove && !this._selDrag && this.getColumnType(+td.dataset.c) === 'dropdown'
               && this._touchDropdown(+td.dataset.c) === 'secondTap') {
             e.preventDefault();
             this._touchDropdownTap(+td.dataset.r, +td.dataset.c);
@@ -4646,16 +4667,16 @@
       // ただしクリックで開いた時（quiet＝openOnClick）は「セルを選んだだけ」＝残す（Excel もクリックだけでは切り取りを取り消さない）。
       // 打ち始めたら消す（editor の input）。
       if (!quiet) this.clearCopyMarquee();
-      const _ed = this.colCfg(c).editor;
-      if (_ed && !_ed.inline) { this._openCustomEditor(r, c); return; }   // カスタムエディタ（inline は共有 input の経路へ落として toEdit が open する）
-      const t = this.colType(c);
+      const _ed = this.getColumnDef(c).editor;
+      if (_ed && !_ed.inline) { this._openCustomEditor(r, c); return; }   // カスタムエディタ（inline は共有 input の経路へ落として startEdit が open する）
+      const t = this.getColumnType(c);
       if (t === 'checkbox') { this._toggleCheckbox(r, c); return; }
       if (t === 'dropdown') { this._openSelect(); return; }
       this._keepMarquee = !!quiet;
-      try { this.toEdit(this._editText(r, c), true); } finally { this._keepMarquee = false; }
+      try { this.startEdit(this._editText(r, c), true); } finally { this._keepMarquee = false; }
       // selectOnEdit: クリック/F2 の編集開始で中身を全選択＝打てば丸ごと置き換わる（時刻/日付ピッカー等）。
       // 列の selectOnEdit を最優先、無ければエディタ申告（editor.selectOnEdit）に従う。
-      const _se = this.colCfg(c).selectOnEdit;
+      const _se = this.getColumnDef(c).selectOnEdit;
       if ((_se != null ? _se : (_ed && _ed.selectOnEdit)) && this.editor.select) { try { this.editor.select(); } catch (_) {} }
     }
     // カスタムエディタ口（base-editor 相当）。columns[c].editor = オブジェクト or ()=>オブジェクト。
@@ -4663,7 +4684,7 @@
     // 確定は commit→pushCmd（関所）を通すので検証/整形/読取専用が効く。
     _openCustomEditor(r, c, edOverride) {
       if (this._isReadOnly(r, c)) return;
-      const def = edOverride || this.colCfg(c).editor, ed = typeof def === 'function' ? def() : def;
+      const def = edOverride || this.getColumnDef(c).editor, ed = typeof def === 'function' ? def() : def;
       if (!ed || typeof ed.open !== 'function') return;
       this._customEditor = ed; this._customCell = { r, c }; this.mode = 'edit';
       // openOnClick のエディタ（プルダウン同様）は開いている間もフィルハンドルを出す＝そのまま埋められる
@@ -4723,7 +4744,7 @@
     _toggleCheckbox(r, c) {
       if (this._isReadOnly(r, c)) { this._roAttempt(r, c); return; }  // 読み取り専用はトグル不可（知らせだけ）
       const cur = this.data[r][c];
-      if (this.colCfg(c).radio && this._isCheckedVal(c, cur)) return;   // radio: 入っている行をもう一度押しても外れない（ふつうのラジオと同じ。外すのは setValue / setColumnChecked(c,false)）
+      if (this.getColumnDef(c).radio && this._isCheckedVal(c, cur)) return;   // radio: 入っている行をもう一度押しても外れない（ふつうのラジオと同じ。外すのは setValue / setColumnChecked(c,false)）
       const nv = this._isCheckedVal(c, cur) ? this._cbUnchecked(c) : this._cbChecked(c);
       const before = this.snapSel(), changes = [];
       this.setCell(r, c, nv, changes);
@@ -4732,7 +4753,7 @@
     // dropdown: <select> を開く
     _openSelect(o) {
       const noFocus = !!o && o.focus === false;   // タッチ: セル上に置くだけ（次のタップは select 自身に当たり iOS がネイティブに開く）
-      const r = this.active.r, c = this.active.c, cfg = this.colCfg(c);
+      const r = this.active.r, c = this.active.c, cfg = this.getColumnDef(c);
       if (this._isReadOnly(r, c)) return;  // 読み取り専用は <select> を開かない
       if (this._coarse && this._touchPicker(c) === 'list') { this._openTouchList(r, c); return; }   // タッチ: 自前の一覧
       const opts = this._optList(c, r), values = opts.map(o => o.value), cur = this.data[r][c];
@@ -4755,7 +4776,7 @@
     // タッチのドロップダウン（touchPicker:'list'）: 表が出す自前の一覧。開閉・確定・取消はカスタムエディタの共通経路（_openCustomEditor）に乗せる。
     // iOS 純正ピッカーと違い、①一覧が開いたまま別セルをタップ→そのタップで次の一覧が開く ②タップ直後でなくても開ける ③キーボードの出入りで閉じない。
     _openTouchList(r, c) {
-      const g = this, cfg = this.colCfg(c), cur = this.data[r][c] == null ? '' : String(this.data[r][c]);
+      const g = this, cfg = this.getColumnDef(c), cur = this.data[r][c] == null ? '' : String(this.data[r][c]);
       const items = (cfg.allowEmpty !== false ? [{ value: '', label: '' }] : []).concat(this._optList(c, r));
       let pop = null, raf = 0, hi = -1, onOut = null, onKey = null, onMove = null;
       const place = () => {   // セルの下（入らなければ上）。表/ページのスクロール・キーボードの出入りに追従
@@ -4899,8 +4920,8 @@
         // これが無いと編集モードでは素通りして「ブラウザ既定」（環境により拡大など）に抜ける。
         // テキスト（自由入力）編集中は対象外＝打鍵・IME を壊さない。
         if (this.dateShortcuts && ctrl && (e.key === ';' || e.key === ':')) {
-          const t = this.colType(this.active.c);
-          if (this.colCfg(this.active.c).editor || t === 'date' || t === 'time') {
+          const t = this.getColumnType(this.active.c);
+          if (this.getColumnDef(this.active.c).editor || t === 'date' || t === 'time') {
             e.preventDefault();
             this.toNav();                          // 開いているピッカー/inline エディタを閉じる
             this._insertDateTime(e.key === ':');   // 今日/現在時刻を挿入（検証/Undo を通る）
@@ -4949,7 +4970,7 @@
         this.setExtent(r, c); return;
       }
       // Space: チェックボックス列ならトグル（テキスト列はそのまま入力に流す）
-      if (e.key === ' ' && this.colType(this.active.c) === 'checkbox') { e.preventDefault(); this._toggleCheckbox(this.active.r, this.active.c); return; }
+      if (e.key === ' ' && this.getColumnType(this.active.c) === 'checkbox') { e.preventDefault(); this._toggleCheckbox(this.active.r, this.active.c); return; }
       // 読み取り専用のセルで印字できるキー＝打とうとした、を keydown で知らせる。隠れた入力欄が readonly（パソコン・_syncNavKeyboard）だと
       // 文字が入らず beforeinput（いつもの知らせの元）が来ない環境がある。beforeinput も来た時は _roAttempt の 300ms の間引きで1回になる。
       if (this.editor.readOnly && e.key.length === 1 && !ctrl && !e.altKey && this._isReadOnly(this.active.r, this.active.c)) this._roAttempt(this.active.r, this.active.c, e.key);
@@ -4963,7 +4984,7 @@
         case 'F2': e.preventDefault(); this._beginEdit(this.active.r, this.active.c); return;
         case 'Delete': e.preventDefault(); this.clearRange(); return;
         case 'Backspace': e.preventDefault();
-          if (this.colType(this.active.c) === 'text') this.toEdit('', true); else this.clearRange();
+          if (this.getColumnType(this.active.c) === 'text') this.startEdit('', true); else this.clearRange();
           return;
         case 'Escape': this.clearCopyMarquee(); return;
       }
@@ -4971,6 +4992,49 @@
   }
 
   // メニューのアイコン（線画 SVG・色は文字色＝テーマに追従）。組込キーごと。差し替え・追加は TssGrid.MENU_ICONS.xxx = '<svg …>'。
+  // ---- 0.2.0 で変えた名前の案内板: 古い名前を呼ぶとエラー（動かさない）。「関数がありません」より移り先が分かるように ----
+  {
+    const RENAMED = {
+      selectCol: 'selectColumn', insertCol: 'insertColumn', deleteCols: 'deleteColumns', deleteColsSet: 'deleteColumns([…])',
+      deleteRowsSet: 'deleteRows([…])', setColWidth: 'setColumnWidth', freezeCols: 'freezeColumns',
+      colCfg: 'getColumnDef', colType: 'getColumnType', rectRange: 'getSelectedRange', toEdit: 'startEdit',
+    };
+    for (const old of Object.keys(RENAMED)) {
+      Object.defineProperty(TssGrid.prototype, old, {
+        configurable: true, writable: true,
+        value: function () { throw new Error('[TssGrid] ' + old + '() は 0.2.0 で ' + RENAMED[old] + ' に変わりました'); },
+      });
+    }
+  }
+  // 全列の既定（columnDefaults）の覗き窓: 列に有る設定は列の物、無い物は既定から。書き込みは列へ（定義の無い列は捨てる）。
+  TssGrid._BLANK_COL = {};   // 凍結しない（凍結した物には Proxy が既定のキーを足せない）。書き込みは set で捨てるので空のまま
+  TssGrid._COLDEF_OWN = new Set(['data', 'title', 'hidden']);   // 列ごとの物＝既定から補わない
+  TssGrid._colDefView = (t, d) => {
+    // d は作る時に抜き出した既定（_colDefPick・列ごとの物を除いた素のオブジェクト）。読む回数が多いので判定は最小に
+    const ext = Object.isExtensible(t);   // 凍結/拡張不可の列定義（状態管理のライブラリ等）は、キーの列挙に既定を足さない＝読む時だけ補う
+    const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+    return new Proxy(t, {
+      get(t0, k) {
+        const v = t0[k];
+        if (v !== undefined || !(k in d)) return v;
+        if (!ext && hasOwn(t0, k)) return v;   // 凍結した列の「undefined の自前の設定」は変えられない（Proxy の決まり）
+        return d[k];
+      },
+      has(t0, k) { return (k in t0) || (k in d); },
+      set(t0, k, v) { if (t0 === TssGrid._BLANK_COL) return true; return Reflect.set(t0, k, v); },   // 凍結した列定義への書き込みは今までどおり失敗
+      ownKeys(t0) { if (!ext) return Reflect.ownKeys(t0); const ks = new Set(Reflect.ownKeys(t0)); for (const k of Object.keys(d)) ks.add(k); return [...ks]; },
+      getOwnPropertyDescriptor(t0, k) {
+        if (!ext || !(k in d) || (hasOwn(t0, k) && t0[k] !== undefined)) return Reflect.getOwnPropertyDescriptor(t0, k);
+        return { value: d[k], writable: true, enumerable: true, configurable: true };
+      },
+    });
+  };
+  // 既定から「補ってよいキー」だけを素のオブジェクトに写す（列ごとの物は除く・プロトタイプ無し＝k in が速くて安全）
+  TssGrid._colDefPick = (src) => { const d = Object.create(null); for (const k of Object.keys(src)) if (!TssGrid._COLDEF_OWN.has(k)) d[k] = src[k]; return d; };
+  // 行数・列数（読み取り）。ROWS / COLS の新しい名前。
+  Object.defineProperty(TssGrid.prototype, 'rowCount', { configurable: true, get() { return this.ROWS; } });
+  Object.defineProperty(TssGrid.prototype, 'columnCount', { configurable: true, get() { return this.COLS; } });
+
   TssGrid.MENU_ICONS = (() => {
     const svg = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
     const trash = svg('<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>');

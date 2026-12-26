@@ -276,7 +276,7 @@
     function bindItems(pop, nodes, depth) {
       var items = pop.querySelectorAll('.tg-casc-item');
       pop._items = items; pop._active = null; pop._depth = depth;
-      pop._activate = function (idx) { Array.prototype.forEach.call(items, function (el, k) { el.classList.toggle('active', k === idx); }); pop._active = idx; if (items[idx] && items[idx].scrollIntoView) items[idx].scrollIntoView({ block: 'nearest' }); };
+      pop._activate = function (idx) { Array.prototype.forEach.call(items, function (el, k) { el.classList.toggle('tg-active', k === idx); }); pop._active = idx; if (items[idx] && items[idx].scrollIntoView) items[idx].scrollIntoView({ block: 'nearest' }); };
       return items;
     }
     function openPanel(nodes, depth, anchor) {

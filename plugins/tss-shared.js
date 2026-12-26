@@ -44,7 +44,7 @@
           if (prevAfter) { try { prevAfter(changes, source); } catch (_) {} }
         };
         // 行/列の構造変更（do/undo/redo すべて）→ source の現在の全行を新マスタにして他ビューを作り直す。
-        const prevStruct = opts.onStructureChange;
+        const prevStruct = opts.onStructureChange || g.onStructureChange;   // create の共通設定に書いた物も（onAfterChange と同じ）
         g.onStructureChange = function (info) {
           shared._rebaseFrom(g);
           if (prevStruct) { try { prevStruct(info); } catch (_) {} }
@@ -77,14 +77,14 @@
           const g = shared.grids[i];
           if (g === srcGrid) continue;
           // 列メタを source に合わせる（列の挿入削除に追従）。行は master から作り直す（フィルタは再適用・ソートはリセット）。
-          g.COLS = srcGrid.COLS; g.headers = srcGrid.headers.slice(); g.columns = srcGrid.columns.slice(); g.colW = srcGrid.colW.slice();
+          g.COLS = srcGrid.columnCount; g.headers = srcGrid.headers.slice(); g.columns = srcGrid.columns.slice(); g.colW = srcGrid.colW.slice();
           const f = (g.isFiltered && g.isFiltered()) ? g._filterFn : null;
           g._allRows = g._allSrc = g._meta = g._filterFn = null;
           g.data = shared.master.map(function (r) { return r; });
           g._src = shared.masterSrc ? shared.masterSrc.map(function (s) { return s; }) : null;
           g.ROWS = g.data.length;
           if (f) { g.filter(f); }
-          else { g.buildTable(); g.setActive(Math.min(g.active.r, Math.max(0, g.ROWS - 1)), g.active.c); }
+          else { g.buildTable(); g.setActive(Math.min(g.active.r, Math.max(0, g.rowCount - 1)), g.active.c); }
         }
       };
 
@@ -94,7 +94,7 @@
         const rows = shared.master, src = shared.masterSrc;
         return rows.map(function (row, r) {
           const o = src ? Object.assign({}, src[r]) : {};
-          for (let c = 0; c < g0.COLS; c++) { const k = g0._key(c); if (k != null) g0._setPathCOW(o, k, row[c]); }
+          for (let c = 0; c < g0.columnCount; c++) { const k = g0._key(c); if (k != null) g0._setPathCOW(o, k, row[c]); }
           return o;
         });
       };

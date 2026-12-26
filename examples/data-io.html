@@ -116,7 +116,7 @@
   document.getElementById('o-sel').onclick = () => {
     // 行番号クリック（Ctrl で飛び飛び）の行選択なら getSelectedRows()、セルを範囲で選んだならその行
     let rows = grid.getSelectedRows();
-    if (!rows.length) { const s = grid.rectRange(); rows = []; for (let r = s.r0; r <= s.r1; r++) rows.push(r); }
+    if (!rows.length) { const s = grid.getSelectedRange(); rows = []; for (let r = s.r0; r <= s.r1; r++) rows.push(r); }
     out(rows.map(r => grid.getRow(r)));
   };
   document.getElementById('o-head').onclick = () => {

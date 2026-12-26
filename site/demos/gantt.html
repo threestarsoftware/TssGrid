@@ -168,7 +168,7 @@
       ...DAYS.map((s, i) => ({ data: '__d' + i, width: 28, readOnly: true })),
     ];
 
-    function cellStyle(r, c, v, row) {
+    function cellStyle(v, { c, row }) {   // 全列の既定（columnDefaults）に入れる＝日付の列を塗る（左の列は null）
       if (c < LEFT) return null;
       const i = c - LEFT, d = DAYS[i];
       const ps = row[2], pe = row[3], as = row[4], ae = row[5];
@@ -191,8 +191,8 @@
     const host = document.getElementById('gantt');
     host.innerHTML = '';
     grid = new TssGrid(host, {
-      name: 'gantt', width: 1060, rowHeight: 30, rowHeaders: false, invalidMode: 'keep',
-      frozenCols: LEFT, nestedHeaders: nestedHeaders, columns: columns, cellStyle: cellStyle,
+      name: 'gantt', width: 1060, rowHeaders: false, invalidMode: 'keep',
+      frozenCols: LEFT, nestedHeaders: nestedHeaders, columns: columns, columnDefaults: { cellStyle: cellStyle },
       onAfterChange: () => {
         for (let i = 0; i < grid.data.length; i++) grid.data[i][7] = status(taskOf(grid.data[i])).label;   // 状態を再計算
         grid.buildTable(); grid.setActive(grid.active.r, grid.active.c);                                    // バー＋状態を描き直す

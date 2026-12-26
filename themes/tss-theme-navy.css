@@ -11,8 +11,8 @@
     --tg-wrap-border:   #1f3a5f;
   }
   /* ② 作る色をこのテーマで決める分（表と小窓の側に置く。層 tssgrid-theme＝自動で作る色に勝つ） */
-  :where([data-tg-theme="navy"]) :where(.tssgrid, .tss-cal, .tss-time, .tss-dt, .tss-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor),
-  :where(.tssgrid, .tss-cal, .tss-time, .tss-dt, .tss-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor)[data-tg-theme="navy"] {
+  :where([data-tg-theme="navy"]) :where(.tssgrid, .tg-cal, .tg-time, .tg-dt, .tg-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor),
+  :where(.tssgrid, .tg-cal, .tg-time, .tg-dt, .tg-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor)[data-tg-theme="navy"] {
     --tg-header-accent: #ffd166;   /* ヘッダの上で点く色（並べ替えの向き） */
     --tg-selhdr-bg:     #2f5d93;   /* 選択中のヘッダ（決めなければ accent を混ぜて自動） */
   }

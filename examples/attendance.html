@@ -163,8 +163,8 @@
       return i < FLOW.length - 1 ? { r, c: FLOW[i + 1] } : { r: r + 1, c: FLOW[0] };
     },
     columns: cols,   // ↑で定義した列定義をそのまま渡す（見出しも幅も同居）
-    // 条件付き書式: src（元レコード）の holiday_kbn で土日祝を色分け＋入力セルのクリーム地
-    cellClass: (r, c, value, row, src) => {
+    // 条件付き書式: src（元レコード）の holiday_kbn で土日祝を色分け＋入力セルのクリーム地（columnDefaults＝全列に効く）
+    columnDefaults: { cellClass: (value, { c, row, src }) => {
       const out = [];
       const kbn = src ? src.holiday_kbn : '0';
       if (c === C.day || c === C.week) { if (kbn === '1') out.push('att-sat'); else if (kbn === '2' || kbn === '3') out.push('att-sun'); }
@@ -173,7 +173,7 @@
       // 未入力アラート: 平日(kbn=0)で当日まで(ymd<=TODAY)・出勤も区分も空 → 区分セルを赤
       if (c === C.kbn && kbn === '0' && src && src.ymd && src.ymd <= TODAY && !row[C.start] && !value) out.push('att-missing');
       return out;
-    },
+    } },
     onAfterChange: (changes) => {
       // 計算列(勤務時間)は setValueRaw で書く＝履歴に積まれない派生値。よって undo/redo 中でも
       // ここで再計算してOK（むしろ必要）＝勤務時間が独立した undo ステップにならず入力に追従する。
@@ -219,7 +219,7 @@
   });
   function updateSum() {
     let days = 0, work = 0, ot = 0, night = 0, holDays = 0, paid = 0;
-    for (let r = 0; r < grid.ROWS; r++) {
+    for (let r = 0; r < grid.rowCount; r++) {
       const w = hhMmToSecond(grid.getValue(r, C.work));
       if (w != null && w > 0) { days++; work += w; }
       const o = hhMmToSecond(grid.getValue(r, C.ot)); if (o) ot += o;
@@ -250,7 +250,7 @@
       { data: 'lbl_name', readOnly: true }, { data: 'employeeName', readOnly: true, align: 'center' },
       { data: 'lbl_paid', readOnly: true }, { data: 'paidLeaveRemaining', readOnly: true, align: 'center' },
     ],
-    cellClass: (r, c) => c % 2 === 0 ? 'kv-lbl' : '',   // 偶数列＝ラベル（チップ見た目）
+    columnDefaults: { cellClass: (v, { c }) => c % 2 === 0 ? 'kv-lbl' : '' },   // 偶数列＝ラベル（チップ見た目）
     data: [{
       lbl_id: '社員ID', employeeId: '000001',
       lbl_dept: '所属', departmentName: '本社1',
@@ -276,7 +276,7 @@
       { data: 'projectId', type: 'dropdown', allowEmpty: false,
         options: [{ value: '1', label: '社内プロジェクト' }, { value: '2', label: '社内プロジェクト（時短）' }] },
     ],
-    cellClass: (r, c) => c % 2 === 0 ? 'kv-lbl' : '',   // 偶数列＝ラベル
+    columnDefaults: { cellClass: (v, { c }) => c % 2 === 0 ? 'kv-lbl' : '' },   // 偶数列＝ラベル
     data: [{ lbl_ym: '勤怠年月', yearMonth: '2026-6', lbl_pj: 'プロジェクト', projectId: '1' }],   // 保存値は value
     initialCell: { r: 0, c: 'yearMonth' },              // 初期カーソル＝年月ドロップダウン（ラベルでなく入力セル）
     nextCell: ({ c }) => c === 1 ? { r: 0, c: 3 } : { r: 0, c: 1 },   // Tab/Enter は年月⇄プロジェクト（ラベル列を飛ばす）
@@ -291,7 +291,7 @@
   // サンプル入力（平日 09:00-18:00 / 休憩1:00。先頭の平日は遅刻あり・先頭の休日は休日出勤＝新列のデモ）
   document.getElementById('fill').addEventListener('click', () => {
     let lateShown = false, holShown = false;
-    for (let r = 0; r < grid.ROWS; r++) {
+    for (let r = 0; r < grid.rowCount; r++) {
       if (grid.getValue(r, C.day) === '') continue;
       const off = ['1', '2', '3'].includes(data[r] && data[r].holiday_kbn);
       if (off) {

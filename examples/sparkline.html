@@ -50,7 +50,7 @@
         format: TssSparkline({ width: 96, height: 24, strokeWidth: 1.6, fill: 'rgba(21,115,192,.12)' }),
         formula: (row) => MONTHS.map(k => row[k]).filter(v => v !== '' && v != null).join(',') },
     ],
-    plugins: [TssFormula],
+    plugins: [TssFormula.plugin()],
     data: [
       { shop: '神田',   m4: '388070', m5: '329299', m6: '220057', m7: '348073', m8: '323343', m9: '165449' },
       { shop: '品川',   m4: '388835', m5: '329299', m6: '220057', m7: '348073', m8: '274477', m9: '106903' },

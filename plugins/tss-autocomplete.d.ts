@@ -7,7 +7,7 @@ export as namespace TssAutocomplete;
 declare function TssAutocomplete(opts: TssAutocomplete.Options): EditorDef;
 
 declare namespace TssAutocomplete {
-  interface SourceCtx { row: any; r: number; c: number; grid: any; }
+  interface SourceCtx { row: any; r: number; c: number; grid: import('../src/tssgrid').TssGrid; }
 
   interface Options {
     /** 候補。配列 or `(query, ctx) => string[]`（動的候補）。 */
@@ -18,8 +18,8 @@ declare namespace TssAutocomplete {
     strict?: boolean;
     /** この文字数以上で候補を出す（既定 0=開いた時点で全件）。 */
     minChars?: number;
-    /** 候補表示の最大件数（既定 20）。 */
-    max?: number;
+    /** 候補表示の最大件数（既定 20）。0.1.x の `max`。 */
+    limit?: number;
     /** 照合方法（既定 'includes'）。大文字小文字は無視。 */
     match?: 'includes' | 'startsWith' | ((item: string, query: string) => boolean);
     /** シングルクリックで開く（既定 true）。 */

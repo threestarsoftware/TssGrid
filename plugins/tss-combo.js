@@ -10,25 +10,25 @@
  *      { data:'payCode' },                                  // コード列（そのまま保存: 01/02/…/99）。hidden:true でも可
  *      { data:'payName', editor: TssCombo({
  *          options: [
- *            { code:'01', label:'現金' },
- *            { code:'02', label:'振込' },
- *            { code:'03', label:'クレジット' },
+ *            { value:'01', label:'現金' },
+ *            { value:'02', label:'振込' },
+ *            { value:'03', label:'クレジット' },
  *          ],
- *          other:     { code:'99', label:'その他' },        // これを選ぶと入力欄に切替（省略で「その他」無効＝素のコード選択）
+ *          other:     { value:'99', label:'その他' },        // これを選ぶと入力欄に切替（省略で「その他」無効＝素のコード選択）
  *          codeField: 'payCode',                            // コードの書き戻し先（data キー or 列 index）
  *      }) },
  *    ]
  *
  *  opts:
- *    options    : [{ code, label }]（`value` も code の別名として可／文字列は code=label）。必須。
- *    other      : { code, label } でその他を有効化。`other:true` なら {code:'99', label:'その他'}。省略で無効。
+ *    options    : [{ value, label }]（ほかの部品と同じ形。value がコード／文字列は value=label）。必須。0.1.x の { code } はエラーで案内。
+ *    other      : { value, label } でその他を有効化。`other:true` なら {value:'99', label:'その他'}。省略で無効。
  *    codeField  : コードの書き戻し先の列（data キー or index）。省略時はコードを書かず値だけ確定。
  *    otherPlaceholder : 入力欄のプレースホルダ（既定 '自由入力'）。
  *    openOnClick: 既定 true（プルダウン同様シングルクリックで開く）。
  *    icon       : セル右の目印（既定 '▾'）。className: ポップアップに付ける任意クラス。
  *
  *  単体で開く（表の外＝スマホのカード入力など。一覧と同じ定義をそのまま使える）:
- *    const pay = TssCombo({ options, other:{ code:'99', label:'その他' } });
+ *    const pay = TssCombo({ options, other:{ value:'99', label:'その他' } });
  *    pay.openAt(欄の要素, { value:'通院', code:'99' }, function (r) { r.value; r.code; r.other; }, onCancel?);
  *    // 今の値は文字だけでも可: openAt(el, '振込', fn)。欄が画面から外れたら閉じる（onCancel）。
  */
@@ -108,10 +108,12 @@
     if (ae && ae !== el && !(el && el.contains && el.contains(ae)) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) { try { ae.blur(); } catch (e) {} }
   }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  // options を [{code,label}] に正規化（value を code の別名に／文字列は両方同じ）。
+  // options を内部の [{code,label}] に正規化。書くのは { value, label }（ほかの部品と同じ）／文字列は両方同じ。
+  // 0.1.x の { code } は 0.2.0 でやめた（黙って label をコードにするとデータがずれるので、エラーで案内）。
   function normOpt(o) {
     if (o && typeof o === 'object') {
-      var code = o.code != null ? o.code : (o.value != null ? o.value : o.label);
+      if (o.code != null) throw new Error('[TssGrid] TssCombo の選択肢 { code } は 0.2.0 で { value } に変わりました（' + JSON.stringify(o) + '）');
+      var code = o.value != null ? o.value : o.label;
       return { code: String(code == null ? '' : code), label: String(o.label != null ? o.label : code) };
     }
     return { code: String(o), label: String(o) };
@@ -174,7 +176,7 @@
     }
     function activate(k) {
       if (k < 0 || k >= items.length) return;
-      Array.prototype.forEach.call(items, function (el, i) { el.classList.toggle('active', i === k); });
+      Array.prototype.forEach.call(items, function (el, i) { el.classList.toggle('tg-active', i === k); });
       hi = k; if (items[k]) items[k].scrollIntoView({ block: 'nearest' });
     }
     function choose(k) {

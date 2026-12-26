@@ -3,10 +3,12 @@
 //   - これが「外から呼べるもの」の正本。エディタ補完にはここに宣言したものだけ出る
 //     ＝内部メソッド（setCell / pushCmd / place など）は候補に出ず、自然に守られる。
 //   - 低レベルだが公開しているメソッドは JSDoc に「通常は○○を推奨」と明記（逃げ道は塞がない）。
-//   - v1 ドラフト。実装と差異を見つけたら本ファイルを正として揃える/直す。
+//   - 実装と差異を見つけたら本ファイルを正として揃える/直す。
+//   - 0.2.0 で名前を揃えた（古い名前は型に無い・呼ぶとエラーで移り先を出す）。一覧は README「0.2.0 で名前を揃えました」。
+//   - `@experimental` は 1.0 の約束（壊さない約束）の外＝1.x の間でも形を変えることがある。
 //   - 使い方:
 //       <script src="tssgrid.js"> 読み込み時 … グローバル TssGrid / HistoryManager に型が付く
-//       import { TssGrid } from 'tssgrid' … ESM entry 整備後（§npm化）に有効
+//       import { TssGrid } from '@threestarsoftware/tssgrid' … npm から使う時
 // =============================================================================
 
 export type MoveDir = 'down' | 'up' | 'right' | 'left' | 'none';
@@ -56,11 +58,11 @@ export interface Rejection { r: number; c: number; value: any; code?: string; le
 /** 読み取り専用セルへの変更を弾いた時（onReadOnly）。 */
 export interface ReadOnlyBlock { r: number; c: number; value: any; }
 
-/** 行/列の挿入・削除の情報（onStructureChange / onBeforeStructureChange）。 */
-/** 行/列の挿入・削除の情報。deleteRows は r0/r1、deleteCols は c0/c1。
- *  飛び飛びの削除（deleteRowsSet / deleteColsSet・右クリック「N 行を削除」）では onBeforeStructureChange が**まとめて1回**呼ばれ、
+/** 行/列の挿入・削除の情報（onStructureChange / onBeforeStructureChange）。type はメソッド名と同じ。'deleteRows' なら r0/r1、'deleteColumns' なら c0/c1。
+ *  0.1.x の 'insertCol' / 'deleteCols' は 0.2.0 で 'insertColumn' / 'deleteColumns' になった。
+ *  飛び飛びの削除（deleteRows([…]) / deleteColumns([…])・右クリック「N 行を削除」）では onBeforeStructureChange が**まとめて1回**呼ばれ、
  *  rows / cols に対象の一覧（昇順）、count に件数が入る。 */
-export interface StructureInfo { type: 'insertRow' | 'insertRows' | 'deleteRows' | 'insertCol' | 'deleteCols'; undo?: boolean; rows?: number[]; cols?: number[]; count?: number; [k: string]: any; }
+export interface StructureInfo { type: 'insertRow' | 'insertRows' | 'deleteRows' | 'insertColumn' | 'deleteColumns'; undo?: boolean; rows?: number[]; cols?: number[]; count?: number; [k: string]: any; }
 
 /** validator の戻り値: true=OK / 文字列=エラー文 / オブジェクト=メッセージカタログ解決用。 */
 export type ValidatorResult = true | string | { code: string; params?: Record<string, any>; level?: string };
@@ -102,6 +104,8 @@ export interface ColumnDef {
   valign?: 'top' | 'middle' | 'bottom';
   /** 列単位の読み取り専用。関数でセル単位判定も可。 */
   readOnly?: boolean | ((value: any, cell: CellCoord) => boolean);
+  /** 読み取り専用のセルでピッカー▾/アイコンを消す（表全体の `hidePickerOnReadOnly` の列版）。 */
+  hidePickerOnReadOnly?: boolean;
   /** 矢印（←→）・Tab・Enter の左右の移動でこの列を飛ばす（クリックでは選べる）。左に固定した見出しの列（日・曜など）に。 */
   skipNav?: boolean;
   /** 入力検証。編集/貼付/フィルの全経路に効く。 */
@@ -132,7 +136,7 @@ export interface ColumnDef {
   /** 数値型: 接頭辞（例 '¥'）。 */
   prefix?: string;
   /** 値/行を見てセルに付与する CSS クラス（条件付き書式）。**引数は `(value, { r, c, row, src })`**（第1引数がそのセルの値）。
-   *  ＊表全体版は `TssGridOptions.cellClass`（引数順が違う: `(r, c, value, row, src)`）。 */
+   *  全部の列に効かせるなら `columnDefaults.cellClass`（同じ形）。 */
   cellClass?: (value: any, cell: CellClassCtx) => ClassValue;
   /** セル単位のインラインスタイル（連続色・データバー等）。**引数は `(value, { r, c, row, src })`**。 */
   cellStyle?: (value: any, cell: CellClassCtx) => StyleValue;
@@ -175,7 +179,13 @@ export interface ColumnDef {
   [k: string]: any;
 }
 
-/** new TssGrid(container, options) のオプション。 */
+/** 全列の既定（options.columnDefaults）。列の設定と同じ形で、列ごとの物（data・title・hidden）は書けない。 */
+export interface ColumnDefaults extends ColumnDef {
+  data?: never;
+  title?: never;
+  hidden?: never;
+}
+
 /**
  * 色のテーマ（setTheme / options.theme）。キーは CSS 変数の --tg- を取って camelCase（--tg-header-bg → headerBg）。
  * ① 元の色（下の項目）を決めれば、② 作る色（選択中・hover・アイコン・小窓）は自動で作られる。
@@ -222,6 +232,7 @@ export interface TssTheme {
   [cssVar: `--tg-${string}`]: string | undefined;
 }
 
+/** new TssGrid(container, options) のオプション。 */
 export interface TssGridOptions {
   headers?: string[];
   /** 初期データ。2次元配列 or オブジェクト配列。 */
@@ -229,6 +240,7 @@ export interface TssGridOptions {
   /** 渡すと複数グリッドで Undo を共有。 */
   history?: HistoryManager;
   name?: string;
+  /** 表の下にデータの中身を出す（開発時の確認用）。 */
   showDump?: boolean;
   /** Enter 確定後の移動方向（既定 'down'）。Shift で逆。実行時に書換可。 */
   enterMoves?: MoveDir;
@@ -243,11 +255,11 @@ export interface TssGridOptions {
   /** 入力フロー制御。Enter/Tab の移動先を上書き（null で既定方向）。入力セルだけ巡回できる。 */
   nextCell?: (a: { r: number; c: number; key: string; shift: boolean }) => { r: number; c: number } | null;
   columns?: ColumnDef[];
-  /** 表全体の条件付きクラス（全セルで呼ばれる）。**引数は `(r, c, value, row, src)`**（先頭が行/列番号・列版と順序が違う）。
-   *  `row`=その行の値配列, `src`=元レコード（object モード時・非表示フィールドも見える）。行に色を付けたいなら `rowClass` の方が簡単。 */
-  cellClass?: (r: number, c: number, value: any, row: any[], src: any) => ClassValue;
-  /** 表全体のセル単位インラインスタイル。**引数は `(r, c, value, row, src)`**。返り値は CSS オブジェクト or 文字列。 */
-  cellStyle?: (r: number, c: number, value: any, row: any[], src: any) => StyleValue;
+  /** 全列の既定。ここに書いた列の設定は全部の列に効く（列に同じ設定があれば列が勝つ）。data・title・hidden は列ごとの物なので効かない。
+   *  例: 全セルの条件付き書式 `columnDefaults: { cellClass: (v, { r, c }) => c === 0 ? 'lbl' : '' }`（引数は列の cellClass と同じ）。
+   *  作る時の値を写して使う（後からこのオブジェクトを書き換えても効かない＝変える時は setColumnDefaults に新しい既定を渡す）。
+   *  0.1.x の表全体の cellClass / cellStyle（引数が (r, c, value, row, src)）はこれに変わった。 */
+  columnDefaults?: ColumnDefaults;
   /** 行ごとに `<tr>` へ付与する CSS クラス（**行に色を付けるならこれ**）。`(r, row, src)` で呼ばれ、文字列/配列を返す。
    *  編集でセルが再描画されると即追従。CSS は `.tssgrid tr.クラス > td { … }` のように行単位で当てる。 */
   rowClass?: (r: number, row: any[], src: any) => ClassValue;
@@ -266,7 +278,7 @@ export interface TssGridOptions {
   minColWidth?: number;
   minRowHeight?: number;
   resizeMode?: 'preview' | 'live';
-  /** 左から固定する列数。freezeCols(n) でも変更可。 */
+  /** 左から固定する列数。freezeColumns(n) でも変更可。 */
   frozenCols?: number;
   /** 上から固定する行数。freezeRows(n) でも変更可。frozenCols 併用で四隅固定。 */
   frozenRows?: number;
@@ -302,8 +314,8 @@ export interface TssGridOptions {
   rowDelete?: boolean;
   /** 削除列の幅(px)。既定 36。 */
   rowDeleteWidth?: number;
-  /** 仮想スクロール（固定行高ウィンドウイング）。大量行を可視窓だけ描画。true か { buffer:窓上下バッファ行数(既定6) }。
-   *  制約(v1): 行高一定／固定行列・折り返し・セル結合は非対応（指定時は自動無効化）。 */
+  /** 仮想スクロール（ウィンドウイング）。大量行を可視窓だけ描画。true か { buffer:窓上下バッファ行数(既定6) }。
+   *  行ごとの高さ（rowHeights・setRowHeight）は使える。固定行列・折り返し・セル結合は非対応（指定時は自動無効化）。 */
   virtual?: boolean | { buffer?: number };
   colHeaders?: boolean;
   /** 初期で隠す列（番号か data キー）。列定義の `columns[c].hidden: true` でも可。 */
@@ -381,7 +393,8 @@ export interface TssGridOptions {
   allowDeleteRows?: boolean;
   allowInsertCols?: boolean;
   allowDeleteCols?: boolean;
-  shortcuts?: any[];
+  /** 独自のショートカット（addShortcut と同じ形の配列）。 */
+  shortcuts?: Shortcut[];
   /** 組込ショートカット Ctrl+;（今日）/ Ctrl+:（現在時刻）を有効化（既定 true）。 */
   dateShortcuts?: boolean;
   /** 組込ショートカット Ctrl+D（上をコピー=fill down）/ Ctrl+R（左をコピー=fill right）を有効化（既定 true）。 */
@@ -390,8 +403,8 @@ export interface TssGridOptions {
   todayFormat?: string | ((d: Date) => string);
   /** Ctrl+: が「time 型でない列」に入れる時刻形式（既定 'HH:MM'）。トークン HH/mm、または (d:Date)=>string。time 列は 'HH:MM' 保存。 */
   nowFormat?: string | ((d: Date) => string);
-  /** プラグイン（関数 or 登録名）。init(grid) で初期化。 */
-  plugins?: any[];
+  /** プラグイン（関数・init を持つオブジェクト・registerPlugin で登録した名前）。表を作り終えてから順に初期化。 */
+  plugins?: TssGridPlugin[];
 
   // ---- イベント / コールバック -------------------------------------------
   /** 確定の直前。検証・自動整形。false で全取消、change.newValue 書換で整形。 */
@@ -409,9 +422,11 @@ export interface TssGridOptions {
   onAfterCopy?: (data: string[][], info: { range: SelectionRange; cut: boolean }) => void;
   onBeforeStructureChange?: (info: StructureInfo) => boolean | void;
   onStructureChange?: (info: StructureInfo) => void;
-  /** 遅延ロード(push): 描画窓が変わった時に呼ぶ (start,end)。未取得(PENDING)行を fillRows で埋めるトリガ。 */
+  /** 遅延ロード(push): 描画窓が変わった時に呼ぶ (start,end)。未取得(PENDING)行を fillRows で埋めるトリガ。
+   *  @experimental */
   onViewportChange?: (start: number, end: number) => void;
-  /** 遅延ロード(push): dataComplete=false で sort/filter 要求が来た時に呼ぶ。エンジンはローカル計算せず、これで通知＋パージ＝プラグインがサーバ側で並替/絞込して setRowCount+fillRows し直す。 */
+  /** 遅延ロード(push): dataComplete=false で sort/filter 要求が来た時に呼ぶ。エンジンはローカル計算せず、これで通知＋パージ＝プラグインがサーバ側で並替/絞込して setRowCount+fillRows し直す。
+   *  @experimental */
   onSortFilterChange?: (state: { type: 'sort' | 'filter'; sort?: any; filter?: any }) => void;
   onBeforeAutofill?: (src: SelectionRange, target: SelectionRange) => boolean | void;
   onAfterAutofill?: (src: SelectionRange, target: SelectionRange) => void;
@@ -427,6 +442,21 @@ export interface TssGridOptions {
   onPasteOverflow?: (info: { anchor: CellCoord; height: number; width: number; rows: number; cols: number; overRows: number; overCols: number }) => void;
   // ※ 任意キーの受け皿（[k: string]: any）は持たない＝オプション名の書き間違い（maxRowz 等）を型エラーで気づけるように。
   //   本体が読むオプションはすべてここに宣言済み（列ごとの拡張キーは ColumnDef 側で受ける＝プラグインが列に設定を足すため）。
+}
+
+/** プラグイン: grid を受け取る関数か、init(grid) を持つオブジェクトか、registerPlugin で登録した名前。返した物が usePlugin / getPlugin の戻り値。 */
+export type TssGridPlugin = ((grid: TssGrid, opts?: any) => any) | { init(grid: TssGrid, opts?: any): any; pluginName?: string } | string;
+
+/** 独自のショートカット（options.shortcuts / addShortcut）。 */
+export interface Shortcut {
+  /** removeShortcut で外す時の名前。 */
+  name?: string;
+  /** 'Ctrl+K'・'Ctrl+Shift+S' など（Cmd は Ctrl 扱い）。配列で複数。 */
+  keys: string | string[];
+  /** 効く場面。'grid'＝セルを選んでいる時／'editor'＝編集中／'all'（既定）＝両方。 */
+  context?: 'all' | 'grid' | 'editor';
+  /** 押された時。true を返すと表の既定の動きも続けて行う（既定は止める）。 */
+  handler: (e: KeyboardEvent, info: { grid: TssGrid; context: 'grid' | 'editor' }) => boolean | void;
 }
 
 export interface CsvOptions {
@@ -512,11 +542,16 @@ export declare class HistoryManager {
 export declare class TssGrid {
   constructor(container: HTMLElement, options?: TssGridOptions);
 
-  /** 行数 / 列数（読み取り）。 */
-  readonly ROWS: number;
-  readonly COLS: number;
+  /** 行数（読み取り）。絞り込み中は見えている行の数。 */
+  readonly rowCount: number;
+  /** 列数（読み取り・隠した列も数える）。 */
+  readonly columnCount: number;
   /** 列定義（実行時参照）。 */
   columns: ColumnDef[];
+  /** 表の値（行ごとの値の配列・読み取り）。書き換えは setValue / setCells / setData で。 */
+  readonly data: any[][];
+  /** 見出しの文字（列ごと）。 */
+  readonly headers: string[];
   /** 履歴マネージャ。 */
   history: HistoryManager;
   /** Enter/Tab 確定後の移動方向（代入で即反映）。 */
@@ -545,17 +580,20 @@ export declare class TssGrid {
   getRow(r: number, opts?: GetRowsOptions): Record<string, any>;
   /** 列を縦に取得（index か data キー）。 */
   getColumn(cOrKey: number | string): any[] | undefined;
-  /** 全列を配列の配列で取得。 */
-  getColumns(): any[][];
+  /** 全列を「列ごとの値の配列」で取得（getRows の列方向版）。キーは data キー（無ければ見出し）。列の定義は `columns` / `getColumnDef`。 */
+  getColumns(): Record<string, any[]>;
   /** 1セルの値を取得（c は index か data キー）。 */
   getValue(r: number, cOrKey: number | string): any;
-  /** データを差し替え（履歴・フィルタ・整列状態はリセット）。 */
-  /** opts.original: rows[i] の元の値（null＝足した行）。trackChanges 時、まだ保存していない直しを持ったまま入れ直す。履歴・onAfterChange は動かない */
+  /** データを差し替え（履歴・フィルタ・整列状態はリセット）。
+   *  opts.original: rows[i] の元の値（null＝足した行）。trackChanges 時、まだ保存していない直しを持ったまま入れ直す。履歴・onAfterChange は動かない */
   setData(rows: any[][] | Record<string, any>[], opts?: { original?: (any[] | Record<string, any> | null)[] }): void;
   /** 実行時に列定義を差し替える（Vue の `:columns` 変更等）。`headers` 省略時は columns から再導出。
-   *  object モードは元レコード(`_src`)から新 columns で再展開、配列モードは各行を新 COLS に詰める。
+   *  object モードは元レコード(`_src`)から新 columns で再展開、配列モードは各行を新しい列数に詰める。
    *  列構造が変わるので整列/セル単位 readOnly はクリア、frozen/選択は範囲内へクランプ。 */
   setColumns(columns: ColumnDef[], headers?: (string | { label?: string })[]): void;
+  /** 全列の既定（columnDefaults）を後から差し替える（null で外す・表を描き直す）。渡した値を写して使う。
+   *  列幅（width）はここでは変わらない（作る時・setColumns の時に決まる。変えるなら setColumnWidth）。 */
+  setColumnDefaults(defaults: ColumnDefaults | null): void;
   /** グリッド全体の読み取り専用を実行時に切替（Vue の `:readonly` 等）。 */
   setReadOnly(flag: boolean): void;
   /** タッチの範囲選択ハンドルを実行時に切替（`touchSelect` と同じ値。第2引数で `touchSelectEdge` も切替）。 */
@@ -565,20 +603,23 @@ export declare class TssGrid {
    * buildTable 全再描画をせず、スクロール位置・アクティブセル・フォーカス・選択・編集中のエディタと値を保ち、履歴にも積まない。
    * 「先頭ページを描く→残りを idle で appendRows」して first-paint を早める土台（既存の setData/insertRows 経路は不変）。
    * rows は現在のデータと同形（オブジェクトモードはオブジェクト配列／配列モードは行配列）。
+   * @experimental
    */
   appendRows(rows: any[][] | Record<string, any>[], opts?: { keepScroll?: boolean; noHistory?: boolean }): void;
   /**
    * 遅延ロード(push・on-demand)。総行数を total に確保し、未取得ぶんを PENDING 行で埋める（virtual 前提）。
    * dataComplete=false になり、この間 minSpareRows は自動無効。onViewportChange で「今要る範囲」を受け fillRows で埋める流れ。
    * setData で解除。AG Grid の Infinite Row Model 相当を push プリミティブで。
+   * @experimental
    */
   setRowCount(total: number): void;
   /**
    * 遅延ロード(push): PENDING 行 [start, start+rows.length) を実データに差し替える（onViewportChange への応答）。
    * 塗り替え範囲が可視窓に重なる時だけ窓を再描画＝スクロール/選択/アクティブは不変。全 PENDING が埋まると dataComplete=true。
+   * @experimental
    */
   fillRows(start: number, rows: any[][] | Record<string, any>[]): void;
-  /** 遅延ロード: 全行がロード済みなら true。setRowCount で false、全 fillRows 完了で true に戻る。 */
+  /** 遅延ロード: 全行がロード済みなら true。setRowCount で false、全 fillRows 完了で true に戻る。 @experimental */
   readonly dataComplete: boolean;
   /** 1セルに書き込み（履歴あり・検証/onBeforeChange 経由）。force=true で readOnly 貫通。 */
   setValue(r: number, cOrKey: number | string, val: any, force?: boolean): void;
@@ -587,7 +628,7 @@ export declare class TssGrid {
   /** 複数セルをまとめて書き込み、1 undo にする。`c` は列 index か data キー。値コピー→再計算等の batch 書き込みに。 */
   setCells(cells: { r: number; c: number | string; value: any }[]): void;
   /** アクティブセルを編集モードにする（低レベル）。`value` 指定でその値から開始、`caretEnd` でキャレット末尾。読取専用は無視。 */
-  toEdit(value?: any, caretEnd?: boolean): void;
+  startEdit(value?: any, caretEnd?: boolean): void;
   /** アクティブセルを左上に、2次元配列を貼り付け（はみ出しは pasteOverflow ポリシー・1 undo）。 */
   pasteGrid(grid: any[][]): void;
 
@@ -616,12 +657,13 @@ export declare class TssGrid {
   setExtent(r: number, c: number): void;
   selectRect(r0: number, c0: number, r1: number, c1: number): void;
   selectRow(r: number): void;
-  selectCol(c: number): void;
+  /** 列を丸ごと選ぶ（c は列番号か data キー）。 */
+  selectColumn(c: number | string): void;
   selectAll(): void;
   /**
    * 指定行までスクロール（HTML の `#` アンカー相当・選択は変えない）。
    * `align` は `'start'`（既定＝その行を先頭＝sticky ヘッダ直下へ）/ `'center'` / `'end'` / `'nearest'`（可視ならそのまま）。
-   * 仮想（均一行高）でも非仮想（可変行高・実DOM測定）でも動く。範囲外の `r` は自動でクランプ。
+   * 仮想スクロールでも非仮想でも、行ごとに高さが違っても動く。範囲外の `r` は自動でクランプ。
    */
   scrollToRow(r: number, align?: 'start' | 'center' | 'end' | 'nearest'): void;
   /** 選択中の列インデックス（Ctrl+ヘッダクリックの飛び飛び選択に対応・昇順）。列選択モードでなければ `[]`。 */
@@ -630,22 +672,25 @@ export declare class TssGrid {
   getSelectedRows(): number[];
   /** 現在の選択範囲（矩形＋active/extent）を取得。 */
   getSelection(): { r0: number; c0: number; r1: number; c1: number; active: { r: number; c: number }; extent: { r: number; c: number } };
-  /** 現在の選択矩形 `{r0,c0,r1,c1}`（active↔extent の正規化）。 */
-  rectRange(): { r0: number; c0: number; r1: number; c1: number };
-  /** 飛び飛びの複数列をまとめて削除（高index側から。右クリック「N 列を削除」の実体）。 */
-  deleteColsSet(cols: number[]): void;
-  /** 飛び飛びの複数行をまとめて削除（高index側から。右クリック「N 行を削除」の実体）。 */
-  deleteRowsSet(rows: number[]): void;
+  /** 現在の選択矩形 `{r0,c0,r1,c1}`（active↔extent を小さい順に並べ直したもの）。 */
+  getSelectedRange(): SelectionRange;
 
   // ---- 行 / 列 構造 -------------------------------------------------------
   insertRow(ri: number, where?: 'above' | 'below'): void;
   /** count 行を1回の再描画・1つの undo コマンドで挿入（大量挿入を O(N) に）。maxRows 上限でクランプ。既定 count=1 は insertRow と等価。 */
   insertRows(ri: number, count?: number, where?: 'above' | 'below'): void;
+  /** r0〜r1 行を削除（r1 省略で1行）。 */
   deleteRows(r0: number, r1?: number): void;
+  /** 飛び飛びの行をまとめて削除（右クリック「N 行を削除」と同じ・1 undo・onBeforeStructureChange はまとめて1回）。 */
+  deleteRows(rows: number[]): void;
   /** 行 r の中身を空にする（行自体は残す・readOnly はスキップ・1 undo）。rowDelete の🗑を最後の1行で押した時の実体。 */
   clearRow(r: number): void;
-  insertCol(ci: number, where?: 'left' | 'right'): void;
-  deleteCols(c0: number, c1?: number): void;
+  /** 列を足す（ci の左か右）。 */
+  insertColumn(ci: number, where?: 'left' | 'right'): void;
+  /** c0〜c1 列を削除（c1 省略で1列）。 */
+  deleteColumns(c0: number, c1?: number): void;
+  /** 飛び飛びの列をまとめて削除（右クリック「N 列を削除」と同じ・1 undo・onBeforeStructureChange はまとめて1回）。 */
+  deleteColumns(cols: number[]): void;
   /** 1行を移動（Undo 対応）。 */
   moveRow(from: number, to: number): void;
   /** 複数行をまとめて移動（Undo 対応）。 */
@@ -658,24 +703,29 @@ export declare class TssGrid {
   toggleColumn(c: number | string): void;
   isColumnHidden(c: number | string): boolean;
   getHiddenColumns(): number[];
-  /** 列 c の定義（columns[c]）を取得（列の introspection 用）。 */
-  colCfg(c: number): ColumnDef;
-  /** 列 c の型（'text'|'dropdown'|'checkbox'|'date'|'time'|'number'）。 */
-  colType(c: number): string;
-  /** checkbox 列を全 ON/OFF（readOnly 行はスキップ・1 undo）。 */
-  setColumnChecked(c: number, flag: boolean): void;
-  setColWidth(c: number, px: number): void;
+  /** 列の定義（columns[c]・無ければ空のオブジェクト）。c は列番号か data キー。値は getColumn。 */
+  getColumnDef(c: number | string): ColumnDef;
+  /** 列の型（'text'|'dropdown'|'checkbox'|'date'|'time'|'number'）。c は列番号か data キー。 */
+  getColumnType(c: number | string): CellType;
+  /** checkbox 列を全 ON/OFF（readOnly 行はスキップ・1 undo）。c は列番号か data キー。 */
+  setColumnChecked(c: number | string, flag: boolean): void;
+  /** 列の幅(px)を変える（minWidth〜maxWidth に収める）。c は列番号か data キー。 */
+  setColumnWidth(c: number | string, px: number): void;
   /** 実際に描いている列幅（stretchH / flex の配分込み・隠し列は 0）。 */
   getColumnWidths(): number[];
   autoSizeColumn(c: number): void;
   autoSizeAllColumns(): void;
-  freezeCols(n: number): void;
+  /** 左から n 列を固定（frozenCols と同じ）。 */
+  freezeColumns(n: number): void;
+  /** 上から n 行を固定（frozenRows と同じ）。 */
   freezeRows(n: number): void;
   setRowHeight(r: number, px: number): void;
 
   // ---- セル状態 / 検証 ----------------------------------------------------
-  setAlignment(align: string, range?: SelectionRange): void;
-  getAlignment(r: number, c: number): string;
+  /** 整列を変える（range 省略で今の選択範囲・Undo なし）。横か縦の1つ、{h, v} で両方、'reset' で列の既定に戻す。 */
+  setAlignment(align: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'reset' | { h?: 'left' | 'center' | 'right'; v?: 'top' | 'middle' | 'bottom' }, range?: SelectionRange): void;
+  /** セルの整列（セルに付けたもの > 列の align / valign。無ければ null）。 */
+  getAlignment(r: number, c: number): { h: 'left' | 'center' | 'right' | null; v: 'top' | 'middle' | 'bottom' | null };
   setCellReadOnly(flag: boolean, range?: SelectionRange): void;
   /** 今の全セルを検証し、NG を一覧で返す（保存前チェック等）。 */
   getInvalidCells(): Rejection[];
@@ -711,9 +761,11 @@ export declare class TssGrid {
   destroy(): void;
 
   // ---- 拡張 ---------------------------------------------------------------
-  addShortcut(s: { name: string; keys: string; handler: (grid: TssGrid, e: KeyboardEvent) => void }): void;
+  addShortcut(s: Shortcut): void;
   removeShortcut(name: string): void;
-  usePlugin(plugin: ((grid: TssGrid, opts?: any) => any) | string, opts?: any): any;
+  usePlugin(plugin: TssGridPlugin, opts?: any): any;
+  /** プラグインを名前で登録（plugins: ['名前'] / usePlugin('名前') で使える）。 */
+  static registerPlugin(name: string, factory: TssGridPlugin): void;
   /** この表の色のテーマを変える（null で外す）。テーマを付けると選択中・hover・アイコン・小窓の色が元の色から自動になる。 */
   setTheme(theme: string | TssTheme | null): this;
   /** ページ全体（html）の色のテーマを変える（null で外す）。表の外に開く小窓（カレンダー・プルダウン等）にも届く。el を渡すとその要素に。 */
@@ -729,6 +781,14 @@ export declare class TssGrid {
   buildTable(): void;
   /** セルの DOM 要素を返す（低レベル・内部DOM構造に依存）。結合セルはアンカーに解決。 */
   cellEl(r: number, c: number): HTMLTableCellElement | null;
+  /** 表の外側の要素（.tssgrid・低レベル）。 */
+  readonly root: HTMLElement;
+  /** スクロールする枠（.tg-wrap・低レベル）。 */
+  readonly wrap: HTMLElement;
+  /** 表そのもの（table.tg-table・低レベル）。 */
+  readonly table: HTMLTableElement;
+  /** 今の編集欄（1行の input か複数行の textarea・低レベル）。 */
+  readonly editor: HTMLInputElement | HTMLTextAreaElement;
 
   /** 遅延ロード: 未取得行を表す sentinel。setRowCount が未取得ぶんを data[r] に入れ、fillRows で実データへ差し替える。 */
   static readonly PENDING: unique symbol;
@@ -745,9 +805,13 @@ export declare class TssGrid {
 
   /** HTML エスケープ（`&` `<` `>` `"` `'`）。`format` で HTML/属性を組む時などに（属性値も安全）。 */
   static esc(s: any): string;
-
-  [k: string]: any;
+  // ※ 任意キーの受け皿（[k: string]: any）は 0.2.0 で外した＝メソッド名の書き間違い（getColumDef 等）を型エラーで気づけるように。
+  //   内部の物に触る時は `(grid as any)._xxx` と書く（内部は予告なく変わる）。
 }
+
+/** new したあとに代入して差し替えられるコールバック（`grid.onAfterChange = …`）。オプションの on〜 と同じ形。 */
+export type TssGridCallbacks = { [K in keyof TssGridOptions as K extends `on${string}` ? K : never]: TssGridOptions[K] | null };
+export interface TssGrid extends TssGridCallbacks {}
 
 // グローバル（<script> 読み込み時の window.TssGrid / window.HistoryManager）にも型を付ける。
 declare global {

@@ -11,7 +11,7 @@
  *
  *  TssGrid のオプションは全部そのまま属性に書ける（:max-rows / :maxRows どちらも可・@after-change = onAfterChange）。
  *  :options="{…}" でまとめて渡すこともできる（属性が優先）。class / style は外側の div に付く。
- *  後から変えて効くもの: data（参照が変わったら setData）・columns（setColumns）・read-only（setReadOnly）。
+ *  後から変えて効くもの: data（参照が変わったら setData）・columns（setColumns）・column-defaults（setColumnDefaults）・read-only（setReadOnly）。
  *  それ以外は生成時の値（変えたい時は :key で作り直す）。on* は呼ばれた時の最新を呼ぶ。
  *
  *  注意: data は参照が変わった時だけ setData（毎回新配列はリセット＝カーソルが飛ぶ）。頻繁な更新は grid の命令APIで。
@@ -33,7 +33,7 @@
     inheritAttrs: false,   // オプション属性を div に付けない（class / style だけ div へ手で渡す）
     props: {
       // 後から変わった時に反映するものだけプロップとして宣言（変更を監視するため）。その他のオプションは属性で受ける。
-      columns: Array, data: Array, options: Object,
+      columns: Array, columnDefaults: Object, data: Array, options: Object,
       readOnly: { type: Boolean, default: undefined },
     },
     setup: function (props, ctx) {
@@ -58,6 +58,7 @@
         if (props.options) for (k in props.options) o[k] = props.options[k];
         var a = attrOpts(); for (k in a) o[k] = a[k];
         if (props.columns !== undefined) o.columns = props.columns;
+        if (props.columnDefaults !== undefined) o.columnDefaults = props.columnDefaults;
         if (props.data !== undefined) o.data = props.data;
         if (props.readOnly !== undefined) o.readOnly = props.readOnly;
         return o;
@@ -65,6 +66,7 @@
       Vue.onMounted(function () { grid = new TssGrid(el.value, buildOptions()); });
       Vue.onBeforeUnmount(function () { if (grid) { try { grid.destroy(); } catch (e) {} grid = null; } });
       // 後から変わったら反映（参照が変わった時だけ）。列→データの順（同時に変わったら新しい列でデータを入れる）
+      Vue.watch(function () { return props.columnDefaults; }, function (d) { if (grid) grid.setColumnDefaults(d || null); }, { flush: 'pre' });   // 列より先
       Vue.watch(function () { return props.columns; }, function (cols) {
         if (!grid || cols == null) return;
         var hd = ctx.attrs.headers; grid.setColumns(cols, hd);

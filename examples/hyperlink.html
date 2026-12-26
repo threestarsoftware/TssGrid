@@ -77,7 +77,7 @@
       // href 無し span＝SPA クリック（ホストが data-id を拾って遷移）。編集可＝入れると「生の名前」が出る。
       { data: 'name', html: true, format: TssHyperlink({
           url: () => null,
-          className: (v, { r }) => members[r].id == null ? '' : 'tss-link',   // 未保存行はリンクにしない
+          className: (v, { r }) => members[r].id == null ? '' : 'tg-link',   // 未保存行はリンクにしない
           attrs: (v, { r }) => ({ 'data-id': members[r].id }),                // null は出ない
         }) },
       // 本物リンク（サイト内相対パスを id から生成・値は名前の文字だけ）

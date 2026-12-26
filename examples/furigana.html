@@ -45,7 +45,7 @@
       { data: 'dept', title: '部署', width: 200, type: 'dropdown', options: ['営業部', '開発部', '総務部', '経理部'] },
     ],
     // 氏名(name) を入力すると読みを kana へ（カタカナ）。ひらがなにしたいなら katakana:false。
-    plugins: [TssFurigana({ source: 'name', target: 'kana', katakana: true })],
+    plugins: [TssFurigana.plugin({ source: 'name', target: 'kana', katakana: true })],
     data: [
       { name: '高橋 健太', kana: 'タカハシ ケンタ', dept: '開発部' },   // 既存行は手入力済みの例（自動では取れない）
       { name: '', kana: '', dept: '' },

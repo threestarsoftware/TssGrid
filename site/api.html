@@ -88,7 +88,7 @@
 <h1>API リファレンス</h1>
 <p class="lead">公開API（オプション・イベント・メソッド）の一覧。<b><code>src/tssgrid.d.ts</code> を正本に自動生成</b>しています。使い方・サンプルは <a href="docs.html">ドキュメント（ガイド）</a> をどうぞ。</p>
 <h2 id="options">グリッド オプション</h2>
-<p>89 項目（<code>new TssGrid(el, options)</code>）。</p>
+<p>88 項目（<code>new TssGrid(el, options)</code>）。</p>
 <table>
 <thead><tr><th>オプション</th><th>型</th><th>説明</th></tr></thead>
 <tbody>
@@ -96,7 +96,7 @@
 <tr><td><code>data</code></td><td><code class="ty">any[][] | Record&lt;string, any&gt;[]</code></td><td>初期データ。2次元配列 or オブジェクト配列。</td></tr>
 <tr><td><code>history</code></td><td><code class="ty">HistoryManager</code></td><td>渡すと複数グリッドで Undo を共有。</td></tr>
 <tr><td><code>name</code></td><td><code class="ty">string</code></td><td></td></tr>
-<tr><td><code>showDump</code></td><td><code class="ty">boolean</code></td><td></td></tr>
+<tr><td><code>showDump</code></td><td><code class="ty">boolean</code></td><td>表の下にデータの中身を出す（開発時の確認用）。</td></tr>
 <tr><td><code>enterMoves</code></td><td><code class="ty">MoveDir</code></td><td>Enter 確定後の移動方向（既定 'down'）。Shift で逆。実行時に書換可。</td></tr>
 <tr><td><code>tabMoves</code></td><td><code class="ty">MoveDir</code></td><td>Tab 確定後の移動方向（既定 'right'）。Shift で逆。実行時に書換可。</td></tr>
 <tr><td><code>pickMoves</code></td><td><code class="ty">boolean</code></td><td>一覧をクリックして選んだ時も enterMoves の向きへ進む（プルダウン・TssCascade・TssCombo・TssCalendar・TssTime の「決定」など、部品の commit 全部）。既定 false＝そのセルに残る。
@@ -104,9 +104,10 @@
 <tr><td><code>initialCell</code></td><td><code class="ty">[number, number] | { r: number; c: number | string }</code></td><td></td></tr>
 <tr><td><code>nextCell</code></td><td><code class="ty">(a: { r: number; c: number; key: string; shift: boolean }) =&gt; { r: number; c: number } | null</code></td><td>入力フロー制御。Enter/Tab の移動先を上書き（null で既定方向）。入力セルだけ巡回できる。</td></tr>
 <tr><td><code>columns</code></td><td><code class="ty">ColumnDef[]</code></td><td></td></tr>
-<tr><td><code>cellClass</code></td><td><code class="ty">(r: number, c: number, value: any, row: any[], src: any) =&gt; ClassValue</code></td><td>表全体の条件付きクラス（全セルで呼ばれる）。**引数は `(r, c, value, row, src)`**（先頭が行/列番号・列版と順序が違う）。
-`row`=その行の値配列, `src`=元レコード（object モード時・非表示フィールドも見える）。行に色を付けたいなら `rowClass` の方が簡単。</td></tr>
-<tr><td><code>cellStyle</code></td><td><code class="ty">(r: number, c: number, value: any, row: any[], src: any) =&gt; StyleValue</code></td><td>表全体のセル単位インラインスタイル。**引数は `(r, c, value, row, src)`**。返り値は CSS オブジェクト or 文字列。</td></tr>
+<tr><td><code>columnDefaults</code></td><td><code class="ty">ColumnDefaults</code></td><td>全列の既定。ここに書いた列の設定は全部の列に効く（列に同じ設定があれば列が勝つ）。data・title・hidden は列ごとの物なので効かない。
+例: 全セルの条件付き書式 `columnDefaults: { cellClass: (v, { r, c }) =&gt; c === 0 ? 'lbl' : '' }`（引数は列の cellClass と同じ）。
+作る時の値を写して使う（後からこのオブジェクトを書き換えても効かない＝変える時は setColumnDefaults に新しい既定を渡す）。
+0.1.x の表全体の cellClass / cellStyle（引数が (r, c, value, row, src)）はこれに変わった。</td></tr>
 <tr><td><code>rowClass</code></td><td><code class="ty">(r: number, row: any[], src: any) =&gt; ClassValue</code></td><td>行ごとに `&lt;tr&gt;` へ付与する CSS クラス（**行に色を付けるならこれ**）。`(r, row, src)` で呼ばれ、文字列/配列を返す。
 編集でセルが再描画されると即追従。CSS は `.tssgrid tr.クラス &gt; td { … }` のように行単位で当てる。</td></tr>
 <tr><td><code>invalidMode</code></td><td><code class="ty">'revert' | 'keep'</code></td><td>検証NG時。'revert'=元に戻す / 'keep'=赤く警告して残す。</td></tr>
@@ -121,7 +122,7 @@
 <tr><td><code>minColWidth</code></td><td><code class="ty">number</code></td><td></td></tr>
 <tr><td><code>minRowHeight</code></td><td><code class="ty">number</code></td><td></td></tr>
 <tr><td><code>resizeMode</code></td><td><code class="ty">'preview' | 'live'</code></td><td></td></tr>
-<tr><td><code>frozenCols</code></td><td><code class="ty">number</code></td><td>左から固定する列数。freezeCols(n) でも変更可。</td></tr>
+<tr><td><code>frozenCols</code></td><td><code class="ty">number</code></td><td>左から固定する列数。freezeColumns(n) でも変更可。</td></tr>
 <tr><td><code>frozenRows</code></td><td><code class="ty">number</code></td><td>上から固定する行数。freezeRows(n) でも変更可。frozenCols 併用で四隅固定。</td></tr>
 <tr><td><code>nestedHeaders</code></td><td><code class="ty">Array&lt;Array&lt;string | { label: string; colspan?: number }&gt;&gt;</code></td><td>ヘッダ結合（複数段見出し）。最下段がリーフ＝実列。</td></tr>
 <tr><td><code>width</code></td><td><code class="ty">number | string</code></td><td></td></tr>
@@ -143,8 +144,8 @@
 minRows&gt;1 のロック時は下限で🗑 を無効表示（削除もクリアもしない）。allowDeleteRows:false なら列ごと出さない。
 getRows/getData/toCSV・列インデックス・列選択/リサイズ/reorder の対象外。</td></tr>
 <tr><td><code>rowDeleteWidth</code></td><td><code class="ty">number</code></td><td>削除列の幅(px)。既定 36。</td></tr>
-<tr><td><code>virtual</code></td><td><code class="ty">boolean | { buffer?: number }</code></td><td>仮想スクロール（固定行高ウィンドウイング）。大量行を可視窓だけ描画。true か { buffer:窓上下バッファ行数(既定6) }。
-制約(v1): 行高一定／固定行列・折り返し・セル結合は非対応（指定時は自動無効化）。</td></tr>
+<tr><td><code>virtual</code></td><td><code class="ty">boolean | { buffer?: number }</code></td><td>仮想スクロール（ウィンドウイング）。大量行を可視窓だけ描画。true か { buffer:窓上下バッファ行数(既定6) }。
+行ごとの高さ（rowHeights・setRowHeight）は使える。固定行列・折り返し・セル結合は非対応（指定時は自動無効化）。</td></tr>
 <tr><td><code>colHeaders</code></td><td><code class="ty">boolean</code></td><td></td></tr>
 <tr><td><code>hiddenColumns</code></td><td><code class="ty">(number | string)[]</code></td><td>初期で隠す列（番号か data キー）。列定義の `columns[c].hidden: true` でも可。</td></tr>
 <tr><td><code>wordWrap</code></td><td><code class="ty">boolean</code></td><td></td></tr>
@@ -196,12 +197,12 @@ setData([]) で0件にした時も同じ。minRows / minSpareRows を指定し�
 <tr><td><code>allowDeleteRows</code></td><td><code class="ty">boolean</code></td><td></td></tr>
 <tr><td><code>allowInsertCols</code></td><td><code class="ty">boolean</code></td><td></td></tr>
 <tr><td><code>allowDeleteCols</code></td><td><code class="ty">boolean</code></td><td></td></tr>
-<tr><td><code>shortcuts</code></td><td><code class="ty">any[]</code></td><td></td></tr>
+<tr><td><code>shortcuts</code></td><td><code class="ty">Shortcut[]</code></td><td>独自のショートカット（addShortcut と同じ形の配列）。</td></tr>
 <tr><td><code>dateShortcuts</code></td><td><code class="ty">boolean</code></td><td>組込ショートカット Ctrl+;（今日）/ Ctrl+:（現在時刻）を有効化（既定 true）。</td></tr>
 <tr><td><code>fillShortcuts</code></td><td><code class="ty">boolean</code></td><td>組込ショートカット Ctrl+D（上をコピー=fill down）/ Ctrl+R（左をコピー=fill right）を有効化（既定 true）。</td></tr>
 <tr><td><code>todayFormat</code></td><td><code class="ty">string | ((d: Date) =&gt; string)</code></td><td>Ctrl+; が「date 型でない列」に入れる日付形式（既定 'YYYY-MM-DD'）。トークン YYYY/MM/DD、または (d:Date)=&gt;string。date 列は列の仕組み（ISO 保存＋列 format 表示）に従う。</td></tr>
 <tr><td><code>nowFormat</code></td><td><code class="ty">string | ((d: Date) =&gt; string)</code></td><td>Ctrl+: が「time 型でない列」に入れる時刻形式（既定 'HH:MM'）。トークン HH/mm、または (d:Date)=&gt;string。time 列は 'HH:MM' 保存。</td></tr>
-<tr><td><code>plugins</code></td><td><code class="ty">any[]</code></td><td>プラグイン（関数 or 登録名）。init(grid) で初期化。</td></tr>
+<tr><td><code>plugins</code></td><td><code class="ty">TssGridPlugin[]</code></td><td>プラグイン（関数・init を持つオブジェクト・registerPlugin で登録した名前）。表を作り終えてから順に初期化。</td></tr>
 </tbody>
 </table>
 <h2 id="events">イベント / コールバック</h2>
@@ -225,8 +226,8 @@ setData([]) で0件にした時も同じ。minRows / minSpareRows を指定し�
 <tr><td><code>onAfterCopy</code></td><td><code class="ty">(data: string[][], info: { range: SelectionRange; cut: boolean }) =&gt; void</code></td><td></td></tr>
 <tr><td><code>onBeforeStructureChange</code></td><td><code class="ty">(info: StructureInfo) =&gt; boolean | void</code></td><td></td></tr>
 <tr><td><code>onStructureChange</code></td><td><code class="ty">(info: StructureInfo) =&gt; void</code></td><td></td></tr>
-<tr><td><code>onViewportChange</code></td><td><code class="ty">(start: number, end: number) =&gt; void</code></td><td>遅延ロード(push): 描画窓が変わった時に呼ぶ (start,end)。未取得(PENDING)行を fillRows で埋めるトリガ。</td></tr>
-<tr><td><code>onSortFilterChange</code></td><td><code class="ty">(state: { type: 'sort' | 'filter'; sort?: any; filter?: any }) =&gt; void</code></td><td>遅延ロード(push): dataComplete=false で sort/filter 要求が来た時に呼ぶ。エンジンはローカル計算せず、これで通知＋パージ＝プラグインがサーバ側で並替/絞込して setRowCount+fillRows し直す。</td></tr>
+<tr><td><code>onViewportChange</code></td><td><code class="ty">(start: number, end: number) =&gt; void</code></td><td>【実験的】遅延ロード(push): 描画窓が変わった時に呼ぶ (start,end)。未取得(PENDING)行を fillRows で埋めるトリガ。</td></tr>
+<tr><td><code>onSortFilterChange</code></td><td><code class="ty">(state: { type: 'sort' | 'filter'; sort?: any; filter?: any }) =&gt; void</code></td><td>【実験的】遅延ロード(push): dataComplete=false で sort/filter 要求が来た時に呼ぶ。エンジンはローカル計算せず、これで通知＋パージ＝プラグインがサーバ側で並替/絞込して setRowCount+fillRows し直す。</td></tr>
 <tr><td><code>onBeforeAutofill</code></td><td><code class="ty">(src: SelectionRange, target: SelectionRange) =&gt; boolean | void</code></td><td></td></tr>
 <tr><td><code>onAfterAutofill</code></td><td><code class="ty">(src: SelectionRange, target: SelectionRange) =&gt; void</code></td><td></td></tr>
 <tr><td><code>onBeforeKeyDown</code></td><td><code class="ty">(e: KeyboardEvent) =&gt; boolean | void</code></td><td></td></tr>
@@ -264,6 +265,7 @@ flex 列が全部 maxWidth に当たって余った幅は、stretchH があれ�
 <tr><td><code>align</code></td><td><code class="ty">'left' | 'center' | 'right'</code></td><td>列既定の水平/垂直整列。</td></tr>
 <tr><td><code>valign</code></td><td><code class="ty">'top' | 'middle' | 'bottom'</code></td><td></td></tr>
 <tr><td><code>readOnly</code></td><td><code class="ty">boolean | ((value: any, cell: CellCoord) =&gt; boolean)</code></td><td>列単位の読み取り専用。関数でセル単位判定も可。</td></tr>
+<tr><td><code>hidePickerOnReadOnly</code></td><td><code class="ty">boolean</code></td><td>読み取り専用のセルでピッカー▾/アイコンを消す（表全体の `hidePickerOnReadOnly` の列版）。</td></tr>
 <tr><td><code>skipNav</code></td><td><code class="ty">boolean</code></td><td>矢印（←→）・Tab・Enter の左右の移動でこの列を飛ばす（クリックでは選べる）。左に固定した見出しの列（日・曜など）に。</td></tr>
 <tr><td><code>validator</code></td><td><code class="ty">(value: any, cell: CellCoord) =&gt; ValidatorResult</code></td><td>入力検証。編集/貼付/フィルの全経路に効く。</td></tr>
 <tr><td><code>editor</code></td><td><code class="ty">EditorDef | (() =&gt; EditorDef)</code></td><td>カスタム編集UI（薄いオブジェクト契約 or それを返す関数）。</td></tr>
@@ -283,7 +285,7 @@ html:true 併用でセル内にボタン/アイコン等の HTML を描ける（
 <tr><td><code>thousands</code></td><td><code class="ty">boolean</code></td><td>数値型: 千区切り表示。</td></tr>
 <tr><td><code>prefix</code></td><td><code class="ty">string</code></td><td>数値型: 接頭辞（例 '¥'）。</td></tr>
 <tr><td><code>cellClass</code></td><td><code class="ty">(value: any, cell: CellClassCtx) =&gt; ClassValue</code></td><td>値/行を見てセルに付与する CSS クラス（条件付き書式）。**引数は `(value, { r, c, row, src })`**（第1引数がそのセルの値）。
-＊表全体版は `TssGridOptions.cellClass`（引数順が違う: `(r, c, value, row, src)`）。</td></tr>
+全部の列に効かせるなら `columnDefaults.cellClass`（同じ形）。</td></tr>
 <tr><td><code>cellStyle</code></td><td><code class="ty">(value: any, cell: CellClassCtx) =&gt; StyleValue</code></td><td>セル単位のインラインスタイル（連続色・データバー等）。**引数は `(value, { r, c, row, src })`**。</td></tr>
 <tr><td><code>html</code></td><td><code class="ty">boolean</code></td><td>true で表示だけ生HTML（値はテキスト保存のまま）。</td></tr>
 <tr><td><code>wordWrap</code></td><td><code class="ty">boolean</code></td><td>列単位の折り返し。</td></tr>
@@ -310,7 +312,7 @@ false＝塗らない／true＝チェックの列でも塗る。読み取り専�
 </tbody>
 </table>
 <h2 id="methods">メソッド</h2>
-<p>公開メソッド 94 個。インスタンス <code>grid.xxx(...)</code> で呼べます。</p>
+<p>公開メソッド 96 個。インスタンス <code>grid.xxx(...)</code> で呼べます。</p>
 <h3 id="m-0">データ</h3>
 <div class="api-list">
 <div class="api-m"><code class="sig">getData(): any[][]</code><p>全データを2次元配列で取得（コピー）。</p></div>
@@ -318,27 +320,30 @@ false＝塗らない／true＝チェックの列でも塗る。読み取り専�
 `{ typed: true }` で number 列→数値（空欄は null・数にならない値は文字列のまま）、checkbox 列→true/false にして返す（表の値は変えない）。</p></div>
 <div class="api-m"><code class="sig">getRow(r: number, opts?: GetRowsOptions): Record&lt;string, any&gt;</code><p>r 行目をオブジェクトで取得（`{ typed: true }` は getRows と同じ）。</p></div>
 <div class="api-m"><code class="sig">getColumn(cOrKey: number | string): any[] | undefined</code><p>列を縦に取得（index か data キー）。</p></div>
-<div class="api-m"><code class="sig">getColumns(): any[][]</code><p>全列を配列の配列で取得。</p></div>
+<div class="api-m"><code class="sig">getColumns(): Record&lt;string, any[]&gt;</code><p>全列を「列ごとの値の配列」で取得（getRows の列方向版）。キーは data キー（無ければ見出し）。列の定義は `columns` / `getColumnDef`。</p></div>
 <div class="api-m"><code class="sig">getValue(r: number, cOrKey: number | string): any</code><p>1セルの値を取得（c は index か data キー）。</p></div>
-<div class="api-m"><code class="sig">setData(rows: any[][] | Record&lt;string, any&gt;[], opts?: { original?: (any[] | Record&lt;string, any&gt; | null)[] }): void</code><p>opts.original: rows[i] の元の値（null＝足した行）。trackChanges 時、まだ保存していない直しを持ったまま入れ直す。履歴・onAfterChange は動かない</p></div>
+<div class="api-m"><code class="sig">setData(rows: any[][] | Record&lt;string, any&gt;[], opts?: { original?: (any[] | Record&lt;string, any&gt; | null)[] }): void</code><p>データを差し替え（履歴・フィルタ・整列状態はリセット）。
+opts.original: rows[i] の元の値（null＝足した行）。trackChanges 時、まだ保存していない直しを持ったまま入れ直す。履歴・onAfterChange は動かない</p></div>
 <div class="api-m"><code class="sig">setColumns(columns: ColumnDef[], headers?: (string | { label?: string })[]): void</code><p>実行時に列定義を差し替える（Vue の `:columns` 変更等）。`headers` 省略時は columns から再導出。
-object モードは元レコード(`_src`)から新 columns で再展開、配列モードは各行を新 COLS に詰める。
+object モードは元レコード(`_src`)から新 columns で再展開、配列モードは各行を新しい列数に詰める。
 列構造が変わるので整列/セル単位 readOnly はクリア、frozen/選択は範囲内へクランプ。</p></div>
+<div class="api-m"><code class="sig">setColumnDefaults(defaults: ColumnDefaults | null): void</code><p>全列の既定（columnDefaults）を後から差し替える（null で外す・表を描き直す）。渡した値を写して使う。
+列幅（width）はここでは変わらない（作る時・setColumns の時に決まる。変えるなら setColumnWidth）。</p></div>
 <div class="api-m"><code class="sig">setReadOnly(flag: boolean): void</code><p>グリッド全体の読み取り専用を実行時に切替（Vue の `:readonly` 等）。</p></div>
 <div class="api-m"><code class="sig">setTouchSelect(v: boolean | 'both' | 'vertical' | 'horizontal', edge?: 'keep' | 'hide'): void</code><p>タッチの範囲選択ハンドルを実行時に切替（`touchSelect` と同じ値。第2引数で `touchSelectEdge` も切替）。</p></div>
-<div class="api-m"><code class="sig">appendRows(rows: any[][] | Record&lt;string, any&gt;[], opts?: { keepScroll?: boolean; noHistory?: boolean }): void</code><p>背景で"育てる"追記（progressive）。data 末尾へ rows を足し、可視窓＋スペーサだけ再描画する。
+<div class="api-m"><code class="sig">appendRows(rows: any[][] | Record&lt;string, any&gt;[], opts?: { keepScroll?: boolean; noHistory?: boolean }): void</code><p>【実験的】背景で"育てる"追記（progressive）。data 末尾へ rows を足し、可視窓＋スペーサだけ再描画する。
 buildTable 全再描画をせず、スクロール位置・アクティブセル・フォーカス・選択・編集中のエディタと値を保ち、履歴にも積まない。
 「先頭ページを描く→残りを idle で appendRows」して first-paint を早める土台（既存の setData/insertRows 経路は不変）。
 rows は現在のデータと同形（オブジェクトモードはオブジェクト配列／配列モードは行配列）。</p></div>
-<div class="api-m"><code class="sig">setRowCount(total: number): void</code><p>遅延ロード(push・on-demand)。総行数を total に確保し、未取得ぶんを PENDING 行で埋める（virtual 前提）。
+<div class="api-m"><code class="sig">setRowCount(total: number): void</code><p>【実験的】遅延ロード(push・on-demand)。総行数を total に確保し、未取得ぶんを PENDING 行で埋める（virtual 前提）。
 dataComplete=false になり、この間 minSpareRows は自動無効。onViewportChange で「今要る範囲」を受け fillRows で埋める流れ。
 setData で解除。AG Grid の Infinite Row Model 相当を push プリミティブで。</p></div>
-<div class="api-m"><code class="sig">fillRows(start: number, rows: any[][] | Record&lt;string, any&gt;[]): void</code><p>遅延ロード(push): PENDING 行 [start, start+rows.length) を実データに差し替える（onViewportChange への応答）。
+<div class="api-m"><code class="sig">fillRows(start: number, rows: any[][] | Record&lt;string, any&gt;[]): void</code><p>【実験的】遅延ロード(push): PENDING 行 [start, start+rows.length) を実データに差し替える（onViewportChange への応答）。
 塗り替え範囲が可視窓に重なる時だけ窓を再描画＝スクロール/選択/アクティブは不変。全 PENDING が埋まると dataComplete=true。</p></div>
 <div class="api-m"><code class="sig">setValue(r: number, cOrKey: number | string, val: any, force?: boolean): void</code><p>1セルに書き込み（履歴あり・検証/onBeforeChange 経由）。force=true で readOnly 貫通。</p></div>
 <div class="api-m"><code class="sig">setValueRaw(r: number, cOrKey: number | string, val: any): void</code><p>履歴に積まず・検証も通さず直接書き込み（計算列など派生値用。readOnly 貫通）。</p></div>
 <div class="api-m"><code class="sig">setCells(cells: { r: number; c: number | string; value: any }[]): void</code><p>複数セルをまとめて書き込み、1 undo にする。`c` は列 index か data キー。値コピー→再計算等の batch 書き込みに。</p></div>
-<div class="api-m"><code class="sig">toEdit(value?: any, caretEnd?: boolean): void</code><p>アクティブセルを編集モードにする（低レベル）。`value` 指定でその値から開始、`caretEnd` でキャレット末尾。読取専用は無視。</p></div>
+<div class="api-m"><code class="sig">startEdit(value?: any, caretEnd?: boolean): void</code><p>アクティブセルを編集モードにする（低レベル）。`value` 指定でその値から開始、`caretEnd` でキャレット末尾。読取専用は無視。</p></div>
 <div class="api-m"><code class="sig">pasteGrid(grid: any[][]): void</code><p>アクティブセルを左上に、2次元配列を貼り付け（はみ出しは pasteOverflow ポリシー・1 undo）。</p></div>
 </div>
 <h3 id="m-1">並べ替え / フィルタ</h3>
@@ -360,26 +365,26 @@ minSpareRows の末尾の空の入力行は条件に関係なく残る（絞り�
 <div class="api-m"><code class="sig">setExtent(r: number, c: number): void</code></div>
 <div class="api-m"><code class="sig">selectRect(r0: number, c0: number, r1: number, c1: number): void</code></div>
 <div class="api-m"><code class="sig">selectRow(r: number): void</code></div>
-<div class="api-m"><code class="sig">selectCol(c: number): void</code></div>
+<div class="api-m"><code class="sig">selectColumn(c: number | string): void</code><p>列を丸ごと選ぶ（c は列番号か data キー）。</p></div>
 <div class="api-m"><code class="sig">selectAll(): void</code></div>
 <div class="api-m"><code class="sig">scrollToRow(r: number, align?: 'start' | 'center' | 'end' | 'nearest'): void</code><p>指定行までスクロール（HTML の `#` アンカー相当・選択は変えない）。
 `align` は `'start'`（既定＝その行を先頭＝sticky ヘッダ直下へ）/ `'center'` / `'end'` / `'nearest'`（可視ならそのまま）。
-仮想（均一行高）でも非仮想（可変行高・実DOM測定）でも動く。範囲外の `r` は自動でクランプ。</p></div>
+仮想スクロールでも非仮想でも、行ごとに高さが違っても動く。範囲外の `r` は自動でクランプ。</p></div>
 <div class="api-m"><code class="sig">getSelectedColumns(): number[]</code><p>選択中の列インデックス（Ctrl+ヘッダクリックの飛び飛び選択に対応・昇順）。列選択モードでなければ `[]`。</p></div>
 <div class="api-m"><code class="sig">getSelectedRows(): number[]</code><p>選択中の行インデックス（Ctrl+行ヘッダクリックの飛び飛び選択に対応・昇順）。行選択モードでなければ `[]`。</p></div>
 <div class="api-m"><code class="sig">getSelection(): { r0: number; c0: number; r1: number; c1: number; active: { r: number; c: number }; extent: { r: number; c: number } }</code><p>現在の選択範囲（矩形＋active/extent）を取得。</p></div>
-<div class="api-m"><code class="sig">rectRange(): { r0: number; c0: number; r1: number; c1: number }</code><p>現在の選択矩形 `{r0,c0,r1,c1}`（active↔extent の正規化）。</p></div>
-<div class="api-m"><code class="sig">deleteColsSet(cols: number[]): void</code><p>飛び飛びの複数列をまとめて削除（高index側から。右クリック「N 列を削除」の実体）。</p></div>
-<div class="api-m"><code class="sig">deleteRowsSet(rows: number[]): void</code><p>飛び飛びの複数行をまとめて削除（高index側から。右クリック「N 行を削除」の実体）。</p></div>
+<div class="api-m"><code class="sig">getSelectedRange(): SelectionRange</code><p>現在の選択矩形 `{r0,c0,r1,c1}`（active↔extent を小さい順に並べ直したもの）。</p></div>
 </div>
 <h3 id="m-3">行 / 列 構造</h3>
 <div class="api-list">
 <div class="api-m"><code class="sig">insertRow(ri: number, where?: 'above' | 'below'): void</code></div>
 <div class="api-m"><code class="sig">insertRows(ri: number, count?: number, where?: 'above' | 'below'): void</code><p>count 行を1回の再描画・1つの undo コマンドで挿入（大量挿入を O(N) に）。maxRows 上限でクランプ。既定 count=1 は insertRow と等価。</p></div>
-<div class="api-m"><code class="sig">deleteRows(r0: number, r1?: number): void</code></div>
+<div class="api-m"><code class="sig">deleteRows(r0: number, r1?: number): void</code><p>r0〜r1 行を削除（r1 省略で1行）。</p></div>
+<div class="api-m"><code class="sig">deleteRows(rows: number[]): void</code><p>飛び飛びの行をまとめて削除（右クリック「N 行を削除」と同じ・1 undo・onBeforeStructureChange はまとめて1回）。</p></div>
 <div class="api-m"><code class="sig">clearRow(r: number): void</code><p>行 r の中身を空にする（行自体は残す・readOnly はスキップ・1 undo）。rowDelete の🗑を最後の1行で押した時の実体。</p></div>
-<div class="api-m"><code class="sig">insertCol(ci: number, where?: 'left' | 'right'): void</code></div>
-<div class="api-m"><code class="sig">deleteCols(c0: number, c1?: number): void</code></div>
+<div class="api-m"><code class="sig">insertColumn(ci: number, where?: 'left' | 'right'): void</code><p>列を足す（ci の左か右）。</p></div>
+<div class="api-m"><code class="sig">deleteColumns(c0: number, c1?: number): void</code><p>c0〜c1 列を削除（c1 省略で1列）。</p></div>
+<div class="api-m"><code class="sig">deleteColumns(cols: number[]): void</code><p>飛び飛びの列をまとめて削除（右クリック「N 列を削除」と同じ・1 undo・onBeforeStructureChange はまとめて1回）。</p></div>
 <div class="api-m"><code class="sig">moveRow(from: number, to: number): void</code><p>1行を移動（Undo 対応）。</p></div>
 <div class="api-m"><code class="sig">moveRows(r0: number, r1: number, to: number): void</code><p>複数行をまとめて移動（Undo 対応）。</p></div>
 </div>
@@ -390,21 +395,21 @@ minSpareRows の末尾の空の入力行は条件に関係なく残る（絞り�
 <div class="api-m"><code class="sig">toggleColumn(c: number | string): void</code></div>
 <div class="api-m"><code class="sig">isColumnHidden(c: number | string): boolean</code></div>
 <div class="api-m"><code class="sig">getHiddenColumns(): number[]</code></div>
-<div class="api-m"><code class="sig">colCfg(c: number): ColumnDef</code><p>列 c の定義（columns[c]）を取得（列の introspection 用）。</p></div>
-<div class="api-m"><code class="sig">colType(c: number): string</code><p>列 c の型（'text'|'dropdown'|'checkbox'|'date'|'time'|'number'）。</p></div>
-<div class="api-m"><code class="sig">setColumnChecked(c: number, flag: boolean): void</code><p>checkbox 列を全 ON/OFF（readOnly 行はスキップ・1 undo）。</p></div>
-<div class="api-m"><code class="sig">setColWidth(c: number, px: number): void</code></div>
+<div class="api-m"><code class="sig">getColumnDef(c: number | string): ColumnDef</code><p>列の定義（columns[c]・無ければ空のオブジェクト）。c は列番号か data キー。値は getColumn。</p></div>
+<div class="api-m"><code class="sig">getColumnType(c: number | string): CellType</code><p>列の型（'text'|'dropdown'|'checkbox'|'date'|'time'|'number'）。c は列番号か data キー。</p></div>
+<div class="api-m"><code class="sig">setColumnChecked(c: number | string, flag: boolean): void</code><p>checkbox 列を全 ON/OFF（readOnly 行はスキップ・1 undo）。c は列番号か data キー。</p></div>
+<div class="api-m"><code class="sig">setColumnWidth(c: number | string, px: number): void</code><p>列の幅(px)を変える（minWidth〜maxWidth に収める）。c は列番号か data キー。</p></div>
 <div class="api-m"><code class="sig">getColumnWidths(): number[]</code><p>実際に描いている列幅（stretchH / flex の配分込み・隠し列は 0）。</p></div>
 <div class="api-m"><code class="sig">autoSizeColumn(c: number): void</code></div>
 <div class="api-m"><code class="sig">autoSizeAllColumns(): void</code></div>
-<div class="api-m"><code class="sig">freezeCols(n: number): void</code></div>
-<div class="api-m"><code class="sig">freezeRows(n: number): void</code></div>
+<div class="api-m"><code class="sig">freezeColumns(n: number): void</code><p>左から n 列を固定（frozenCols と同じ）。</p></div>
+<div class="api-m"><code class="sig">freezeRows(n: number): void</code><p>上から n 行を固定（frozenRows と同じ）。</p></div>
 <div class="api-m"><code class="sig">setRowHeight(r: number, px: number): void</code></div>
 </div>
 <h3 id="m-5">セル状態 / 検証</h3>
 <div class="api-list">
-<div class="api-m"><code class="sig">setAlignment(align: string, range?: SelectionRange): void</code></div>
-<div class="api-m"><code class="sig">getAlignment(r: number, c: number): string</code></div>
+<div class="api-m"><code class="sig">setAlignment(align: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'reset' | { h?: 'left' | 'center' | 'right'; v?: 'top' | 'middle' | 'bottom' }, range?: SelectionRange): void</code><p>整列を変える（range 省略で今の選択範囲・Undo なし）。横か縦の1つ、{h, v} で両方、'reset' で列の既定に戻す。</p></div>
+<div class="api-m"><code class="sig">getAlignment(r: number, c: number): { h: 'left' | 'center' | 'right' | null; v: 'top' | 'middle' | 'bottom' | null }</code><p>セルの整列（セルに付けたもの &gt; 列の align / valign。無ければ null）。</p></div>
 <div class="api-m"><code class="sig">setCellReadOnly(flag: boolean, range?: SelectionRange): void</code></div>
 <div class="api-m"><code class="sig">getInvalidCells(): Rejection[]</code><p>今の全セルを検証し、NG を一覧で返す（保存前チェック等）。</p></div>
 <div class="api-m"><code class="sig">setInvalid(cells: { r: number; c: number | string; message?: string; level?: 'error' | 'warning' | string }[]): number</code><p>セルに誤りを付ける（赤＋ホバーの理由）。保存時のチェックやサーバーから返った誤りに。
@@ -429,9 +434,10 @@ format が外部状態に依存する／セル内ボタンの状態を更新し�
 </div>
 <h3 id="m-7">拡張</h3>
 <div class="api-list">
-<div class="api-m"><code class="sig">addShortcut(s: { name: string; keys: string; handler: (grid: TssGrid, e: KeyboardEvent) =&gt; void }): void</code></div>
+<div class="api-m"><code class="sig">addShortcut(s: Shortcut): void</code></div>
 <div class="api-m"><code class="sig">removeShortcut(name: string): void</code></div>
-<div class="api-m"><code class="sig">usePlugin(plugin: ((grid: TssGrid, opts?: any) =&gt; any) | string, opts?: any): any</code></div>
+<div class="api-m"><code class="sig">usePlugin(plugin: TssGridPlugin, opts?: any): any</code></div>
+<div class="api-m"><code class="sig">registerPlugin(name: string, factory: TssGridPlugin): void</code><p>プラグインを名前で登録（plugins: ['名前'] / usePlugin('名前') で使える）。</p></div>
 <div class="api-m"><code class="sig">setTheme(theme: string | TssTheme | null): this</code><p>この表の色のテーマを変える（null で外す）。テーマを付けると選択中・hover・アイコン・小窓の色が元の色から自動になる。</p></div>
 <div class="api-m"><code class="sig">setTheme(theme: string | TssTheme | null, el?: HTMLElement): typeof TssGrid</code><p>ページ全体（html）の色のテーマを変える（null で外す）。表の外に開く小窓（カレンダー・プルダウン等）にも届く。el を渡すとその要素に。</p></div>
 <div class="api-m"><code class="sig">getPlugin(name: string): any</code></div>

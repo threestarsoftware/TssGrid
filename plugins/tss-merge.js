@@ -38,9 +38,9 @@
       // 矩形の正規化（範囲外/1x1 は null）。重なり判定はせず、呼び出し側で扱う。
       function rectOf(r, c, colspan, rowspan) {
         r |= 0; c |= 0; colspan |= 0; rowspan = rowspan ? rowspan | 0 : 1;
-        if (r < 0 || r >= grid.ROWS || c < 0 || c >= grid.COLS) return null;
-        colspan = Math.min(colspan, grid.COLS - c);
-        rowspan = Math.min(rowspan, grid.ROWS - r);
+        if (r < 0 || r >= grid.rowCount || c < 0 || c >= grid.columnCount) return null;
+        colspan = Math.min(colspan, grid.columnCount - c);
+        rowspan = Math.min(rowspan, grid.rowCount - r);
         if (colspan < 1 || rowspan < 1 || (colspan < 2 && rowspan < 2)) return null;   // 1x1 は結合でない
         return { r: r, c: c, colspan: colspan, rowspan: rowspan };
       }
@@ -105,7 +105,7 @@
 
       // 現在の選択範囲（矩形）を結合。既存結合を含む場合は飲み込んで1つに（Excel流）。1x1 のみの選択は false。
       grid.mergeSelection = function () {
-        var rr = grid.rectRange();
+        var rr = grid.getSelectedRange();
         return grid.setMerge(rr.r0, rr.c0, rr.c1 - rr.c0 + 1, rr.r1 - rr.r0 + 1, true);
       };
 

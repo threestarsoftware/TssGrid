@@ -63,14 +63,14 @@
 
   function TssCalc(opts) {
     opts = opts || {};
-    var prefix = (opts.prefix == null) ? '=' : opts.prefix;
+    var prefix = (opts.prefix == null) ? '=' : String(opts.prefix);
     var bare = opts.bare !== false;
     var decimals = (opts.decimals == null) ? null : opts.decimals;
     return function (value) {
       var s = String(value == null ? '' : value).trim();
       if (s === '') return value;
       var expr = null;
-      if (prefix && s.charAt(0) === prefix) expr = s.slice(1);
+      if (prefix && s.slice(0, prefix.length) === prefix) expr = s.slice(prefix.length);   // 2文字以上の prefix（'calc:' 等）も
       else if (bare && looksArithmetic(s)) expr = s;
       if (expr === null) return value;                  // 式でない＝素通り（通常入力）
       var r = evaluate(expr);
@@ -87,12 +87,14 @@
     var calc = TssCalc(opts);
     return function (grid) {
       var keys = opts.columns || null;
-      for (var c = 0; c < grid.COLS; c++) {
-        var cfg = grid.columns[c]; if (!cfg) continue;
-        var hit = keys ? (keys.indexOf(cfg.data) >= 0) : (cfg.type === 'number');
+      for (var c = 0; c < grid.columnCount; c++) {
+        var cfg = grid.columns[c];
+        // 列は data キーか列番号（ほかのプラグインと同じ）。番号で選んだ列に定義が無ければ作る
+        var hit = keys ? ((cfg && keys.indexOf(cfg.data) >= 0) || keys.indexOf(c) >= 0) : !!(cfg && cfg.type === 'number');
         if (!hit) continue;
+        if (!cfg) cfg = grid.columns[c] = {};
         var prev = (typeof cfg.parse === 'function') ? cfg.parse : null;
-        cfg.parse = prev ? (function (pv) { return function (v) { return pv(calc(v)); }; })(prev) : calc;
+        cfg.parse = prev ? (function (pv) { return function (v, cell) { return pv(calc(v), cell); }; })(prev) : calc;   // 元の parse にもセルの位置を渡す
       }
       return { name: 'calc' };
     };

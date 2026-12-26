@@ -13,7 +13,7 @@
  *                  onAfterChange={(ch, src) => ...} ref={ref} />
  *    // 命令API: ref.current.sortBy('col','desc') / ref.current.getRows() など（grid 本体）
  *
- *  後から変えて効くプロップ: data（参照が変わったら setData）・columns（setColumns）・readOnly（setReadOnly）。
+ *  後から変えて効くプロップ: data（参照が変わったら setData）・columns（setColumns）・columnDefaults（setColumnDefaults）・readOnly（setReadOnly）。
  *  それ以外のオプションは生成時の値（変えたい時は key で作り直す）。
  *  on* コールバックは毎レンダーの最新を呼ぶ＝インラインの (ch) => setState(...) でも古い state を掴まない。
  *
@@ -83,6 +83,7 @@
     }, []);
 
     // 後から変わったら反映（参照が変わった時だけ）。列→データの順（同時に変わったら新しい列でデータを入れる）
+    useUpdateEffect(function (g) { g.setColumnDefaults(props.columnDefaults || null); }, [props.columnDefaults], gridRef);   // 列より先（同時に変わったら新しい既定で列を組む）
     useUpdateEffect(function (g) { if (props.columns != null) g.setColumns(props.columns, props.headers); }, [props.columns, props.headers], gridRef);
     useUpdateEffect(function (g) { if (props.data != null) g.setData(props.data); }, [props.data], gridRef);
     useUpdateEffect(function (g) { g.setReadOnly(!!props.readOnly); }, [props.readOnly], gridRef);

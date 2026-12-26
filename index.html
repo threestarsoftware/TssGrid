@@ -373,7 +373,7 @@ Delete=範囲クリア / Ctrl+C/V/X=コピペ(Excel相互) / Ctrl+Z・Y=Undo/Red
     shortcuts: [
       { keys: 'Ctrl+D', name: 'dup', context: 'grid', handler: (e, { grid }) => {
         const r = grid.active.r; grid.insertRow(r, 'below');
-        for (let c = 0; c < grid.COLS; c++) grid.setValue(r + 1, c, grid.getValue(r, c));
+        for (let c = 0; c < grid.columnCount; c++) grid.setValue(r + 1, c, grid.getValue(r, c));
       } },
     ],
     plugins: [counterPlugin],

@@ -7,7 +7,7 @@
  *    const link = TssSyncScroll.link([gridA, gridB]);                    // 既定: 相対・縦横ピクセル
  *    const link = TssSyncScroll.link([gA, gB], { by:'row' });            // 行で揃える
  *    const link = TssSyncScroll.link([gA, gB], { relative:false });      // 絶対(スナップして一致)
- *    link.unlink();                                                      // 連動解除（リスナ除去）
+ *    link.destroy();                                                     // 連動解除（リスナ除去）
  *
  *  opts:
  *    relative: true(既定) — **ONにした時点の位置差を保ったまま、移動量(delta)だけ連動**（Excel流）。
@@ -26,14 +26,14 @@
   function rowAtTop(g) {
     var T = g._rowTops; if (!T) return 0;
     var target = (g.wrap.scrollTop || 0) + (g._theadH || 0);
-    var lo = 0, hi = g.ROWS;
+    var lo = 0, hi = g.rowCount;
     while (lo < hi) { var mid = (lo + hi) >> 1; if (T[mid] < target) lo = mid + 1; else hi = mid; }
-    return Math.max(0, Math.min(lo, g.ROWS - 1));
+    return Math.max(0, Math.min(lo, g.rowCount - 1));
   }
   // 行 r をヘッダ直下に揃える scrollTop（クランプ）。
   function topForRow(g, r) {
     var T = g._rowTops; if (!T) return null;
-    r = Math.max(0, Math.min(Math.round(r), g.ROWS - 1));
+    r = Math.max(0, Math.min(Math.round(r), g.rowCount - 1));
     var top = (T[r] || 0) - (g._theadH || 0);
     var max = g.wrap.scrollHeight - g.wrap.clientHeight;
     return Math.max(0, Math.min(top, max < 0 ? 0 : max));
@@ -85,7 +85,8 @@
         grids: grids,
         // 現在位置を基準として取り直す（相対モードで明示的に"今の差"を基準化したい時に）。
         rebase: function () { states.forEach(function (st) { st.v = readV(st.g); st.left = st.g.wrap.scrollLeft; }); },
-        unlink: function () { states.forEach(function (st) { st.g.wrap.removeEventListener('scroll', st.onScroll); }); states = []; },
+        unlink: function () { throw new Error('[TssGrid] unlink() は 0.2.0 で destroy() に変わりました'); },
+        destroy: function () { states.forEach(function (st) { st.g.wrap.removeEventListener('scroll', st.onScroll); }); states = []; grids.length = 0; },   // 返した grids も空に（外した後に残らない）
       };
     },
   };

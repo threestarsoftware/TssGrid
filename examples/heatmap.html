@@ -20,7 +20,7 @@
 <div class="wrap">
   <h1>ヒートマップ / データバー <span class="pill">cellStyle フック</span></h1>
   <div class="note" style="margin-top:8px">
-  値に応じてセル<b>背景を連続色（ヒートマップ）</b>や<b>背景の棒（データバー）</b>に（<code>plugins/tss-heatmap.js</code>）。コアの <code>cellStyle</code> フック（セルにインラインCSS/CSS変数を差す）に乗せます。<b>クラス（cellClass）では出せない連続色</b>がこれ。<br>
+  値に応じてセル<b>背景を連続色（ヒートマップ）</b>や<b>背景の棒（データバー）</b>に（<code>plugins/tss-heatmap.js</code>・棒は <code>plugins/tss-bar.js</code>）。コアの <code>cellStyle</code> フック（セルにインラインCSS/CSS変数を差す）に乗せます。<b>クラス（cellClass）では出せない連続色</b>がこれ。<br>
   どのセルも<b>編集できます</b>（数値を打つと色やバーが即変わる）。文字色は背景に合わせて自動でコントラスト確保。
   </div>
 
@@ -34,6 +34,7 @@
 
 <script src="../src/tssgrid.js"></script>
 <script src="../plugins/tss-heatmap.js"></script>
+<script src="../plugins/tss-bar.js"></script>
 <script>
   const num = v => (v === '' || v == null) ? '' : Number(v).toLocaleString('ja-JP');
   // 低＝赤 / 中＝白 / 高＝青（diverging）。min/max は明示。
@@ -55,7 +56,7 @@
   });
 
   // データバー（背景に棒・数値はそのまま・編集可）
-  const bar = TssDataBar({ min: 0, max: 100, color: 'rgba(21,115,192,.22)' });
+  const bar = TssBar({ min: 0, max: 100, color: 'rgba(21,115,192,.22)' });
   const grid2 = new TssGrid(document.getElementById('grid2'), {
     name: 'kpi', width: 360, rowHeaders: false,
     columns: [

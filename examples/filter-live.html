@@ -64,7 +64,7 @@
       document.getElementById('stat').textContent = cleared ? `全 ${total} 件` : `${count} / ${total} 件`;
     },
   });
-  document.getElementById('stat').textContent = `全 ${grid.ROWS} 件`;
+  document.getElementById('stat').textContent = `全 ${grid.rowCount} 件`;
 
   document.querySelectorAll('button[data-cat]').forEach(b =>
     b.onclick = () => { document.getElementById('q').value = ''; grid.filter({ 部署: b.dataset.cat }); });

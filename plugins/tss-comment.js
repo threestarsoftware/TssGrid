@@ -47,9 +47,9 @@
     el.style.top = top + 'px';
   }
 
-  function TssComment(grid, opts) {
+  function attach(grid, opts) {
     opts = opts || {};
-    if (!grid || !grid.table) throw new Error('TssComment: grid が不正です');
+    if (!grid || !grid.table) throw new Error('[TssGrid] TssComment: grid が不正です');
     var customRowId = typeof opts.rowId === 'function' ? opts.rowId : null;
     var onChange = typeof opts.onCommentChange === 'function' ? opts.onCommentChange : null;
     var canComment = typeof opts.canComment === 'function' ? opts.canComment : function () { return true; };
@@ -164,7 +164,7 @@
         '<textarea class="tg-comment-ta" placeholder="' + esc(L.placeholder) + '"></textarea>' +
         '<div class="tg-comment-btns">' +
         '<button type="button" class="tg-comment-btn" data-act="save">' + esc(L.save) + '</button>' +
-        (cur ? '<button type="button" class="tg-comment-btn danger" data-act="del">' + esc(L.del) + '</button>' : '') +
+        (cur ? '<button type="button" class="tg-comment-btn tg-danger" data-act="del">' + esc(L.del) + '</button>' : '') +
         '<button type="button" class="tg-comment-btn" data-act="cancel">' + esc(L.cancel) + '</button>' +
         '</div>';
       document.body.appendChild(editor);
@@ -236,6 +236,7 @@
     scheduleDecorate();
 
     return {
+      name: 'comment',
       /** セルにコメントを設定（空なら削除扱い）。 */
       set: function (r, c, text) { setText(r, c, text); },
       /** セルのコメント文字列（無ければ null）。 */
@@ -285,6 +286,9 @@
       },
     };
   }
+  // 0.2.0 から plugins: [TssComment.plugin(opts)]。古い付け方（TssComment(grid, {…})）はエラーで案内（黙って何も起きないのを防ぐ）
+  function TssComment() { throw new Error('[TssGrid] TssComment は 0.2.0 で plugins: [TssComment.plugin({…})]（作った後なら grid.usePlugin(TssComment.plugin({…}))・コントローラは grid.getPlugin("comment")） に変わりました'); }
+  TssComment.plugin = function (opts) { return function (grid) { return attach(grid, opts); }; };
   if (typeof module !== 'undefined' && module.exports) module.exports = TssComment;
   else root.TssComment = TssComment;
 })(typeof self !== 'undefined' ? self : this);

@@ -10,7 +10,7 @@
   cursor: pointer; white-space: nowrap; outline: none;
 }
 .tg-cascade .tg-casc-item:hover,
-.tg-cascade .tg-casc-item.active { background: var(--tg-pop-accent, var(--tg-accent)); color: var(--tg-pop-accent-fg, #fff); }
+.tg-cascade .tg-casc-item.tg-active { background: var(--tg-pop-accent, var(--tg-accent)); color: var(--tg-pop-accent-fg, #fff); }
 .tg-cascade .tg-casc-label { flex: 1; }
 .tg-cascade .tg-casc-arrow { font-size: 10px; opacity: .7; margin-left: 6px; }
 .tg-cascade .tg-casc-other { font-style: italic; opacity: .95; }

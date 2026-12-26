@@ -115,7 +115,7 @@
       <pre class="code"><span class="c">// 変換が始まった瞬間に nav → edit へ。最初の打鍵を落とさない。</span>
 <span class="t">this</span>.editor.addEventListener(<span class="s">'compositionstart'</span>, () =&gt; {
   <span class="t">if</span> (<span class="t">this</span>.mode !== <span class="s">'nav'</span>) <span class="t">return</span>;
-  <span class="t">this</span>.toEdit(<span class="t">null</span>, <span class="t">false</span>);   <span class="c">// 同じ &lt;input&gt; で変換が続くのでシームレス</span>
+  <span class="t">this</span>.startEdit(<span class="t">null</span>, <span class="t">false</span>);   <span class="c">// 同じ &lt;input&gt; で変換が続くのでシームレス</span>
 });</pre>
 
       <h2>TssGrid の解法②：変換中はキー処理を「全部やめる」</h2>
@@ -214,7 +214,7 @@
       ],
     };
     // 氏名を入力すると読みを kana へ（カタカナ）。プラグイン未読込でもグリッドは動く。
-    if (window.TssFurigana) opts.plugins = [TssFurigana({ source: 'name', target: 'kana', katakana: true })];
+    if (window.TssFurigana) opts.plugins = [TssFurigana.plugin({ source: 'name', target: 'kana', katakana: true })];
     new TssGrid(el, opts);
   })();
 </script>

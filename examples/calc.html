@@ -46,7 +46,7 @@
       { data: 'amount',   title: '金額', width: 150, type: 'number', align: 'right', format: yen,
         formula: (row) => (row.quantity && row.price) ? row.quantity * row.price : '' },
     ],
-    plugins: [TssFormula],   // calc は列の parse に直接乗せたので plugins には不要
+    plugins: [TssFormula.plugin()],   // calc は列の parse に直接乗せたので plugins には不要
     data: [
       { name: 'A4 コピー用紙', quantity: '10',  price: '380' },
       { name: 'ボールペン',    quantity: '24',  price: '95' },

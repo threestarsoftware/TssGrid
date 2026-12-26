@@ -10,7 +10,7 @@
  *      { data:'amount',   type:'number', formula: (row) => row.quantity * row.price },        // ← 派生列
  *      { data:'withTax',  type:'number', formula: (row) => Math.round(row.amount * 1.1) },     // ← 前の formula 結果も使える
  *    ],
- *    plugins: [TssFormula]                 // または grid.usePlugin(TssFormula) / plugins:['formula']
+ *    plugins: [TssFormula.plugin()]        // 作った後なら grid.usePlugin(TssFormula.plugin())
  *
  *  仕様:
  *   - formula は **行スコープの純粋関数** `(row, ctx) => value`。row=その行の {dataキー:値}、ctx={r,c,grid}。
@@ -24,12 +24,12 @@
  */
 (function (root) {
   'use strict';
-  function TssFormula(grid, opts) {
+  function attach(grid, opts) {
     opts = opts || {};
 
     // formula を持つ列を収集（無ければ何もしない）。formula 列は自動 readOnly。
     var fcols = [];
-    for (var c = 0; c < grid.COLS; c++) {
+    for (var c = 0; c < grid.columnCount; c++) {
       var cfg = grid.columns[c];
       if (cfg && typeof cfg.formula === 'function') { fcols.push(c); if (cfg.readOnly == null) cfg.readOnly = true; }
     }
@@ -38,12 +38,12 @@
     // その行を {dataキー: 値} のオブジェクトに（formula へ渡す row）。
     function rowObject(r) {
       var o = {};
-      for (var c = 0; c < grid.COLS; c++) { var k = grid.columns[c] && grid.columns[c].data; if (k != null) o[k] = grid.data[r][c]; }
+      for (var c = 0; c < grid.columnCount; c++) { var k = grid.columns[c] && grid.columns[c].data; if (k != null) o[k] = grid.data[r][c]; }
       return o;
     }
     // 1行の formula 列を順に再計算（後続が前の結果を参照できるよう row を更新しながら）。
     function recalcRow(r) {
-      if (r < 0 || r >= grid.ROWS) return;
+      if (r < 0 || r >= grid.rowCount) return;
       var o = rowObject(r);
       for (var i = 0; i < fcols.length; i++) {
         var c = fcols[i], v;
@@ -54,7 +54,7 @@
       }
     }
     function recalcRows(rows) { rows.forEach(recalcRow); }
-    function recalcAll() { for (var r = 0; r < grid.ROWS; r++) recalcRow(r); }
+    function recalcAll() { for (var r = 0; r < grid.rowCount; r++) recalcRow(r); }
 
     // 変更フック: onAfterChange を包んで「変わった行」の formula を再計算。
     // setValueRaw は履歴も onAfterChange も起こさないので、ここで書いても再入しない＝ループしない。
@@ -81,7 +81,9 @@
       destroy: function () { grid.onAfterChange = prevAfter; grid.setData = prevSetData; grid.onStructureChange = prevStruct; },
     };
   }
-  if (typeof TssGrid !== 'undefined' && TssGrid.registerPlugin) TssGrid.registerPlugin('formula', TssFormula);
+  // 0.2.0 から plugins: [TssFormula.plugin(opts)]。古い付け方（plugins: [TssFormula]）はエラーで案内（黙って何も起きないのを防ぐ）
+  function TssFormula() { throw new Error('[TssGrid] TssFormula は 0.2.0 で plugins: [TssFormula.plugin()] に変わりました'); }
+  TssFormula.plugin = function (opts) { return function (grid) { return attach(grid, opts); }; };
   if (typeof module !== 'undefined' && module.exports) module.exports = TssFormula;
   else root.TssFormula = TssFormula;
 })(typeof self !== 'undefined' ? self : this);

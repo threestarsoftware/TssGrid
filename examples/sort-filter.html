@@ -130,7 +130,7 @@ const grid = new TssGrid(host, {
     },
   });
 
-  document.getElementById('clearf').onclick = () => { const f = grid.getPlugin('filter'); if (f && f.clearAll) f.clearAll(); };
+  document.getElementById('clearf').onclick = () => { const f = grid.getPlugin('filter'); if (f) f.clear(); };
 </script>
 </body>
 </html>

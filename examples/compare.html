@@ -122,7 +122,7 @@
   <li><b>行固定 frozen rows</b> → <b>対応済み</b>（<code>frozenRows</code>。列固定 <code>frozenCols</code> と併用で四隅固定）。</li>
   <li><b>xlsx 入出力（SpreadJS が完全）</b> → CSV出力は対応済み。xlsx は<b>外部ライブラリ連携</b>を想定（本体非搭載の方針）。</li>
   <li><b>モバイル／タッチ（AG Grid / SpreadJS）</b> → <b>対応済み</b>。選択の左上・右下の角の丸を指で引いて範囲選択（丸をタップでコピー・フィル等のメニュー）（<code>touchSelect</code>・端の丸の出し分け <code>touchSelectEdge</code>）、長押しで右クリックメニュー、iPad でも確実に開く自前の選択一覧。スマホ向けの「1件ずつカードで入力」は将来候補。</li>
-  <li><b>数式（Handsontable / SpreadJS）</b> → Excel の数式エンジンは<b>あえて非搭載の方針</b>。「Excelを再現」ではなく「入力業務を軽く確実に」に集中。業務でよく使う計算は、行の計算列（<code>tss-formula</code>）・合計の行（<code>tss-sum</code> / <code>tss-totals</code>）・累計（<code>tss-running</code>）のプラグインで。</li>
+  <li><b>数式（Handsontable / SpreadJS）</b> → Excel の数式エンジンは<b>あえて非搭載の方針</b>。「Excelを再現」ではなく「入力業務を軽く確実に」に集中。業務でよく使う計算は、行の計算列（<code>tss-formula</code>）・合計の行（<code>tss-sum</code> / <code>tss-totals</code>）・累計（<code>tss-running-total</code>）のプラグインで。</li>
 </ul>
 
 <h2>用途別おすすめ（正直版）</h2>

@@ -79,7 +79,7 @@
 
   let link = null;
   function relink() {
-    if (link) { link.unlink(); link = null; }
+    if (link) { link.destroy(); link = null; }
     if (!document.getElementById('enabled').checked) return;
     const by = document.querySelector('input[name=by]:checked').value;
     const axis = document.querySelector('input[name=axis]:checked').value;

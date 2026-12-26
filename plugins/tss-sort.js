@@ -62,7 +62,7 @@
         th.classList.add('tg-sortable');
         const dir = (c === cur.col) ? cur.dir : null;
         const ind = document.createElement('span');
-        ind.className = 'tg-sort-ind' + (dir ? ' ' + dir : '');
+        ind.className = 'tg-sort-ind' + (dir ? ' tg-' + dir : '');
         ind.innerHTML = '<span class="tg-sort-up"></span><span class="tg-sort-dn"></span>';
         th.appendChild(ind);
       };

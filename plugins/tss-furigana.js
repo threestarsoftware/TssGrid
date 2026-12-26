@@ -5,11 +5,11 @@
  *  TssGrid は**アクティブセルに本物の <input> を重ねる**設計（IME堅牢の核）なので composition が確実に取れる＝相性抜群。
  *
  *  使い方:
- *    plugins: [ TssFurigana({ source: 'name', target: 'kana' }) ]            // 氏名→フリガナ
- *    plugins: [ TssFurigana({ pairs: [{source:'sei',target:'seiKana'}, …], katakana:false }) ]  // 複数ペア / ひらがな出力
+ *    plugins: [ TssFurigana.plugin({ source: 'name', target: 'kana' }) ]            // 氏名→フリガナ
+ *    plugins: [ TssFurigana.plugin({ pairs: [{source:'sei',target:'seiKana'}, …], katakana:false }) ]  // 複数ペア / ひらがな出力
  *
  *  opts:
- *    source / target … 漢字を入れる列 / 読みを入れる列（dataキー）。target は手修正可（readOnlyにはしない）。
+ *    source / target … 漢字を入れる列 / 読みを入れる列（data キーか列番号）。target は手修正可（readOnlyにはしない）。
  *    pairs           … 複数ペアを配列で（source/target の代わり / 併用可）。
  *    katakana        … true(既定)=カタカナ出力 / false=ひらがな出力。
  *
@@ -23,10 +23,10 @@
   // 全部かな（ひら/カタ/長音/濁点）か＝変換前の「読み」かどうか
   function isKana(s) { return !!s && /^[ぁ-んァ-ヶー゛゜ー\s]+$/.test(s); }
 
-  function TssFurigana(opts) {
+  function make(opts) {
     opts = opts || {};
     var pairs = opts.pairs ? opts.pairs.slice() : [];
-    if (opts.source && opts.target) pairs.push({ source: opts.source, target: opts.target });
+    if (opts.source != null && opts.target != null) pairs.push({ source: opts.source, target: opts.target });   // 列番号 0 も有効
     var toKata = opts.katakana !== false;
 
     return function (grid) {
@@ -35,7 +35,9 @@
       // source 列の index ＋ target 列キー を解決
       var map = [];
       pairs.forEach(function (p) {
-        var si = -1; for (var c = 0; c < grid.COLS; c++) if (grid.columns[c] && grid.columns[c].data === p.source) { si = c; break; }
+        var si = -1;   // source は data キーか列番号
+        if (typeof p.source === 'number') si = (p.source >= 0 && p.source < grid.columnCount) ? p.source : -1;
+        else for (var c = 0; c < grid.columnCount; c++) if (grid.columns[c] && grid.columns[c].data === p.source) { si = c; break; }
         if (si >= 0) map.push({ srcIdx: si, targetKey: p.target });
       });
       if (!map.length) return { name: 'furigana' };
@@ -79,6 +81,9 @@
       };
     };
   }
+  // 0.2.0 から plugins: [TssFurigana.plugin(opts)]。古い付け方（plugins: [TssFurigana({…})]）はエラーで案内（黙って何も起きないのを防ぐ）
+  function TssFurigana() { throw new Error('[TssGrid] TssFurigana は 0.2.0 で plugins: [TssFurigana.plugin({…})] に変わりました'); }
+  TssFurigana.plugin = function (opts) { return make(opts); };
   if (typeof module !== 'undefined' && module.exports) module.exports = TssFurigana;
   else root.TssFurigana = TssFurigana;
 })(typeof self !== 'undefined' ? self : this);

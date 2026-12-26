@@ -102,7 +102,7 @@ TssGrid 1本（＋カレンダープラグイン）で作った<b>在庫管理�
   }
   function updateTotals() {
     let total = 0, count = 0, stock = 0;
-    for (let r = 0; r < grid.ROWS; r++) {
+    for (let r = 0; r < grid.rowCount; r++) {
       if (grid.getValue(r, C.品番) === '') continue;   // 空行（追加用）は数えない
       count++;
       total += Number(grid.getValue(r, C.金額)) || 0;

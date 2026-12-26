@@ -1,6 +1,6 @@
 {
   "name": "@threestarsoftware/tssgrid",
-  "version": "0.1.72",
+  "version": "0.2.0",
   "description": "軽量・ノービルド・日本語IME堅牢な編集グリッド（vanilla JS / 依存なし / MIT）。Excel ライクな入力画面を <script> タグ1本で。",
   "license": "MIT",
   "author": "ThreeStarSoftware (https://www.threestarsoftware.co.jp/)",
@@ -94,6 +94,50 @@
     "./vue": {
       "types": "./vue/index.d.ts",
       "default": "./vue/index.js"
+    },
+    "./plugins/tss-bar.js": {
+      "types": "./plugins/tss-bar.d.ts",
+      "default": "./plugins/tss-bar.js"
+    },
+    "./plugins/tss-calc.js": {
+      "types": "./plugins/tss-calc.d.ts",
+      "default": "./plugins/tss-calc.js"
+    },
+    "./plugins/tss-formula.js": {
+      "types": "./plugins/tss-formula.d.ts",
+      "default": "./plugins/tss-formula.js"
+    },
+    "./plugins/tss-furigana.js": {
+      "types": "./plugins/tss-furigana.d.ts",
+      "default": "./plugins/tss-furigana.js"
+    },
+    "./plugins/tss-heatmap.js": {
+      "types": "./plugins/tss-heatmap.d.ts",
+      "default": "./plugins/tss-heatmap.js"
+    },
+    "./plugins/tss-messages.js": {
+      "types": "./plugins/tss-messages.d.ts",
+      "default": "./plugins/tss-messages.js"
+    },
+    "./plugins/tss-running-total.js": {
+      "types": "./plugins/tss-running-total.d.ts",
+      "default": "./plugins/tss-running-total.js"
+    },
+    "./plugins/tss-shared.js": {
+      "types": "./plugins/tss-shared.d.ts",
+      "default": "./plugins/tss-shared.js"
+    },
+    "./plugins/tss-sparkline.js": {
+      "types": "./plugins/tss-sparkline.d.ts",
+      "default": "./plugins/tss-sparkline.js"
+    },
+    "./plugins/tss-syncscroll.js": {
+      "types": "./plugins/tss-syncscroll.d.ts",
+      "default": "./plugins/tss-syncscroll.js"
+    },
+    "./plugins/tss-totals.js": {
+      "types": "./plugins/tss-totals.d.ts",
+      "default": "./plugins/tss-totals.js"
     },
     "./plugins/*": "./plugins/*",
     "./themes/*": "./themes/*",

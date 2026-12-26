@@ -71,7 +71,7 @@ Excel の「コメント/メモ」風。<b>コメントのあるセルは右上�
   const lines = [];
 
   // ★コメント・プラグイン。rowId で安定キー・onCommentChange で永続化を委譲。
-  const comment = TssComment(grid, {
+  const comment = grid.usePlugin(TssComment.plugin({
     rowId: (row) => row.id,
     comments: [
       { id: 101, dataKey: 'score', text: '上期MVP候補。来期は目標上振れ想定。' },
@@ -82,7 +82,7 @@ Excel の「コメント/メモ」風。<b>コメントのあるセルは右上�
       lines.unshift(`${new Date().toLocaleTimeString()}  ${action.toUpperCase()}  id=${id} / ${dataKey}  "${text}"`);
       logEl.textContent = lines.slice(0, 12).join('\n');
     },
-  });
+  }));
   window.comment = comment;
 
   // 右クリックに「コメントを挿入/編集・削除」を足す（セル右クリック時のみ出る）。

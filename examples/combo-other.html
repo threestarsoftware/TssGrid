@@ -79,9 +79,9 @@
 <script src="../plugins/tss-autocomplete.js"></script>
 <script>
   const PAY = [
-    { code: '01', label: '現金' },
-    { code: '02', label: '振込' },
-    { code: '03', label: 'クレジット' },
+    { value: '01', label: '現金' },
+    { value: '02', label: '振込' },
+    { value: '03', label: 'クレジット' },
   ];
 
   // 現在の (コード, 値) ペアを JSON で見せる（object モード＝getRows）
@@ -98,7 +98,7 @@
       { data: 'date' },
       { data: 'payCode', readOnly: true },                         // コード列（エディタが書き戻す＝手編集不可）
       { data: 'payName', editor: TssCombo({
-          options: PAY, other: { code: '99', label: 'その他' }, codeField: 'payCode',
+          options: PAY, other: { value: '99', label: 'その他' }, codeField: 'payCode',
       }) },
     ],
     data: [
@@ -118,7 +118,7 @@
     columns: [
       { data: 'date' },
       { data: 'payCode' },
-      { data: 'payName', editor: TssCombo({ options: PAY, other: { code: '99', label: 'その他' }, codeField: 'payCode' }) },
+      { data: 'payName', editor: TssCombo({ options: PAY, other: { value: '99', label: 'その他' }, codeField: 'payCode' }) },
     ],
     data: [
       { date: '9/1', payCode: '02', payName: '振込' },
@@ -181,7 +181,7 @@
     },
   });
   // 初期の readonly 状態（種別≠その他の行の詳細をロック）
-  for (let r = 0; r < gB.ROWS; r++) {
+  for (let r = 0; r < gB.rowCount; r++) {
     const isOther = gB.getValue(r, TYPE) === 'その他';
     gB.setCellReadOnly(!isOther, { r0: r, c0: DETAIL, r1: r, c1: DETAIL });
   }
@@ -192,8 +192,8 @@
     "columns: [\n" +
     "  { data:'payCode', readOnly:true },                 // コード列（hidden:true でも可）\n" +
     "  { data:'payName', editor: TssCombo({\n" +
-    "      options: [{code:'01',label:'現金'}, {code:'02',label:'振込'}],\n" +
-    "      other:     { code:'99', label:'その他' },       // 選ぶと入力欄に切替\n" +
+    "      options: [{value:'01',label:'現金'}, {value:'02',label:'振込'}],\n" +
+    "      other:     { value:'99', label:'その他' },       // 選ぶと入力欄に切替\n" +
     "      codeField: 'payCode',                           // コードの書き戻し先\n" +
     "  }) },\n" +
     "]\n" +

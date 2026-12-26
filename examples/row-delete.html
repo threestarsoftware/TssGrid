@@ -67,7 +67,7 @@
           (info.undo ? '元に戻しました（削除を取り消し）' : (info.r0 + 1) + ' 行目を削除しました（Ctrl+Z で復活）');
       },
       onAfterChange: (chs, source) => {
-        if (source === 'delete' && grid.ROWS === 1) document.getElementById('log').textContent =
+        if (source === 'delete' && grid.rowCount === 1) document.getElementById('log').textContent =
           '最後の1行なので削除せず「中身クリア」しました（行は残る・Ctrl+Z で復活）';
       },
       data: baseData(),

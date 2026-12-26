@@ -117,7 +117,7 @@
     headers: ['月', '東京', '大阪'],
     columns: [{ data: 'm', width: 70 }, { data: 'a', width: 90, type: 'number', thousands: true }, { data: 'b', width: 90, type: 'number', thousands: true }],
     data: rows3,
-    cellClass: (r) => r === TOTAL ? 'total' : '',
+    columnDefaults: { cellClass: (v, { r }) => r === TOTAL ? 'total' : '' },
     onBeforeSelectionChange: ({ range }) => {                 // ← false で選択させない
       if (document.getElementById('c-total').checked && range.r1 >= TOTAL) return false;
       if (document.getElementById('c-single').checked && (range.r0 !== range.r1 || range.c0 !== range.c1)) return false;
@@ -130,14 +130,14 @@
     columns: [{ data: 'item', width: 160 }, { data: 'qty', width: 80, type: 'number' }],
     data: [{ item: 'ボールペン', qty: 10 }, { item: 'ノート', qty: '' }, { item: 'クリップ', qty: 100 }],
   });
-  document.getElementById('d-edit').onclick = () => { g4.setActive(2, 'qty'); g4.toEdit(); };
+  document.getElementById('d-edit').onclick = () => { g4.setActive(2, 'qty'); g4.startEdit(); };
   document.getElementById('d-new').onclick = () => {
     const last = g4.getData().length - 1;
-    g4.insertRow(last, 'below'); g4.setActive(last + 1, 'item'); g4.toEdit();
+    g4.insertRow(last, 'below'); g4.setActive(last + 1, 'item'); g4.startEdit();
   };
   document.getElementById('d-empty').onclick = () => {
     const r = g4.getRows().findIndex(row => row.qty === '');
-    if (r >= 0) { g4.setActive(r, 'qty'); g4.toEdit(); }
+    if (r >= 0) { g4.setActive(r, 'qty'); g4.startEdit(); }
   };
 </script>
 </body>

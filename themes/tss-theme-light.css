@@ -19,8 +19,8 @@
     --tg-changed:     #f59f00;   /* 変更の印 */
   }
   /* ② 作る色をこのテーマで決める分（表と小窓の側に置く。層 tssgrid-theme＝自動で作る色に勝つ）。--tg-selhdr-bg 等もここに足せる */
-  :where([data-tg-theme="light"]) :where(.tssgrid, .tss-cal, .tss-time, .tss-dt, .tss-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor),
-  :where(.tssgrid, .tss-cal, .tss-time, .tss-dt, .tss-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor)[data-tg-theme="light"] {
+  :where([data-tg-theme="light"]) :where(.tssgrid, .tg-cal, .tg-time, .tg-dt, .tg-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor),
+  :where(.tssgrid, .tg-cal, .tg-time, .tg-dt, .tg-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor)[data-tg-theme="light"] {
     --tg-header-accent: #1573c0;   /* 点灯中の ▲▼（決めなければヘッダの文字色） */
   }
 }

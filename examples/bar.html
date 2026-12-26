@@ -21,7 +21,7 @@
 <div class="wrap">
   <h1>セル内 横棒グラフ <span class="pill">bar プラグイン</span></h1>
   <div class="note" style="margin-top:8px">
-  セルの数値を<b>横棒</b>で描く（<code>plugins/tss-bar.js</code>）。<code>columns[c].html:true</code> ＋ <code>format</code> seam（format が返す <code>&lt;div&gt;</code> バーがセルに）。<br>
+  セルの数値を<b>横棒</b>で描く（<code>plugins/tss-bar.js</code>）。列の <code>cellStyle</code> に乗せて<b>数字の後ろに棒を敷く</b>（セルに HTML を入れない＝<code>html:true</code> 不要・数字の形は列の <code>format</code>）。<br>
   <b>バーのまま値を編集できます</b>（セルをダブルクリック→数値を打つとバーが伸びる）。<code>color</code> に関数を渡すと<b>閾値で色分け</b>（下の「現在使用率」は40%未満を赤に）。
   </div>
 
@@ -34,17 +34,19 @@
 <script src="../src/tssgrid.js"></script>
 <script src="../plugins/tss-bar.js"></script>
 <script>
-  // 値そのまま（type:number）＝バーのまま編集可。表示は format でバー化。
-  const barFmt = TssBar({ max: 100, suffix: '%', decimals: 1, color: '#e8638f', height: 13 });
+  // 値そのまま（type:number）＝バーのまま編集可。棒は cellStyle（背景）、数字の形は format。
+  // 細い棒（height）＋下地（track）＋右端に数字の余白（space）＝棒と数字を横に並べる見え方
+  const bar = TssBar({ max: 100, color: '#e8638f', height: 13, track: '#eef2f6', space: 52 });
   // 閾値で色分け（40%未満は赤）
-  const barFmtThresh = TssBar({ max: 100, suffix: '%', decimals: 1, height: 13, color: v => v < 40 ? '#dc2626' : '#1573c0' });
+  const barThresh = TssBar({ max: 100, height: 13, track: '#eef2f6', space: 52, color: v => v < 40 ? '#dc2626' : '#1573c0' });
+  const pct = v => v === '' ? '' : Number(v).toFixed(1) + '%';
 
   const grid = new TssGrid(document.getElementById('grid'), {
     name: 'survey', width: 660, rowHeaders: false, initialCell: { r: 0, c: 'a' },
     columns: [
       { data: 'metric', title: '指標', width: 150, readOnly: true },
-      { data: 'a', title: 'ブランドA', width: 280, type: 'number', html: true, cellClass: () => 'bar', format: barFmt },
-      { data: 'cur', title: '現在使用率', width: 200, type: 'number', html: true, cellClass: () => 'bar', format: barFmtThresh },
+      { data: 'a', title: 'ブランドA', width: 280, type: 'number', align: 'right', cellClass: () => 'bar', format: pct, cellStyle: bar },
+      { data: 'cur', title: '現在使用率', width: 200, type: 'number', align: 'right', cellClass: () => 'bar', format: pct, cellStyle: barThresh },
     ],
     data: [
       { metric: '認知率',         a: '82.0', cur: '39.5' },

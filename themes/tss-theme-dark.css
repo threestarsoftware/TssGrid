@@ -20,13 +20,13 @@
   }
 
   /* ② 作る色をこのテーマで決める分（表と小窓の側に置く。層 tssgrid-theme＝自動で作る色に勝つ） */
-  :where([data-tg-theme="dark"]) :where(.tssgrid, .tss-cal, .tss-time, .tss-dt, .tss-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor),
-  :where(.tssgrid, .tss-cal, .tss-time, .tss-dt, .tss-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor)[data-tg-theme="dark"] {
+  :where([data-tg-theme="dark"]) :where(.tssgrid, .tg-cal, .tg-time, .tg-dt, .tg-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor),
+  :where(.tssgrid, .tg-cal, .tg-time, .tg-dt, .tg-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor)[data-tg-theme="dark"] {
     --tg-header-accent: #6cb4ff;   /* 点灯中の ▲▼ */
     --tg-pop-sat: #7fb0ff;         /* カレンダーの土曜 */
   }
 
   /* 暗い地: ブラウザが描く部品（スクロールバー・プルダウン・チェック）も暗く */
-  :where([data-tg-theme="dark"]) :where(.tssgrid, .tss-cal, .tss-time, .tss-dt, .tss-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor),
-  :where(.tssgrid, .tss-cal, .tss-time, .tss-dt, .tss-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor)[data-tg-theme="dark"] { color-scheme: dark; }
+  :where([data-tg-theme="dark"]) :where(.tssgrid, .tg-cal, .tg-time, .tg-dt, .tg-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor),
+  :where(.tssgrid, .tg-cal, .tg-time, .tg-dt, .tg-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor)[data-tg-theme="dark"] { color-scheme: dark; }
 }

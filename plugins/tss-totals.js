@@ -5,11 +5,11 @@
  *  どこに出すかは自由＝プレーンなフッタ、ラベル、あるいは **別の TssGrid（合計表）** に流すのも一行。
  *
  *  使い方:
- *    plugins: [ TssTotals({
+ *    plugins: [ TssTotals.plugin({
  *      columns: { amount: 'sum', quantity: 'sum', price: 'avg' },   // dataキー → 集計種別
  *      onTotals: (t) => { footer.textContent = '合計 ' + t.amount; } // 再計算のたびに呼ばれる
  *    }) ]
- *    // ↑ formula と併用するときは plugins:[TssFormula, TssTotals]（合計を formula 結果の後に出すため）
+ *    // ↑ formula と併用するときは plugins:[TssFormula.plugin(), TssTotals.plugin(…)]（合計を formula 結果の後に出すため）
  *
  *  opts:
  *    columns: { dataキー: 'sum'|'avg'|'count'|'min'|'max' | ((rawValues, numbers)=>number) }
@@ -23,7 +23,7 @@
  */
 (function (root) {
   'use strict';
-  function TssTotals(opts) {
+  function make(opts) {
     opts = opts || {};
     var spec = opts.columns || {};
     var skipEmpty = opts.skipEmpty !== false;
@@ -49,17 +49,17 @@
     return function (grid) {
       var last = {};
       function emptyRow(r) {
-        for (var c = 0; c < grid.COLS; c++) { var k = grid.columns[c] && grid.columns[c].data; if (k == null) continue; if (grid.data[r][c] !== '' && grid.data[r][c] != null) return false; }
+        for (var c = 0; c < grid.columnCount; c++) { var k = grid.columns[c] && grid.columns[c].data; if (k == null) continue; if (grid.data[r][c] !== '' && grid.data[r][c] != null) return false; }
         return true;
       }
       function compute() {
         var totals = {}, keys = Object.keys(spec);
         for (var ki = 0; ki < keys.length; ki++) {
           var key = keys[ki];
-          var col = -1; for (var cc = 0; cc < grid.COLS; cc++) if (grid.columns[cc] && grid.columns[cc].data === key) { col = cc; break; }
+          var col = -1; for (var cc = 0; cc < grid.columnCount; cc++) if (grid.columns[cc] && grid.columns[cc].data === key) { col = cc; break; }
           if (col < 0) { totals[key] = 0; continue; }
           var vals = [];
-          for (var r = 0; r < grid.ROWS; r++) { if (skipEmpty && emptyRow(r)) continue; vals.push(grid.data[r][col]); }
+          for (var r = 0; r < grid.rowCount; r++) { if (skipEmpty && emptyRow(r)) continue; vals.push(grid.data[r][col]); }
           var v = aggregate(spec[key], vals);
           if (decimals != null && typeof v === 'number') { var p = Math.pow(10, decimals); v = Math.round(v * p) / p; }
           totals[key] = v;
@@ -87,6 +87,9 @@
       };
     };
   }
+  // 0.2.0 から plugins: [TssTotals.plugin(opts)]。古い付け方（plugins: [TssTotals({…})]）はエラーで案内（黙って何も起きないのを防ぐ）
+  function TssTotals() { throw new Error('[TssGrid] TssTotals は 0.2.0 で plugins: [TssTotals.plugin({…})] に変わりました'); }
+  TssTotals.plugin = function (opts) { return make(opts); };
   if (typeof module !== 'undefined' && module.exports) module.exports = TssTotals;
   else root.TssTotals = TssTotals;
 })(typeof self !== 'undefined' ? self : this);

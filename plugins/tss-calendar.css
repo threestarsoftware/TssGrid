@@ -1,58 +1,58 @@
 /* TssCalendar — スタイル。業務側は下の CSS 変数を上書きするだけでテーマを変えられる。
-   例: .tss-cal { --cal-accent:#c0392b; --cal-radius:10px; } / 特定業務だけ .myapp .tss-cal { ... } */
-.tss-cal {
+   例: .tg-cal { --tg-cal-accent:#c0392b; --tg-cal-radius:10px; } / 特定業務だけ .myapp .tg-cal { ... } */
+.tg-cal {
   /* ▼ テーマ変数（上書きポイント） */
   /* （テーマ data-tg-theme を使うと tssgrid.css の --tg-pop-* が入る＝表と同じ色。無い時は今までの色） */
-  --cal-bg: var(--tg-pop-bg, #fff);
-  --cal-fg: var(--tg-pop-fg, #222);
-  --cal-border: var(--tg-pop-border, #c3ccd6);
-  --cal-accent: var(--tg-pop-pick, #2aa0d8);          /* 選択日 */
-  --cal-accent-fg: var(--tg-pop-accent-fg, #fff);
-  --cal-hover: var(--tg-pop-hover, #eef4ff);
-  --cal-sun: var(--tg-pop-danger, #d61f2b);           /* 日曜・祝日の文字 */
-  --cal-sat: var(--tg-pop-sat, #2456b0);             /* 土曜の文字 */
-  --cal-holiday-bg: var(--tg-pop-holiday-bg, #fff0f1);   /* 祝日セルの背景 */
-  --cal-muted: var(--tg-pop-faint, #b6bdc6);          /* 前後月・無効日 */
-  --cal-weekday: var(--tg-pop-muted, #889);           /* 曜日の見出し */
-  --cal-radius: 8px;
-  --cal-font: 13px "Segoe UI", "Meiryo", sans-serif;
+  --tg-cal-bg: var(--tg-pop-bg, #fff);
+  --tg-cal-fg: var(--tg-pop-fg, #222);
+  --tg-cal-border: var(--tg-pop-border, #c3ccd6);
+  --tg-cal-accent: var(--tg-pop-pick, #2aa0d8);          /* 選択日 */
+  --tg-cal-accent-fg: var(--tg-pop-accent-fg, #fff);
+  --tg-cal-hover: var(--tg-pop-hover, #eef4ff);
+  --tg-cal-sun: var(--tg-pop-danger, #d61f2b);           /* 日曜・祝日の文字 */
+  --tg-cal-sat: var(--tg-pop-sat, #2456b0);             /* 土曜の文字 */
+  --tg-cal-holiday-bg: var(--tg-pop-holiday-bg, #fff0f1);   /* 祝日セルの背景 */
+  --tg-cal-muted: var(--tg-pop-faint, #b6bdc6);          /* 前後月・無効日 */
+  --tg-cal-weekday: var(--tg-pop-muted, #889);           /* 曜日の見出し */
+  --tg-cal-radius: 8px;
+  --tg-cal-font: 13px "Segoe UI", "Meiryo", sans-serif;
 
-  position: fixed; z-index: 10000; background: var(--cal-bg); color: var(--cal-fg);
-  border: 1px solid var(--cal-border); border-radius: var(--cal-radius);
-  box-shadow: 0 6px 24px var(--tg-pop-shadow, rgba(0,0,0,.18)); padding: 8px; font: var(--cal-font); user-select: none; outline: none;
+  position: fixed; z-index: 10000; background: var(--tg-cal-bg); color: var(--tg-cal-fg);
+  border: 1px solid var(--tg-cal-border); border-radius: var(--tg-cal-radius);
+  box-shadow: 0 6px 24px var(--tg-pop-shadow, rgba(0,0,0,.18)); padding: 8px; font: var(--tg-cal-font); user-select: none; outline: none;
 }
 /* 範囲選択トグル（range 有効行のみ上部に表示）。 */
-.tss-cal-toggle { display: flex; align-items: center; gap: 6px; margin: 0 2px 6px; padding: 3px 4px; font-size: 12px; color: var(--cal-fg); cursor: pointer; border-bottom: 1px solid var(--cal-border); user-select: none; }
-.tss-cal-toggle input { cursor: pointer; margin: 0; }
-.tss-cal-toggle:hover { color: var(--cal-accent); }
-.tss-cal-head { display: flex; align-items: center; justify-content: space-between; margin: 2px 2px 6px; }
-.tss-cal-title { font-weight: 600; }
-.tss-cal-sels { display: flex; gap: 4px; }
-.tss-cal-sels select { font: inherit; padding: 2px 4px; border: 1px solid var(--cal-border); border-radius: 5px; background: var(--cal-bg); color: var(--cal-fg); cursor: pointer; }
-.tss-cal-sels select:focus { outline: 2px solid var(--cal-accent); outline-offset: -1px; }
-.tss-cal-nav { border: 1px solid var(--cal-border); background: var(--cal-bg); color: var(--cal-fg); border-radius: 6px; width: 26px; height: 26px; cursor: pointer; font-size: 15px; line-height: 1; }
-.tss-cal-nav:hover { background: var(--cal-hover); }
-.tss-cal-grid { display: grid; grid-template-columns: repeat(7, 32px); gap: 2px; }
-.tss-cal-wl { text-align: center; font-size: 11px; color: var(--cal-weekday); padding: 2px 0; }
-.tss-cal-wl.tss-cal-sun { color: var(--cal-sun); } .tss-cal-wl.tss-cal-sat { color: var(--cal-sat); }
-.tss-cal-day { text-align: center; padding: 6px 0; border-radius: 6px; cursor: pointer; }
-.tss-cal-day:hover { background: var(--cal-hover); }
-.tss-cal-day.tss-cal-sun { color: var(--cal-sun); }
-.tss-cal-day.tss-cal-sat { color: var(--cal-sat); }
-.tss-cal-day.tss-cal-holiday { color: var(--cal-sun); background: var(--cal-holiday-bg); }
-.tss-cal-day.tss-cal-other { color: var(--cal-muted); }
-.tss-cal-day.tss-cal-today { box-shadow: inset 0 0 0 1px var(--cal-accent); }
-.tss-cal-day.tss-cal-focus { box-shadow: inset 0 0 0 2px var(--cal-accent); }
-.tss-cal-day.tss-cal-sel { background: var(--cal-accent); color: var(--cal-accent-fg); }
+.tg-cal-toggle { display: flex; align-items: center; gap: 6px; margin: 0 2px 6px; padding: 3px 4px; font-size: 12px; color: var(--tg-cal-fg); cursor: pointer; border-bottom: 1px solid var(--tg-cal-border); user-select: none; }
+.tg-cal-toggle input { cursor: pointer; margin: 0; }
+.tg-cal-toggle:hover { color: var(--tg-cal-accent); }
+.tg-cal-head { display: flex; align-items: center; justify-content: space-between; margin: 2px 2px 6px; }
+.tg-cal-title { font-weight: 600; }
+.tg-cal-sels { display: flex; gap: 4px; }
+.tg-cal-sels select { font: inherit; padding: 2px 4px; border: 1px solid var(--tg-cal-border); border-radius: 5px; background: var(--tg-cal-bg); color: var(--tg-cal-fg); cursor: pointer; }
+.tg-cal-sels select:focus { outline: 2px solid var(--tg-cal-accent); outline-offset: -1px; }
+.tg-cal-nav { border: 1px solid var(--tg-cal-border); background: var(--tg-cal-bg); color: var(--tg-cal-fg); border-radius: 6px; width: 26px; height: 26px; cursor: pointer; font-size: 15px; line-height: 1; }
+.tg-cal-nav:hover { background: var(--tg-cal-hover); }
+.tg-cal-grid { display: grid; grid-template-columns: repeat(7, 32px); gap: 2px; }
+.tg-cal-wl { text-align: center; font-size: 11px; color: var(--tg-cal-weekday); padding: 2px 0; }
+.tg-cal-wl.tg-cal-sun { color: var(--tg-cal-sun); } .tg-cal-wl.tg-cal-sat { color: var(--tg-cal-sat); }
+.tg-cal-day { text-align: center; padding: 6px 0; border-radius: 6px; cursor: pointer; }
+.tg-cal-day:hover { background: var(--tg-cal-hover); }
+.tg-cal-day.tg-cal-sun { color: var(--tg-cal-sun); }
+.tg-cal-day.tg-cal-sat { color: var(--tg-cal-sat); }
+.tg-cal-day.tg-cal-holiday { color: var(--tg-cal-sun); background: var(--tg-cal-holiday-bg); }
+.tg-cal-day.tg-cal-other { color: var(--tg-cal-muted); }
+.tg-cal-day.tg-cal-today { box-shadow: inset 0 0 0 1px var(--tg-cal-accent); }
+.tg-cal-day.tg-cal-focus { box-shadow: inset 0 0 0 2px var(--tg-cal-accent); }
+.tg-cal-day.tg-cal-sel { background: var(--tg-cal-accent); color: var(--tg-cal-accent-fg); }
 /* 範囲選択（range:true）。間の日は淡色、両端は濃色。 */
-.tss-cal-day.tss-cal-inrange { background: var(--cal-hover); border-radius: 0; }
-.tss-cal-day.tss-cal-range-start,
-.tss-cal-day.tss-cal-range-end { background: var(--cal-accent); color: var(--cal-accent-fg); }
-.tss-cal-day.tss-cal-range-start { border-radius: 6px 0 0 6px; }
-.tss-cal-day.tss-cal-range-end { border-radius: 0 6px 6px 0; }
-.tss-cal-day.tss-cal-range-start.tss-cal-range-end { border-radius: 6px; }   /* 開始=終端（1日だけ選択中） */
+.tg-cal-day.tg-cal-inrange { background: var(--tg-cal-hover); border-radius: 0; }
+.tg-cal-day.tg-cal-range-start,
+.tg-cal-day.tg-cal-range-end { background: var(--tg-cal-accent); color: var(--tg-cal-accent-fg); }
+.tg-cal-day.tg-cal-range-start { border-radius: 6px 0 0 6px; }
+.tg-cal-day.tg-cal-range-end { border-radius: 0 6px 6px 0; }
+.tg-cal-day.tg-cal-range-start.tg-cal-range-end { border-radius: 6px; }   /* 開始=終端（1日だけ選択中） */
 /* 年月・年の一覧（unit:'month' | 'year'）: 3列×4行（年月は1行＝四半期）。幅は日の一覧と同じ。 */
-.tss-cal-grid.tss-cal-grid-u { grid-template-columns: repeat(3, 1fr); width: 236px; gap: 4px; }
-.tss-cal-grid-u .tss-cal-day { padding: 12px 0; }
-.tss-cal-head .tss-cal-title { flex: 1; text-align: center; }
-.tss-cal-day.tss-cal-disabled { color: var(--cal-muted); background: repeating-linear-gradient(45deg, transparent, transparent 4px, rgba(0,0,0,.04) 4px, rgba(0,0,0,.04) 8px); cursor: not-allowed; }
+.tg-cal-grid.tg-cal-grid-u { grid-template-columns: repeat(3, 1fr); width: 236px; gap: 4px; }
+.tg-cal-grid-u .tg-cal-day { padding: 12px 0; }
+.tg-cal-head .tg-cal-title { flex: 1; text-align: center; }
+.tg-cal-day.tg-cal-disabled { color: var(--tg-cal-muted); background: repeating-linear-gradient(45deg, transparent, transparent 4px, rgba(0,0,0,.04) 4px, rgba(0,0,0,.04) 8px); cursor: not-allowed; }
