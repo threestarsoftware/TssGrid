@@ -29,7 +29,7 @@
 import '@threestarsoftware/tssgrid/tssgrid.css';
 
 &lt;TssGridVue :columns="cols" :data="rows"
-  :options="{ onAfterChange: (ch, src) =&gt; log(ch) }" ref="g" /&gt;
+  :options="{ onAfterChange: ({ changes }) =&gt; log(changes) }" ref="g" /&gt;
 // 命令API: this.$refs.g.grid().sortBy('age','desc')</pre>
 
 <!-- Vue グローバルビルド → TssGrid 本体 → アダプタ（グローバル TssGridVue） -->
@@ -53,7 +53,7 @@ import '@threestarsoftware/tssgrid/tssgrid.css';
     setup: function () {
       var log = Vue.ref('(編集すると変更がここに出ます)');
       var g = Vue.ref(null);
-      var options = { onAfterChange: function (ch, src) { log.value = 'onAfterChange: ' + JSON.stringify(ch) + ' (' + src + ')'; } };
+      var options = { onAfterChange: function (info) { log.value = 'onAfterChange: ' + JSON.stringify(info.changes) + ' (' + info.source + ')'; } };
       function sortAge() { if (g.value) g.value.grid().sortBy('age', 'desc'); }
       function showRows() { log.value = 'getRows: ' + JSON.stringify(g.value ? g.value.grid().getRows() : null); }
       return { cols: cols, rows: rows, options: options, g: g, log: log, sortAge: sortAge, showRows: showRows };

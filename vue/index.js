@@ -6,7 +6,8 @@
  *  使い方:
  *    import { TssGridVue } from '@threestarsoftware/tssgrid/vue';
  *    import '@threestarsoftware/tssgrid/tssgrid.css';
- *    <TssGridVue :columns="cols" :data="rows" :read-only="locked" :max-rows="50" @after-change="onChange" ref="g" />
+ *    <TssGridVue :columns="cols" :data="rows" :read-only="locked" :max-rows="50" @after-change="onAfterChange" ref="g" />
+ *    // function onAfterChange({ changes, source }) { … }  ← on* の引数は info 1つ（0.3.0〜。info.grid 入り）
  *    // 命令API: g.value.grid().sortBy('col','desc') など（grid 本体を返す）
  *
  *  TssGrid のオプションは全部そのまま属性に書ける（:max-rows / :maxRows どちらも可・@after-change = onAfterChange）。
@@ -45,6 +46,8 @@
           if (a === 'class' || a === 'style') return;
           var v = attrs[a];
           if (/^on[A-Z]/.test(a) && typeof v === 'function') {
+            // 包むと本体が引数の数を見られない＝ここで確かめる（古い (changes, source) の形を黙って通さない）
+            if (TssGrid && TssGrid._checkArity) TssGrid._checkArity(a, v, 1, '1つ（info）');
             // @after-change = attrs.onAfterChange。呼ばれた時の最新の関数を呼ぶ（再描画で差し替わっても追従）
             o[a] = function () { var fn = ctx.attrs[a]; if (typeof fn === 'function') return fn.apply(this, arguments); };
           } else {

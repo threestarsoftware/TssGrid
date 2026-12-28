@@ -44,7 +44,7 @@
       { data: 'quantity', title: '数量', width: 110, type: 'number', align: 'right', parse: TssCalc() },
       { data: 'price',    title: '単価', width: 130, type: 'number', align: 'right', format: yen, parse: TssCalc() },
       { data: 'amount',   title: '金額', width: 150, type: 'number', align: 'right', format: yen,
-        formula: (row) => (row.quantity && row.price) ? row.quantity * row.price : '' },
+        formula: ({ values: v }) => (v.quantity && v.price) ? v.quantity * v.price : '' },
     ],
     plugins: [TssFormula.plugin()],   // calc は列の parse に直接乗せたので plugins には不要
     data: [

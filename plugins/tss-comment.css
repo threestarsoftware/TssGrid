@@ -1,5 +1,5 @@
 /* TssComment — セル注釈（マーカー＋吹き出し＋編集）。業務側は下の CSS 変数で色/角を調整。
-   例: .tssgrid { --tg-cmt-mark:#e8590c; } / 吹き出し: .tg-comment-bubble { --tg-cmt-bubble-bg:#fff; } */
+   例: .tssgrid { --tg-comment-mark:#e8590c; } / 吹き出し: .tg-comment-bubble { --tg-comment-bubble-bg:#fff; } */
 
 /* ▼ マーカー（セル右上の小さな三角＝コメント有り）。セルフックを使わず td に付けるだけ＝他の装飾と共存。 */
 /* 印は ::before に描く（::after はプルダウンの ▾・📅 等のアイコン・複数行の印が使う＝同じ所を取り合うと ▾ がずれて印が欠ける）。 */
@@ -8,16 +8,16 @@
 .tssgrid .tg-table td.tg-comment-mark::before {
   content: ''; position: absolute; top: 0; right: 0; width: 0; height: 0; z-index: 2;
   border-style: solid; border-width: 0 6px 6px 0;
-  border-color: transparent var(--tg-cmt-mark, #e03131) transparent transparent;
+  border-color: transparent var(--tg-comment-mark, #e03131) transparent transparent;
   pointer-events: none;   /* クリックはセルに通す（編集/選択の邪魔をしない） */
 }
 
 /* ▼ ホバーの吹き出し（読み取り表示）。Excel のメモ風＝淡色の付箋。 */
 .tg-comment-bubble {
-  --tg-cmt-bubble-bg: #fffbe6; --tg-cmt-bubble-border: #e0c200; --tg-cmt-bubble-fg: #333;
+  --tg-comment-bubble-bg: #fffbe6; --tg-comment-bubble-border: #e0c200; --tg-comment-bubble-fg: #333;
   position: fixed; z-index: 10001; max-width: 280px;
-  background: var(--tg-cmt-bubble-bg); color: var(--tg-cmt-bubble-fg);
-  border: 1px solid var(--tg-cmt-bubble-border); border-radius: 6px;
+  background: var(--tg-comment-bubble-bg); color: var(--tg-comment-bubble-fg);
+  border: 1px solid var(--tg-comment-bubble-border); border-radius: 6px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, .18);
   padding: 6px 9px; font: 12px/1.5 "Segoe UI", "Meiryo", sans-serif;
   white-space: pre-wrap; word-break: break-word; pointer-events: none;   /* 表示専用＝マウスを吸わない */
@@ -25,26 +25,26 @@
 
 /* ▼ 編集ポップアップ（挿入/編集）。 */
 .tg-comment-editor {
-  --tg-cmt-bg: var(--tg-pop-bg, #fff); --tg-cmt-fg: var(--tg-pop-fg, #222); --tg-cmt-border: var(--tg-pop-border, #c3ccd6); --tg-cmt-accent: var(--tg-pop-pick, #2aa0d8);
-  --tg-cmt-soft: var(--tg-pop-soft, #f5f7fa); --tg-cmt-hover: var(--tg-pop-hover, #eef4ff); --tg-cmt-danger: var(--tg-pop-danger, #c0392b); --tg-cmt-danger-bg: var(--tg-pop-danger-bg, #fdecea);
+  --tg-comment-bg: var(--tg-popup-bg, #fff); --tg-comment-fg: var(--tg-popup-fg, #222); --tg-comment-border: var(--tg-popup-border, #c3ccd6); --tg-comment-accent: var(--tg-popup-edit-accent, #2aa0d8);
+  --tg-comment-button-bg: var(--tg-popup-button-bg, #f5f7fa); --tg-comment-hover-bg: var(--tg-popup-hover-bg, #eef4ff); --tg-comment-danger: var(--tg-popup-danger, #c0392b); --tg-comment-danger-bg: var(--tg-popup-danger-bg, #fdecea);
   position: fixed; z-index: 10002;
-  background: var(--tg-cmt-bg); border: 1px solid var(--tg-cmt-border); border-radius: 8px;
-  box-shadow: 0 6px 24px var(--tg-pop-shadow, rgba(0, 0, 0, .2)); padding: 8px; color: var(--tg-cmt-fg);
+  background: var(--tg-comment-bg); border: 1px solid var(--tg-comment-border); border-radius: 8px;
+  box-shadow: 0 6px 24px var(--tg-popup-shadow, rgba(0, 0, 0, .2)); padding: 8px; color: var(--tg-comment-fg);
   font: 13px "Segoe UI", "Meiryo", sans-serif;
 }
-.tg-comment-editor .tg-comment-ta {
+.tg-comment-editor .tg-comment-textarea {
   display: block; width: 240px; min-height: 64px; resize: vertical; box-sizing: border-box;
-  font: inherit; color: var(--tg-cmt-fg); background: var(--tg-cmt-bg); padding: 6px 8px;
-  border: 1px solid var(--tg-cmt-border); border-radius: 6px; outline: none;
+  font: inherit; color: var(--tg-comment-fg); background: var(--tg-comment-bg); padding: 6px 8px;
+  border: 1px solid var(--tg-comment-border); border-radius: 6px; outline: none;
 }
-.tg-comment-editor .tg-comment-ta:focus { border-color: var(--tg-cmt-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--tg-cmt-accent) 25%, transparent); }
-.tg-comment-btns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 7px; }
-.tg-comment-btn {
+.tg-comment-editor .tg-comment-textarea:focus { border-color: var(--tg-comment-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--tg-comment-accent) 25%, transparent); }
+.tg-comment-buttons { display: flex; justify-content: flex-end; gap: 6px; margin-top: 7px; }
+.tg-comment-button {
   font: inherit; cursor: pointer; padding: 4px 12px;
-  border: 1px solid var(--tg-cmt-border); border-radius: 6px; background: var(--tg-cmt-soft); color: var(--tg-cmt-fg);
+  border: 1px solid var(--tg-comment-border); border-radius: 6px; background: var(--tg-comment-button-bg); color: var(--tg-comment-fg);
 }
-.tg-comment-btn:hover { background: var(--tg-cmt-hover); }
-.tg-comment-btn[data-act="save"] { background: var(--tg-cmt-accent); border-color: var(--tg-cmt-accent); color: var(--tg-pop-accent-fg, #fff); }
-.tg-comment-btn[data-act="save"]:hover { filter: brightness(1.05); }
-.tg-comment-btn.tg-danger { color: var(--tg-cmt-danger); }
-.tg-comment-btn.tg-danger:hover { background: var(--tg-cmt-danger-bg); }
+.tg-comment-button:hover { background: var(--tg-comment-hover-bg); }
+.tg-comment-button[data-act="save"] { background: var(--tg-comment-accent); border-color: var(--tg-comment-accent); color: var(--tg-popup-accent-fg, #fff); }
+.tg-comment-button[data-act="save"]:hover { filter: brightness(1.05); }
+.tg-comment-button.tg-danger { color: var(--tg-comment-danger); }
+.tg-comment-button.tg-danger:hover { background: var(--tg-comment-danger-bg); }

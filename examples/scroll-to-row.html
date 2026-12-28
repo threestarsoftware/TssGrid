@@ -64,7 +64,7 @@ HTML の <code>#</code> アンカーみたいに<b>任意の行を画面の先�
     columns: [{ readOnly: true }, {}, {}, {}],
     data,
     // ★飛んだ先の行に 'jump-target' クラスを付ける（CSS で黄色ハイライト）
-    rowClass: (r) => r === target ? 'jump-target' : '',
+    rowClass: ({ r }) => r === target ? 'jump-target' : '',
   });
 
   function jump(align) {
@@ -84,7 +84,7 @@ HTML の <code>#</code> アンカーみたいに<b>任意の行を画面の先�
     "grid.scrollToRow(250, 'nearest'); // 可視ならそのまま\n" +
     "\n" +
     "// 選択は変えないので、目印は rowClass などで（v0.1.9）\n" +
-    "rowClass: (r) => r === target ? 'jump-target' : ''";
+    "rowClass: ({ r }) => r === target ? 'jump-target' : ''";
 </script>
 </body>
 </html>

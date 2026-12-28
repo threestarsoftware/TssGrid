@@ -52,7 +52,7 @@
     colWidths: [90, 110, 110, 110, 110],
     // 右クリックでも結合/解除（Excel風。ボタンと同じ mergeSelection/removeMerge を呼ぶだけ）
     contextMenu: { items: [
-      { name: 'セルを結合', disabled: function (s) { return s.r0 === s.r1 && s.c0 === s.c1; }, callback: function () { this.mergeSelection(); } },
+      { name: 'セルを結合', disabled: function ({ range: s }) { return s.r0 === s.r1 && s.c0 === s.c1; }, callback: function () { this.mergeSelection(); } },
       { name: '結合を解除', disabled: function () { return !inMerge(this, this.active.r, this.active.c); }, callback: function () { this.removeMerge(this.active.r, this.active.c); } },
       '---', 'copy', 'paste', 'clear', '---', 'undo', 'redo',
     ] },

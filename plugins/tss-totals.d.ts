@@ -24,7 +24,7 @@ declare namespace TssTotals {
     /** 結果の小数桁（既定 null＝丸めない）。 */
     decimals?: number | null;
     /** 計算し直すたびに呼ぶ。 */
-    onTotals?: (totals: Totals) => void;
+    onTotals?: (info: { totals: Totals; grid: TssGrid }) => void;
   }
 
   interface Controller {

@@ -65,7 +65,7 @@ const buf = await wb.xlsx.writeBuffer();            // → Blob → ダウンロ
       { data: '単価', type: 'number', thousands: true, prefix: '¥' },
       { data: '金額', type: 'number', thousands: true, prefix: '¥', readOnly: true },
     ],
-    onAfterChange: (changes) => {
+    onAfterChange: ({ changes }) => {
       for (const ch of changes) if (ch.c === 1 || ch.c === 2) {
         const q = +grid.getValue(ch.r, 1) || 0, p = +grid.getValue(ch.r, 2) || 0;
         grid.setValueRaw(ch.r, 3, (grid.getValue(ch.r, 1) !== '' && grid.getValue(ch.r, 2) !== '') ? String(q * p) : '');   // 派生値=履歴非汚染

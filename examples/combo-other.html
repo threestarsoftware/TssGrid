@@ -171,8 +171,8 @@
       {},
     ],
     data: [['現金', ''], ['その他', '商品券'], ['振込', '']],
-    onAfterChange: (chs) => {
-      chs.forEach(ch => {
+    onAfterChange: ({ changes }) => {
+      changes.forEach(ch => {
         if (ch.c !== TYPE) return;
         const isOther = gB.getValue(ch.r, TYPE) === 'その他';
         if (!isOther) gB.setValue(ch.r, DETAIL, '');           // ロック前にクリア（ロック後だと readOnly で弾かれる）

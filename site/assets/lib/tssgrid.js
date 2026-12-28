@@ -5,6 +5,10 @@
  */
 (function (root) {
   'use strict';
+  // 古い書き方などの [TssGrid] のエラーは、投げる前に Console にも出す（呼ぶ側の try/catch に捨てられると、何も出ないまま効かなくなるため）。
+  // 同じ文は1回だけ（filter の関数のように行ごとに呼ばれても Console が埋まらない）。プラグインも TssGrid._loud を使う
+  const _loudSeen = new Set();
+  function _tgLoud(msg) { if (!_loudSeen.has(msg)) { _loudSeen.add(msg); try { console.error(msg); } catch (_) {} } return new Error(msg); }
 
   // 全 TssGrid 共有の内部クリップボード（file:// でもグリッド間コピペが効くように）
   let sharedClip = null;
@@ -31,36 +35,14 @@
 
   // ============================================================
   // TssGrid
-  //   new TssGrid(container, {
-  //     headers: string[], data: string[][],
-  //     history?: HistoryManager,   // 省略時は自前生成（単体動作）
-  //     name?: string,              // 履歴ラベル / 識別用
-  //     showDump?: boolean,         // データ確認用の表示（既定 false）
-  //     onChange?: (grid) => void,  // データ変更時コールバック（後方互換）
-  //     // ---- イベント（V1）。changes = [{ r, c, oldValue, newValue, source }] ----
-  //     onBeforeChange?: (changes, source) => false | changes | void,
-  //        // 確定直前。false で全取消 / change.newValue を書換えると整形。
-  //        // 1セルだけ拒否したい時は、その change.newValue を oldValue に戻す。
-  //     onAfterChange?: (changes, source) => void,
-  //        // 確定後。source: 'edit'|'paste'|'fill'|'delete'|'undo'|'redo'
-  //     onEditStart?: ({ r, c, value }) => void,
-  //     onEditEnd?:   ({ r, c, oldValue, newValue, canceled }) => void,
-  //     onSelectionChange?: ({ range, active, extent }) => void,
-  //     onBeforeSelectionChange?: ({ range, active, extent }) => false | void,  // false で選択中止
-  //     onBeforePaste?: (data) => false | string[][] | void,  // data: 2次元文字列配列
-  //     onAfterPaste?: (data, { range }) => void,             // 貼り付け確定後
-  //     onBeforeCopy?: (data, { range }) => false | string[][] | void,  // 取消 / 差替え
-  //     onAfterCopy?:  (data, { range, cut }) => void,
-  //     onBeforeCut?:  (data, { range }) => false | string[][] | void,
-  //     onBeforeStructureChange?: (info) => false | void,     // 行/列の挿入・削除の前。false で中止
-  //     onStructureChange?: (info) => void,  // 挿入・削除の後。info.type / undo
-  //   })
+  //   new TssGrid(container, { data, columns, … })
+  //   オプション・コールバック（知らせは info 1つ）・メソッドの正本は src/tssgrid.d.ts。決まりは docs/naming.md、約束の範囲は docs/promise.md。
   // ============================================================
   class TssGrid {
     constructor(container, opts = {}) {
       this.name = opts.name || 'grid';
       if (opts.cellClass || opts.cellStyle) {   // 0.1.x の表全体版。黙って無視すると色が消えるだけになるので、作る時に止めて移り先を出す
-        throw new Error('[TssGrid] 表全体の ' + (opts.cellClass ? 'cellClass' : 'cellStyle') + ' は 0.2.0 でなくなりました。' +
+        throw _tgLoud('[TssGrid] 表全体の ' + (opts.cellClass ? 'cellClass' : 'cellStyle') + ' は 0.2.0 でなくなりました。' +
           'columnDefaults: { ' + (opts.cellClass ? 'cellClass' : 'cellStyle') + ': (value, { r, c, row, src }) => … } に書いてください（引数の順番が列版と同じになります）');
       }
       this.columns = opts.columns || [];
@@ -81,15 +63,9 @@
       this._ingest(opts.data);   // → this.data(2D) / this._src / this.ROWS / this._objectMode
       this.history = opts.history || new HistoryManager();
       this.showDump = !!opts.showDump;
-      this.onChange = opts.onChange || null;
-      this.onBeforeChange = opts.onBeforeChange || null;
-      this.onAfterChange = opts.onAfterChange || null;
-      this.onEditStart = opts.onEditStart || null;
-      this.onEditEnd = opts.onEditEnd || null;
-      this.onSelectionChange = opts.onSelectionChange || null;
-      this.onHeaderClick = opts.onHeaderClick || null;   // (c, e)=>false で列選択を抑止（ソートUI等を外部で組む用）
-      this.onHeaderRender = opts.onHeaderRender || null; // (th, c) 各列ヘッダthの生成後に呼ぶ。ソートアイコン等の要素差し込み用。再描画毎に自動で再実行される
-      this.onBeforePaste = opts.onBeforePaste || null;
+      // コールバック（on〜）。受け口は prototype の set＝名前と形（引数は info 1つ）をそこで確かめる。grid.on(name, fn) でも付けられる
+      this._cbs = {}; this._subs = {}; this._sortState = [];
+      for (const k of TssGrid.CALLBACKS.concat(Object.keys(TssGrid.RENAMED_CALLBACKS))) if (opts[k] != null) this[k] = opts[k];
       // 確定キーの移動方向（実行時変更可）。'down'|'up'|'right'|'left'|'none'
       this.enterMoves = opts.enterMoves || 'down';
       this.tabMoves = opts.tabMoves || 'right';
@@ -128,11 +104,9 @@
       //   ※ date は parse 既定で yyyymmdd / yyyy-mm-dd / yyyy/mm/dd を yyyy-mm-dd に正規化。
       //     parse/format を付けるか picker:false にするとテキスト入力（並び順を自分で決められる）。
       //     data: オブジェクト配列で渡す時の**バインド先キー**（例 {data:'品番'}）。getRows/getValue(r,'品番') で使う。
-      this.onInvalid = opts.onInvalid || null; // (rejections, source) 検証で弾かれた時
       this.flashInvalid = opts.flashInvalid;   // 既定 undefined=点滅ON（不正で巻き戻した時にセルを短く赤く）。false で無効
       // 読み取り専用: グリッド全体（opts.readOnly）/ 列単位（columns[c].readOnly）。編集と全変更経路を拒否。
       this.readOnly = !!opts.readOnly;
-      this.onReadOnly = opts.onReadOnly || null; // (blocked, source) 読み取り専用セルへの変更を弾いた時
       // 右クリックメニュー。true=既定項目 / false=無効 / 配列 or {items:[...]}=構成（組込キー＋カスタム項目）。
       const _cm = opts.contextMenu;
       this.contextMenu = _cm !== false;
@@ -143,16 +117,6 @@
       this.allowDeleteRows = opts.allowDeleteRows !== false;
       this.allowInsertCols = opts.allowInsertCols !== false;
       this.allowDeleteCols = opts.allowDeleteCols !== false;
-      this.onStructureChange = opts.onStructureChange || null; // (info) 行/列の挿入・削除後
-      this.onFilter = opts.onFilter || null;                 // ({count,total,cleared?}) 非破壊フィルタ適用/解除後
-      this.onViewportChange = opts.onViewportChange || null; // (start,end) 遅延ロード: 描画窓が変わった＝「今この範囲が要る」通知（fillRows で応答）
-      this.onSortFilterChange = opts.onSortFilterChange || null; // (state) 遅延ロード: sort/filter はローカル計算せずサーバへ委譲＝この通知で再フェッチさせる
-      this.onBeforeStructureChange = opts.onBeforeStructureChange || null; // (info)=>false で挿入/削除を中止
-      this.onAfterPaste = opts.onAfterPaste || null;     // (data, {range}) 貼り付け確定後
-      this.onBeforeCopy = opts.onBeforeCopy || null;     // (data, {range})=>false 取消 / 配列で差替え
-      this.onAfterCopy = opts.onAfterCopy || null;       // (data, {range, cut}) クリップボード書込後
-      this.onBeforeCut = opts.onBeforeCut || null;       // (data, {range})=>false 取消 / 配列で差替え
-      this.onBeforeSelectionChange = opts.onBeforeSelectionChange || null; // ({range,active,extent})=>false で選択中止
       // 検証 NG 時の挙動: 'revert'(既定)=元の値に戻す / 'keep'=入力値を残してセルを赤く警告
       this.invalidMode = opts.invalidMode || 'revert';
       this._marksInvalid = this.invalidMode === 'keep';
@@ -164,7 +128,6 @@
       this.messages = opts.messages || null;
       // 貼り付けがグリッド範囲を超えた時: 'clip'(既定, はみ出し分を切り捨て) | 'error'(貼り付け中止)
       this.pasteOverflow = opts.pasteOverflow || 'clip';
-      this.onPasteOverflow = opts.onPasteOverflow || null; // (info) => void。error 時に呼ぶ
       // 貼り付け元の行数がグリッド行数を超える時、先に不足分を insertRows で一括生成してから貼る（既定 false=従来のクランプ）。
       // 行生成＋値貼付を1つの history にまとめる（1回の undo で両方戻る）。maxRows 上限内・超過分は pasteOverflow に従う。
       this.pasteAutoGrow = !!opts.pasteAutoGrow;
@@ -232,10 +195,8 @@
       // false で表示専用グリッド向けに非表示（内部の選択は保持＝コピーは可）。
       this.cursor = opts.cursor !== false;
       this.headerWrap = !!opts.headerWrap;   // 見出しの折り返し（既定 false＝1行で切る）
-      this.onAfterRowMove = opts.onAfterRowMove || null;   // (from, to) 行移動の確定後
       // 列ストレッチ: 'none'(既定) | 'last'(余白を最終列へ) | 'all'(全列で配分)。枠幅まで伸ばす。
       this.stretchH = opts.stretchH || 'none';
-      this.onColumnWidthsChange = opts.onColumnWidthsChange || null;
       this.trackChanges = !!opts.trackChanges;   // 変えたセルを覚える（最後に commitChanges / setData した時の値と比べる）＝印＋getChanges／getChangedRows   // (widths) 実際に描く列幅が変わった時（ドラッグ・setColWidth・stretchH・flex の伸び縮み・列の表示切替）
       // セル内折り返し（既定 nowrap）。grid 全体 or columns[c].wordWrap。
       this.wordWrap = !!opts.wordWrap;
@@ -246,7 +207,7 @@
       this.hidePickerOnReadOnly = !!opts.hidePickerOnReadOnly;
       // 複数行(改行)編集の Enter 挙動: 'commit'(既定・Excel風: Enter=確定 / Alt+Enter=改行) | 'newline'(メモ帳風: Enter=改行 / Ctrl+Enter=確定)。列は columns[c].multiline:true で有効化。
       this.multilineEnter = opts.multilineEnter === 'newline' ? 'newline' : 'commit';
-      // multiline セル右上の「複数行」ヒント（既定 ON）。色は CSS 変数 --tg-ml-mark で。false で消す。
+      // multiline セル右上の「複数行」ヒント（既定 ON）。色は CSS 変数 --tg-multiline-mark で。false で消す。
       this.multilineMark = opts.multilineMark !== false;
       // multiline 編集時に伸びる箱の最大行数（既定 10）。超えた分はボックス内スクロール。
       this.multilineEditMaxLines = opts.multilineEditMaxLines > 0 ? opts.multilineEditMaxLines : 10;
@@ -265,8 +226,6 @@
       this.touchDropdown = opts.touchDropdown === 'secondTap' ? 'secondTap' : 'tap';   // タッチでのドロップダウンの開き方（列 columns[c].touchDropdown で上書き可）
       // タッチでのドロップダウンの一覧: 'list'（既定）＝表が出す自前の一覧（iOS 純正ピッカーの「閉じるタップが飲まれる/タップ直後しか開けない/キーボードの揺れで閉じる」を避ける）／'native'＝<select> の純正ピッカー
       this.touchPicker = opts.touchPicker === 'native' ? 'native' : 'list';
-      this.onBeforeAutofill = opts.onBeforeAutofill || null;   // (src,target)=>false で取消
-      this.onAfterAutofill = opts.onAfterAutofill || null;     // (src,target)
       this.copyPaste = opts.copyPaste !== false;     // false でコピー/カット/ペースト無効
       // 共有エディタへのブラウザ自動入力(Chrome のポイントカード/住所/支払い等)を強めに抑止する。
       // 既定 false（name+autocomplete=off の通常抑止のみ）。true で autocomplete='new-password' に切替＝
@@ -310,7 +269,6 @@
       this._align = new Map();      // "r,c" → { h?, v? }（列既定は columns[c].align/valign）
       this._cellRO = new Set();     // "r,c"（セル単位の読み取り専用）
       // キーボード: グリッドより先に渡すフック / カスタムショートカット登録 / プラグイン
-      this.onBeforeKeyDown = opts.onBeforeKeyDown || null;   // (e)=>false か preventDefault で既定を止める
       this._shortcuts = [];         // { keys, sig, handler, context, name }
       this._plugins = [];           // { name, handle }（handle.destroy で後始末）
       this._merges = null;          // セル結合（横）: [{r,c,colspan}] or null。null=結合なし＝全経路ゼロコスト
@@ -325,10 +283,12 @@
       this.nowFormat = opts.nowFormat || 'HH:MM';
       (opts.shortcuts || []).forEach(s => this.addShortcut(s));
 
+      TssGrid._checkFnShapes(this);   // 設定の関数の形（0.3.0 より前の「引数を並べる」書き方は作る時に止める）
       this._padToMin();        // minRows/minCols まで空行・空列を補う
       this._build(container);
       this._onTheme = () => { if (this._destroyed) return; this._selhdrFg = null; if (this.table && this.table.rows.length) this.updateSelectionUI(); };
       if (typeof document !== 'undefined') document.addEventListener('tssgrid:theme', this._onTheme);
+      TssGrid._checkOldNames();   // ページの CSS に 0.3.0 より前の名前が残っていないか（ページで1回だけ）
       if (opts.theme) TssGrid._applyTheme(this.root, opts.theme);   // 色のテーマ（'navy' 等の名前か { headerBg:'#1f3a5f', ... }）。まだ描く前＝色を付けるだけ
       this._bind();
       this.buildTable();
@@ -343,6 +303,20 @@
     // ---- データモデル（配列 / オブジェクト配列の両対応） ----
     _key(c) { const d = this.getColumnDef(c).data; return d != null ? d : null; }   // 列 c のバインド先キー（'a' / 'a.b.c' のネストパス可）
     _cellStr(v) { return v == null ? '' : String(v); }
+    // 設定に渡す関数の ctx（決まり: セルの関数は (値, ctx)、行・列の単位の関数は (ctx)）。あれば必ず r / c / key / row / src / grid。
+    _ctx(r, c) { return { r, c, key: this._key(c), row: this.data[r], src: this._src ? this._src[r] : null, grid: this }; }
+    // 行の単位の関数（rowClass / rowHeaderLabel / options）の ctx。0.3.0 より前の「行番号を数として受ける」書き方は、数として使った所でエラー
+    _rowCtx(r, c) {
+      const x = Object.create(TssGrid._ROW_CTX);
+      x.r = r; if (c != null) { x.c = c; x.key = this._key(c); }
+      x.row = r != null ? this.data[r] : undefined; x.src = (r != null && this._src) ? this._src[r] : null; x.grid = this;
+      return x;
+    }
+    // 右クリックメニューの項目に渡す info（name / disabled / hidden / callback 共通）。item＝項目の key、key＝その列の data キー
+    _menuInfo(entry, s, ctx) {
+      const c = ctx && ctx.c != null ? ctx.c : null;
+      return { item: entry.key != null ? entry.key : null, range: { ...s }, on: ctx ? ctx.on : 'cell', r: ctx ? ctx.r : null, c, key: c != null ? this._key(c) : null, grid: this };
+    }
     _colByKey(key) { for (let c = 0; c < this.COLS; c++) if (this._key(c) === key) return c; return -1; }
     // 列指定を index に解決（数値はそのまま / 文字列は data キーとして探す）
     _resolveCol(c) { return typeof c === 'number' ? c : this._colByKey(c); }
@@ -377,9 +351,20 @@
         this.data = rows.map(o => this._objToRow(o));
       } else {
         this._src = null;
-        this.data = (rows.length || !this.emptyRow ? rows : [new Array(this.COLS).fill('')]).map(r => r.slice());
+        // 列より短い行は空の文字で埋める（列を足した表に元の幅のデータを setData すると、足りない所が undefined のまま残っていた）
+        this.data = (rows.length || !this.emptyRow ? rows : [new Array(this.COLS).fill('')]).map(r => { const x = r.slice(); while (x.length < this.COLS) x.push(''); return x; });
       }
       this.ROWS = this.data.length;
+      // 0件の時に出す空の行（emptyRow）は「仮の行」。まだ誰も触っていなければ、setRowCount / appendRows が来た時に外す
+      this._phRow = (!rows.length && this.emptyRow && this.data.length === 1) ? this.data[0] : null;
+    }
+    // 仮の空の行を外す（遅延ロードの setRowCount・appendRows の前）。外したら true
+    _takePlaceholder() {
+      const ph = this._phRow; this._phRow = null;
+      if (!ph || this.ROWS !== 1 || this.data[0] !== ph || !ph.every(v => v === '')) return false;
+      this.data.length = 0; this.rowH.length = 0; if (this._src) this._src.length = 0; this.ROWS = 0;
+      if (this._tc) this._tcReset();
+      return true;
     }
 
     // ---- 取得用 API ----
@@ -400,6 +385,14 @@
       return out;
     }
     getRow(r, opts) { return this.getRows(opts)[r]; }
+    // 行 r の元のレコード（オブジェクトの data で渡した物。関数の ctx.src と同じ物）。配列の data の表では null、範囲の外は undefined。
+    // 渡すのはその物＝列に出していない値（行の番号やサーバの版など）は書き換えてよく、getRows / getData の出力にも残る。列に出している値は setValue で（ここに書いても表には出ない）。
+    getSourceRow(r) {
+      if (!this._src) return null;
+      if (!(r >= 0 && r < this.ROWS) || this.data[r] === TssGrid.PENDING) return undefined;
+      if (!this._src[r]) this._src[r] = {};
+      return this._src[r];
+    }
     _typedVal(c, v) {
       const t = this.getColumnType(c);
       if (t === 'number') {
@@ -419,7 +412,7 @@
       for (let c = 0; c < this.COLS; c++) { const k = this._key(c); out[k != null ? k : this.headers[c]] = rows.map(row => row[c]); }
       return out;
     }
-    setData(rows, opts) { this._align.clear(); this._cellRO.clear(); this._extErr = null; this._unsortedData = null; this._allRows = this._allSrc = this._meta = this._filterFn = null; this.dataComplete = true; this._pendingCount = 0; if (this.history) this.history.clear(); this._ingest(rows); this._padToMin(); this._tcReset(); if (opts && opts.original) this._tcApplyOriginal(opts.original); this.buildTable(); const ic = this._resolveInitialCell(); this.setActive(ic[0], ic[1]); this._ensureSpare(); }
+    setData(rows, opts) { this._align.clear(); this._cellRO.clear(); this._extErr = null; this._unsortedData = null; this._sortState = []; this._allRows = this._allSrc = this._meta = this._filterFn = null; this.dataComplete = true; this._pendingCount = 0; if (this.history) this.history.clear(); this._ingest(rows); this._padToMin(); this._tcReset(); if (opts && opts.original) this._tcApplyOriginal(opts.original); this.buildTable(); const ic = this._resolveInitialCell(); this.setActive(ic[0], ic[1]); this._ensureSpare(); this._dataChanged('setData'); }
     // 見出し導出（constructor / setColumns で共用）: 明示 headers > columns の title/data 由来 > A,B,C。
     _deriveHeaders(headersOpt) {
       if (headersOpt) return headersOpt.slice();
@@ -453,7 +446,7 @@
       if (this.frozenCols > this.COLS) this.frozenCols = this.COLS;
       this.active = { r: this.clampR(this.active.r), c: this.clampC(this.active.c) };
       this.extent = { r: this.active.r, c: this.active.c };
-      this.buildTable(); this.setActive(this.active.r, this.active.c);
+      TssGrid._checkFnShapes(this); this.buildTable(); this.setActive(this.active.r, this.active.c);
     }
     // グリッド全体の読み取り専用を実行時に切替（Vue の :readonly 等）。
     // 全列の既定を後から差し替える（null で外す）。写し取って使う＝渡した後にオブジェクトを書き換えても効かない（変えたらもう一度呼ぶ）。
@@ -462,12 +455,12 @@
       if (this.mode === 'edit') this._commitActive();
       this._colDefaults = (defaults && typeof defaults === 'object') ? TssGrid._colDefPick(defaults) : null;
       this._colProxies = this._colDefaults ? new WeakMap() : null;
-      this.buildTable(); this.setActive(this.active.r, this.active.c);
+      TssGrid._checkFnShapes(this); this.buildTable(); this.setActive(this.active.r, this.active.c);
     }
     setReadOnly(flag) { this.readOnly = !!flag; this._applyViewClass(); this.buildTable(); this.setActive(this.active.r, this.active.c); }
     // 見せるだけの表（cursor:false かつ全体 readOnly）は「編集できない灰色」を付けない＝普通の表の色で読みやすく。
     // 列/セル単位の readOnly だけの表は従来どおり灰色（編集できる所とできない所の区別が要るため）。
-    _applyViewClass() { if (this.root) this.root.classList.toggle('tg-view', !this.cursor && !!this.readOnly); }
+    _applyViewClass() { if (this.root) this.root.classList.toggle('tg-view-only', !this.cursor && !!this.readOnly); }
     // 現在の選択範囲を取得（矩形＋active/extent）。getSelectedRange に active・extent を足したもの。
     getSelection() { const g = this.getSelectedRange(); return { r0: g.r0, c0: g.c0, r1: g.r1, c1: g.c1, active: { ...this.active }, extent: { ...this.extent } }; }
     // 背景で"育てる"追記（progressive）: data 末尾へ rows を足し ROWS を更新、可視窓＋上下スペーサだけ再描画する。
@@ -480,6 +473,20 @@
     //       非virtual＋minSpareRows では追記行が末尾スペア行の後ろに入る（育成は主に virtual 用途）。
     appendRows(rows, opts = {}) {
       if (!Array.isArray(rows) || !rows.length) return;
+      if (this._takePlaceholder()) this.buildTable();   // 空の表に足す時、仮の空の行を残さない
+      // 末尾の空行（minSpareRows＝次に打ち込む行）は表の最後のまま＝読み込んだ行はその手前に足す
+      // （後ろに足すと空行が途中に挟まり、最後の行に空行が無くなっていた）
+      const tail = [];
+      if (this.minSpareRows) {
+        // 動かすのは本体が足した入力用の空行（_spareRows・まだ誰も打っていない）だけ。利用者が足した行や打った行は履歴に「何行目」で入っている＝動かすと Undo が別の行に当たる
+        const sp = this._spareRows;
+        while (this.data.length && sp && sp.has(this.data[this.data.length - 1]) && this._rowEmpty(this.data.length - 1) && (!this._allRows || this._allRows[this._allRows.length - 1] === this.data[this.data.length - 1])) {
+          const i = this.data.length - 1;
+          tail.unshift({ row: this.data.pop(), h: this.rowH.pop(), src: this._src ? this._src.pop() : null, asrc: this._allSrc ? this._allSrc.pop() : null });
+          if (this._allRows) this._allRows.pop();
+          this.ROWS = i;
+        }
+      }
       const n0 = this.ROWS;
       // 0件（emptyRow:false の data:[]）から最初にオブジェクトを足す時は、オブジェクトの表として持つ（隠しフィールドを落とさない）
       if (!n0 && !this._src && rows[0] && !Array.isArray(rows[0]) && typeof rows[0] === 'object') { this._src = []; this._objectMode = true; }
@@ -496,7 +503,12 @@
         if (this._meta) this._meta.set(rowArr, { a: new Map(), ro: new Set(), h: undefined });   // フィルタが張った per-row メタも用意
         if (this._allRows) { this._allRows.push(rowArr); if (this._allSrc) this._allSrc.push(srcObj); }   // フィルタ中はマスタも同期
       }
+      for (const t of tail) {   // 外した末尾の空行を最後に戻す（同じ行＝Undo の覚えと一致する）
+        this.data.push(t.row); this.rowH.push(t.h); if (this._src) this._src.push(t.src || {});
+        if (this._allRows) { this._allRows.push(t.row); if (this._allSrc) this._allSrc.push(t.asrc || {}); }
+      }
       this.ROWS = this.data.length;
+      if (tail.length && this.table) { this._syncRowHeaderW(true); this.buildTable(); this._syncPaneVars(); this._dataChanged('appendRows'); return; }   // 空行の手前に入れた＝作り直す（足した分だけ末尾に描く近道は使えない）
       if (!this.table) return;   // 未マウントなら次の buildTable が拾う
       this._syncRowHeaderW(true);   // 桁が上がったら行番号列を広げる（9999→10000 など）
       if (this.virtual) {
@@ -511,6 +523,8 @@
       // 追記前が floor 以下（最後の1行=クリア／minRows>1 ロック）だった時だけ、既存行の🗑 状態を再描画せず更新
       // （appendRows は既存行を描き直さないため title/disabled が古いまま残るのを消す。floor 超過後は常態＝更新不要）。
       if (this._hasDelCol() && n0 <= Math.max(1, this.minRows)) this._refreshRowDel();
+      this._syncPaneVars();   // 固定行の数まで行が増えた時など、固定部分の高さが変わる
+      this._dataChanged('appendRows');
     }
     // 遅延ロード(push・Phase B): 総行数を total に確保する。現行の行はそのまま・不足分を PENDING 行で埋め、超過は切る。
     // dataComplete=false になり、この間 minSpareRows は自動無効（末尾スペアと PENDING tail は両立不可）。
@@ -518,6 +532,7 @@
     // setData で解除（実データに差し替わり dataComplete=true）。
     setRowCount(total) {
       total = Math.max(0, total | 0);
+      this._takePlaceholder();   // data:[] で作った時の仮の空の行を、読み込み中の行に置き換える（0行目だけ空の本物の行として残っていた）
       const cur = this.ROWS;
       if (total > cur) { for (let r = cur; r < total; r++) { this.data.push(TssGrid.PENDING); this.rowH.push(undefined); if (this._src) this._src.push({}); } }
       else if (total < cur) { this.data.length = total; this.rowH.length = total; if (this._src) this._src.length = total; }
@@ -526,6 +541,7 @@
       this._pendingCount = pend; this.dataComplete = pend === 0;
       if (this.active.r >= this.ROWS) this.active = { r: Math.max(0, this.ROWS - 1), c: this.active.c };   // アクティブが範囲外なら詰める
       if (this.table) { if (this.virtual) this._renderWindow(this._vWindow(), true); else this.buildTable(); }
+      this._dataChanged('setRowCount');
     }
     // 遅延ロード(push・Phase B): PENDING 行 [start, start+rows.length) を実データに差し替える（onViewportChange への応答）。
     // 塗り替え範囲が可視窓に重なる時だけ窓を再描画（buildTable しない）＝スクロール/選択/アクティブは不変。窓外は data 差し替えのみ。
@@ -556,6 +572,7 @@
       if (this.virtual) {
         if (start < this._vEnd && start + rows.length > this._vStart) this._renderWindow(this._vWindow(), true);   // 可視窓に重なる時だけ再描画
       } else this.buildTable();
+      this._dataChanged('fillRows');
     }
     // 初期カーソル位置を [r,c] に解決（c は index か data キー）。範囲内へクランプ。
     _resolveInitialCell() {
@@ -568,7 +585,7 @@
     // Enter/Tab 確定後の移動。nextCell フックがセルを返せばそこへ、無ければ既定方向（_moveBy）。
     _advance(key, reverse) {
       if (typeof this.nextCell === 'function') {
-        let nx; try { nx = this.nextCell({ r: this.active.r, c: this.active.c, key, shift: !!reverse }); } catch (_) {}
+        let nx; try { nx = this.nextCell({ r: this.active.r, c: this.active.c, key: this._key(this.active.c), by: key === 'enter' ? 'Enter' : key === 'tab' ? 'Tab' : key, shift: !!reverse, grid: this }); } catch (e) { TssGrid._fnError('nextCell', this.nextCell, e); }   // by＝押したキー（DOM の event.key と同じ 'Enter' / 'Tab'）。key は決まりどおり列の data キー
         if (nx && nx.r != null && nx.c != null) {
           const c = (typeof nx.c === 'string') ? this._resolveCol(nx.c) : nx.c;
           this.setActive(this.clampR(nx.r), this.clampC(c < 0 ? 0 : c)); return;
@@ -616,11 +633,12 @@
       const ci = this._resolveCol(c); if (ci < 0) return;
       const before = this.snapSel(), changes = [];
       this.setCell(r, ci, this._cellStr(val), changes);
-      this.pushCmd(changes, before, this.snapSel(), 'edit', !!force);
+      this.pushCmd(changes, before, this.snapSel(), 'api', !!force);   // プログラムからの変更＝source 'api'（利用者の入力 'edit' と見分ける）
     }
     // 複数セルをまとめて書き込み、1 undo にする。cells = [{ r, c, value }]（c は index か data キー）。
     // 「値コピー→再計算」等の batch 書き込み向け＝raw な setCell/pushCmd を外から触らずに済む公開プリミティブ。
-    setCells(cells) {
+    // opts.force=true で読み取り専用も書く（setValue の force と同じ。マスタからの転記先など）。知らせは source 'api' で、on() の物にも届く。
+    setCells(cells, opts) {
       if (!Array.isArray(cells) || !cells.length) return;
       const before = this.snapSel(), changes = [];
       for (const it of cells) {
@@ -629,7 +647,7 @@
         if (ci < 0 || it.r < 0 || it.r >= this.ROWS) continue;
         this.setCell(it.r, ci, this._cellStr(it.value), changes);
       }
-      if (changes.length) this.pushCmd(changes, before, this.snapSel(), 'edit');
+      if (changes.length) this.pushCmd(changes, before, this.snapSel(), 'api', !!(opts && opts.force));
     }
     // 履歴に積まず・検証も通さず値を直接セット（readOnly も貫通）。表示書式は描画時に適用。
     // 計算列など「入力から導く派生値」向け。undo/redo では入力セルが履歴復元され、onAfterChange で
@@ -639,7 +657,7 @@
       const v = this._cellStr(val);
       if (this.data[r][ci] === v) return;
       this.data[r][ci] = v;
-      this._renderCell(r, ci);
+      this._renderCell(r, ci);   // onDataChange は出さない＝計算列など入力から導く値の書き込み用（入力の変更で知らせ済み）
     }
     // 列定義(format/hour12 等)を変えた後の再描画。データと選択は保持。
     redraw() { this.buildTable(); this.setActive(this.active.r, this.active.c); }
@@ -654,6 +672,8 @@
     // ---- 並べ替え（A方式: データ実体を並べ替え。Undo には積まない／状態は行に追従） ----
     // 行を order(=新しい並びの「元index配列」)で再配置。data/rowH/_src と セル状態(整列/cellRO)も行ごと追従。
     _applyRowOrder(order) {
+      // 覚えた並び順より行が多い＝その後に appendRows（履歴に積まない・末尾に足す）で増えた。増えた行は末尾のまま（並べ替え・行の移動の Undo で行が消えていた）
+      if (order.length < this.data.length) { order = order.slice(); for (let r = order.length; r < this.data.length; r++) order.push(r); }
       this.data = order.map(r => this.data[r]);
       this.rowH = order.map(r => this.rowH[r]);
       if (this._src) this._src = order.map(r => this._src[r]);
@@ -669,7 +689,7 @@
       return [all.filter(r => !this._rowEmpty(r)), all.filter(r => this._rowEmpty(r))];
     }
     // 初回ソート時に「入力順（行参照の並び）」を記録。編集ではズレず、clearSort() で戻せる。
-    _rememberOrder() { if (!this._unsortedData) this._unsortedData = this.data.slice(); }
+    _rememberOrder() { if (!this._unsortedData) this._unsortedData = (this._allRows || this.data).slice(); }   // 絞り込み中は全部の行の順番
     // 行 index a,b を列 ci の値で比較（数値同士なら数値・でなければロケール文字列）。符号(asc/desc)は呼び側で掛ける。
     // sortBy / sortByCols で共有＝単一列と多段で並び規則を完全一致させる。
     _cmpCell(a, b, ci) {
@@ -681,9 +701,12 @@
     // 状態を onSortFilterChange で通知し、ロード済みを PENDING へ戻す(パージ)＝プラグインが新順で取り直す。
     // 通知先が未設定なら破壊せず no-op（パージで画面を空にしない安全側）。呼び側は !dataComplete で本メソッドを使う。
     _lazySortFilter(state) {
-      if (this.onSortFilterChange) {
-        try { this.onSortFilterChange(state); } catch (_) {}
+      if (this._has('sortFilterChange')) {
+        const before = JSON.stringify(this._sortState);
+        if (state.type === 'sort') this._sortState = Array.isArray(state.sort) ? state.sort.map(x => ({ c: this._resolveCol(x && x.col), dir: x && x.dir === 'desc' ? 'desc' : 'asc' })).filter(x => x.c >= 0) : [];   // 並べ替えの状態は本体が持つ（見出しの ▲▼ 用）
+        this._emit('sortFilterChange', Object.assign({}, state));
         this._purgeToPending();   // 窓再描画で onViewportChange も発火＝プラグインが可視域を新順で取り直す
+        if (this.virtual && this.table && before !== JSON.stringify(this._sortState)) this.buildTable();   // 見出しを描き直す（仮想は窓だけ描き直すため）
       } else {
         try { console.warn('[TssGrid] 遅延ロード中の sort/filter はサーバ側で解決してください（onSortFilterChange 未設定のため no-op）'); } catch (_) {}
       }
@@ -701,10 +724,7 @@
       if (this._sortLocked()) return;   // 結合中はソート禁止（値による組み替えで結合帯が散らばる）
       const ci = this._resolveCol(c); if (ci < 0) return;
       const sgn = dir === 'desc' ? -1 : 1;
-      this._rememberOrder();
-      const [full, empty] = this._sortBuckets();
-      full.sort((a, b) => this._cmpCell(a, b, ci) * sgn);
-      this._applyRowOrder(full.concat(empty));
+      this._sortCmd('sortBy', () => { const [full, empty] = this._sortBuckets(); full.sort((a, b) => this._cmpCell(a, b, ci) * sgn); return full.concat(empty); }, [{ c: ci, dir: sgn < 0 ? 'desc' : 'asc' }]);
     }
     // 多段（複数列）ソート。specs=[{col, dir}] を優先順（先頭=第1キー）に。col=index か data キー、dir='asc'(既定)|'desc'。
     // 各段は sortBy と同じセル比較。前段が同値のときだけ次段で決める（安定ソート＝残った同値は現在の並びを保つ）。空行は最下部固定。
@@ -715,36 +735,85 @@
         .map(s => ({ ci: this._resolveCol(s && s.col), sgn: (s && s.dir === 'desc') ? -1 : 1 }))
         .filter(k => k.ci >= 0);
       if (!keys.length) return;
-      this._rememberOrder();
-      const [full, empty] = this._sortBuckets();
-      full.sort((a, b) => {
-        for (const k of keys) { const d = this._cmpCell(a, b, k.ci); if (d) return d * k.sgn; }
-        return 0;
-      });
-      this._applyRowOrder(full.concat(empty));
+      this._sortCmd('sortByCols', () => {
+        const [full, empty] = this._sortBuckets();
+        full.sort((a, b) => {
+          for (const k of keys) { const d = this._cmpCell(a, b, k.ci); if (d) return d * k.sgn; }
+          return 0;
+        });
+        return full.concat(empty);
+      }, keys.map(k => ({ c: k.ci, dir: k.sgn < 0 ? 'desc' : 'asc' })));
     }
     // 任意比較で並べ替え。cmp(rowA, rowB) は行（配列 or オブジェクト）を受ける。空行は最下部固定。
     sortRows(cmp) {
       if (!this.dataComplete) return this._lazySortFilter({ type: 'sort', sort: 'custom' });   // 遅延ロード中はサーバ委譲（JS比較子はサーバへ渡せない＝custom 通知のみ）
       if (this._sortLocked()) return;   // 結合中はソート禁止
-      this._rememberOrder();
-      const rows = this._src ? this.getRows() : this.data;
-      const [full, empty] = this._sortBuckets();
-      full.sort((a, b) => cmp(rows[a], rows[b]));
-      this._applyRowOrder(full.concat(empty));
+      this._sortCmd('sortRows', () => { const rows = this._src ? this.getRows() : this.data; const [full, empty] = this._sortBuckets(); full.sort((a, b) => cmp(rows[a], rows[b])); return full.concat(empty); }, []);
     }
     // 並べ替えを解除して初期状態（入力順）に戻す。戻したら true。未ソートなら false。
     // 行参照ベースなので、ソート後に追加した行は末尾へ、削除済みの行は無視（堅牢）。
     clearSort() {
       if (!this._unsortedData) return false;
-      const idxOf = new Map(this.data.map((row, i) => [row, i])), order = [];
-      for (const ref of this._unsortedData) { const i = idxOf.get(ref); if (i !== undefined) { order.push(i); idxOf.delete(ref); } }
-      this.data.forEach((row, i) => { if (idxOf.has(row)) order.push(i); });   // 後から増えた行は末尾へ
-      this._unsortedData = null;
-      this._applyRowOrder(order);
+      this._sortCmd('clearSort', () => {
+        const idxOf = new Map(this.data.map((row, i) => [row, i])), order = [];
+        for (const ref of this._unsortedData) { const i = idxOf.get(ref); if (i !== undefined) { order.push(i); idxOf.delete(ref); } }
+        this.data.forEach((row, i) => { if (idxOf.has(row)) order.push(i); });   // 後から増えた行は末尾へ
+        return order;
+      }, []);
       return true;
     }
+    // 並べ替えを Undo できる1つの操作にする（行の移動と同じ「順番の入れ替え」）。
+    // 履歴は「何行目」で覚えている＝並べ替えが履歴の外で行の順番を変えると、その前の Undo が別の行に当たっていた（列を消す→並べ替え→Undo で値が別の行に入る）。
+    // 並べ替えの状態（どの列をどの向きで）も本体が持つ＝Undo / Redo で行の順番と一緒に戻る（見出しの ▲▼ が行とずれない）。
+    _sortCmd(name, computeOrder, spec) {
+      if (this.mode === 'edit') this._commitActive();
+      const uBefore = this._unsortedData, sBefore = this._sortState;
+      if (name !== 'clearSort') this._rememberOrder();
+      const uAfter = name === 'clearSort' ? null : this._unsortedData, sAfter = spec;
+      // 絞り込み中は全部の行（解除した時に戻る順番）を並べ替え、見えている行はその順に並べる。見えている行だけ並べると、解除で並びが崩れていた
+      const master = this._allRows, order = master ? this._onMaster(computeOrder) : computeOrder();
+      const applyOrder = master ? (o) => this._applyMasterOrder(o) : (o) => this._applyRowOrder(o);
+      if (order.every((o, i) => o === i)) {   // 行の順番が変わらない
+        this._unsortedData = uAfter;
+        if (JSON.stringify(sBefore) === JSON.stringify(sAfter)) return;   // 状態も同じ＝何もしない（履歴にも積まない）
+        // 並べ替えの状態だけ変わった（元から昇順の列で昇順など）＝見出しを描き直し（onHeaderRender で ▲▼ が点く）、Undo の1段にする（Excel と同じ）
+        const grid = this, setState = (st, u) => { grid._sortState = st; grid._unsortedData = u; if (grid.table) { grid.buildTable(); grid.setActive(grid.active.r, grid.active.c); } };
+        setState(sAfter, uAfter);
+        this.history.push({ label: this.name, apply() { setState(sAfter, uAfter); }, revert() { setState(sBefore, uBefore); } });
+        return;
+      }
+      const inv = new Array(order.length); order.forEach((o, n) => { inv[o] = n; });
+      const grid = this, selBefore = this.snapSel();
+      this._sortState = sAfter; this._unsortedData = uAfter; applyOrder(order);
+      this.history.push({
+        label: this.name,
+        apply() { grid._sortState = sAfter; grid._unsortedData = uAfter; applyOrder(order); grid._dataChanged('redo'); },
+        revert() { grid._sortState = sBefore; grid._unsortedData = uBefore; applyOrder(inv); grid.focusAndSelect(selBefore); grid._dataChanged('undo'); },
+      });
+      this._dataChanged(name);
+    }
+    // 絞り込み中: 全部の行を this.data に据えて fn を呼ぶ（並べ替えの順番を全部の行で計算する）。終わったら見えている行に戻す
+    _onMaster(fn) {
+      const sv = [this.data, this._src, this.ROWS];
+      this.data = this._allRows; this._src = this._allSrc; this.ROWS = this._allRows.length;
+      try { return fn(); } finally { [this.data, this._src, this.ROWS] = sv; }
+    }
+    // 絞り込み中に全部の行の順番を変える。見えている行は同じ行のまま、新しい順番に並ぶ（行の高さ・整列などは行に付いて動く）
+    _applyMasterOrder(order) {
+      const all = this._allRows;
+      if (order.length < all.length) { order = order.slice(); for (let r = order.length; r < all.length; r++) order.push(r); }   // 後から appendRows で増えた行は末尾のまま
+      this._metaSyncFromView();
+      const shown = new Set(this.data);
+      this._allRows = order.map(i => all[i]);
+      if (this._allSrc) { const src = this._allSrc; this._allSrc = order.map(i => src[i]); }
+      const view = [], vsrc = this._allSrc ? [] : null;
+      this._allRows.forEach((row, i) => { if (shown.has(row)) { view.push(row); if (vsrc) vsrc.push(this._allSrc[i]); } });
+      this._src = vsrc; this._metaApply(view);
+      this.buildTable(); this.setActive(0, 0);
+    }
     isSorted() { return !!this._unsortedData; }
+    // 今の並べ替え: [{ col, key, dir }]（先頭が第1キー）。並べ替えていない時・sortRows（比べ方を渡した並べ替え）の時は []。
+    getSortState() { return this._sortState.map(s => ({ col: s.c, key: this._key(s.c), dir: s.dir })); }
 
     // ---- 非破壊フィルタ（行インデックスマッパ） ----
     // フィルタ中も全行は _allRows に保持。this.data は可視部分集合（同じ行参照）＝編集は参照共有でマスタへ自動反映。
@@ -756,14 +825,14 @@
     // pred を関数化。関数はそのまま / {col: value|fn} は AND 条件（col は index か data キー） / falsy は解除。
     _normFilter(pred) {
       if (!pred) return null;
-      if (typeof pred === 'function') return pred;
+      if (typeof pred === 'function') { TssGrid._checkArity('filter の関数', pred, 1, '1つ（ctx: { row, index, src, grid }）'); return pred; }
       if (typeof pred === 'object') {
         const conds = Object.keys(pred).map(k => {
           let ci = this._resolveCol(k); if (ci < 0) ci = this.headers.indexOf(k);   // data キー → 見出し名でも解決
           if (ci < 0 && /^\d+$/.test(k) && +k < this.COLS) ci = +k;   // 数値文字列キー {0:…} は列 index として解決（Object.keys が数値キーを文字列化するため。data キー優先＝上で未解決の時だけ）
           const want = pred[k]; return { ci, test: typeof want === 'function' ? want : (v => String(v) === String(want)) };
         }).filter(x => x.ci >= 0);
-        return row => conds.every(cd => cd.test(row[cd.ci]));
+        return ctx => conds.every(cd => cd.test(ctx.row[cd.ci], ctx));   // 列ごとの関数は (値, ctx)
       }
       return null;
     }
@@ -795,12 +864,12 @@
       // minSpareRows の末尾の空の入力行は条件に関係なく残す（絞り込み中も新しい行を打てる）。途中の空の行は今までどおり条件で振り分ける。
       let tail = this._allRows.length;
       if (this.minSpareRows) while (tail > 0 && this._allRows[tail - 1].every(v => v === '')) tail--;
-      for (let i = 0; i < this._allRows.length; i++) { const row = this._allRows[i], src = this._allSrc ? this._allSrc[i] : undefined; if (i >= tail || fn(row, i, src)) { view.push(row); if (vsrc) vsrc.push(src); } }
-      this._src = vsrc; this._metaApply(view); this._unsortedData = null;
+      for (let i = 0; i < this._allRows.length; i++) { const row = this._allRows[i], src = this._allSrc ? this._allSrc[i] : undefined; if (i >= tail || fn(TssGrid._filterCtx(this, row, i, src))) { view.push(row); if (vsrc) vsrc.push(src); } }
+      this._src = vsrc; this._metaApply(view);   // 並べ替えの状態と入力順は残す（全部の行は並べ替えた順のまま）
       this.history.clear();   // ビューindex基準の履歴がフィルタ境界を跨ぐと不整合＝境界で履歴クリア（v1）
       this.buildTable();
       this._afterFilterSelect();
-      if (this.onFilter) { try { this.onFilter({ count: view.length, total: this._allRows.length }); } catch (_) {} }
+      this._emit('filter', { count: view.length, total: this._allRows.length });
       return true;
     }
     // フィルタ解除＝全行を master 順で復元（フィルタ中に編集/値変更した分も含め非破壊に戻る）。
@@ -810,11 +879,11 @@
       this._metaSyncFromView();
       this._src = this._allSrc ? this._allSrc.slice() : null;
       this._metaApply(this._allRows.slice());
-      this._allRows = this._allSrc = this._meta = this._filterFn = null; this._unsortedData = null;
+      this._allRows = this._allSrc = this._meta = this._filterFn = null;   // 並べ替えの状態と入力順は残す
       this.history.clear();   // フィルタ境界で履歴クリア（境界跨ぎの undo 不整合を回避・v1）
       this._padToMin(); this.buildTable(); this._ensureSpare();
       this._afterFilterSelect();
-      if (this.onFilter) { try { this.onFilter({ count: this.ROWS, total: this.ROWS, cleared: true }); } catch (_) {} }
+      this._emit('filter', { count: this.ROWS, total: this.ROWS, cleared: true });
       return true;
     }
     _afterFilterSelect() {
@@ -848,6 +917,7 @@
     // ---- カスタムショートカット（軽量 shortcut-manager / context） ----
     // keys: 'Ctrl+S' 等の文字列 or 配列。context: 'grid'(ナビ) | 'editor'(編集中) | 'all'(既定)。
     addShortcut(s) {
+      TssGrid._checkArity('addShortcut の handler', s && s.handler, 1, '1つ（info: { event, context, grid }）');
       const keys = Array.isArray(s.keys) ? s.keys : [s.keys];
       this._shortcuts.push({ name: s.name, context: s.context || 'all', handler: s.handler, sigs: keys.map(k => this._normSig(k)) });
     }
@@ -877,7 +947,7 @@
         if (sc.context !== 'all' && sc.context !== ctx) continue;
         if (sc.sigs.includes(sig)) {
           e.preventDefault();
-          let ret; try { ret = sc.handler(e, { grid: this, context: ctx }); } catch (_) {}
+          let ret; try { ret = sc.handler({ event: e, context: ctx, grid: this }); } catch (err) { TssGrid._cbError('shortcut "' + sc.name + '"', err); }
           if (ret !== true) return true;   // handler が true を返した時だけ既定を続行
         }
       }
@@ -925,6 +995,11 @@
       for (const k of Object.keys(theme)) {
         if (k === 'name' || theme[k] == null || theme[k] === '') continue;
         const n = k.startsWith('--') ? k : '--tg-' + k.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+        const old = n.startsWith('--tg-') && TssGrid.RENAMED_VARS[n.slice(5)];
+        if (old) {   // 0.3.0 で変えた名前。黙って飛ばすと色が戻るだけになるので止めて移り先を出す
+          const nn = '--tg-' + old, nk = k.startsWith('--') ? nn : old.replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase());
+          throw _tgLoud('[TssGrid] setTheme: "' + k + '" は 0.3.0 で "' + nk + '" に変わりました（docs/naming.md）');
+        }
         const v = String(theme[k]).trim();
         // 名前は CSS 変数の形だけ、値は色/寸法として普通の文字だけ（<style> に書くことがある＝規則を抜け出す記号・url( は受け付けない）
         if (!/^--[a-z0-9-]+$/i.test(n) || /[\\;{}<>"'`]|url\(/i.test(v)) { try { console.warn('[TssGrid] setTheme: 使えない名前か値なので飛ばしました "' + k + '"'); } catch (_) {} continue; }
@@ -948,18 +1023,136 @@
     }
     // ① 元の色（tssgrid.css の :root）。これ以外は ② 作る色＝表・小窓の側で決まる
     static get THEME_BASE() {
-      return TssGrid._themeBase || (TssGrid._themeBase = 'cell-bg fg border wrap-border header-bg header-fg accent accent-fg edit-accent invalid-fg changed radius font-size box-width'.split(' ').map(s => '--tg-' + s));
+      return TssGrid._themeBase || (TssGrid._themeBase = 'cell-bg fg border frame-border header-bg header-fg accent accent-fg edit-accent invalid-fg changed radius font-size box-width'.split(' ').map(s => '--tg-' + s));
     }
     // ② 作る色を持つ要素（表と同梱プラグインの小窓）
-    static get THEME_HOSTS() { return '.tssgrid, .tg-cal, .tg-time, .tg-dt, .tg-ac, .tg-cascade, .tg-combo, .tg-filter-pop, .tg-comment-editor'; }
+    static get THEME_HOSTS() { return '.tssgrid, .tg-calendar, .tg-time, .tg-datetime, .tg-autocomplete, .tg-cascade, .tg-combo, .tg-filter-popup, .tg-comment-editor'; }
     // setTheme で書ける色の名前（tssgrid.css と同梱プラグインの --tg-*。打ち間違いの警告用）
     static get THEME_VARS() {
-      return TssGrid._themeVars || (TssGrid._themeVars = ('accent accent-fg blur-sel border box-color box-width cell-bg cell-fg changed colheader-bg copy danger ' +
-        'edit-accent edit-bg editor-fg editor-invalid editor-invalid-bg fg fill-preview filter-hover filter-hover-bg filter-ico filter-on-bg font-size ' +
-        'frozen-edge header-accent header-bg header-fg header-icon icon-fg invalid-bg invalid-fg invalid-sel-bg menu-bg menu-fg menu-sep ml-mark muted ' +
-        'pending-a pending-b placeholder-fg pop-accent pop-accent-fg pop-bg pop-border pop-danger pop-danger-bg pop-faint pop-fg pop-holiday-bg pop-hover ' +
-        'pop-line pop-muted pop-pick pop-sat pop-shadow pop-soft radius readonly-bg readonly-fg readonly-sel-bg resize rowdel-bg rowhead-bg rowhead-fg sel-bg selhdr-bg ' +
-        'selhdr-fg sort-accent sort-dim sort-hover toggle-accent toggle-border toggle-fg toggle-hover wrap-bg wrap-border').split(' ').map(s => '--tg-' + s));
+      return TssGrid._themeVars || (TssGrid._themeVars = (
+        'accent accent-fg autocomplete-accent autocomplete-border autocomplete-hover-bg autocomplete-input-border border box-color box-width calendar-accent ' +
+        'calendar-accent-fg calendar-bg calendar-border calendar-faint-fg calendar-fg calendar-font calendar-holiday-bg calendar-hover-bg calendar-radius ' +
+        'calendar-saturday-fg calendar-sunday-fg calendar-weekday-fg cell-bg cell-fg changed col-header-bg comment-accent comment-bg comment-border ' +
+        'comment-bubble-bg comment-bubble-border comment-bubble-fg comment-button-bg comment-danger comment-danger-bg comment-fg comment-hover-bg comment-mark ' +
+        'copy-box-color crosshair-col-bg crosshair-row-bg danger datetime-accent datetime-accent-fg datetime-bg datetime-border datetime-danger datetime-fg ' +
+        'datetime-font datetime-hover-bg datetime-radius datetime-secondary-fg disabled-fg edit-accent edit-bg edit-fg edit-invalid edit-invalid-bg fg ' +
+        'fill-preview-color filter-hover-bg filter-hover-fg filter-icon filtered-bg font-size frame-bg frame-border frozen-edge-color header-accent header-bg ' +
+        'header-fg header-icon icon-fg input-bg invalid-bg invalid-fg invalid-selected-bg loading-bg loading-shine menu-bg menu-fg menu-separator ' +
+        'multiline-mark placeholder-fg popup-accent popup-accent-fg popup-bg popup-border popup-button-bg popup-danger popup-danger-bg popup-edit-accent ' +
+        'popup-faint-fg popup-fg popup-holiday-bg popup-hover-bg popup-line popup-saturday-fg popup-secondary-fg popup-shadow radius readonly-bg readonly-fg ' +
+        'readonly-selected-bg resize-guide-color row-delete-bg row-header-bg row-header-fg selected-bg selected-header-bg selected-header-fg selection-blur ' +
+        'sort-accent sort-dim sort-hover-fg sort-off time-accent time-accent-fg time-bg time-border time-fg time-font time-hover-bg time-radius toggle-accent ' +
+        'toggle-border toggle-fg toggle-hover-bg').split(' ').map(s => '--tg-' + s));
+    }
+    // 0.3.0 で名前を変えた CSS 変数・クラス（旧:新。頭の --tg- / tg- は省く）。古い名前は黙って効かなくなる＝見つけたら知らせる
+    static get RENAMED_VARS() {
+      return TssGrid._renamedVars || (TssGrid._renamedVars = Object.fromEntries((
+        'ac-accent:autocomplete-accent ac-border:autocomplete-border ac-hover:autocomplete-hover-bg ac-input-border:autocomplete-input-border ' +
+        'blur-sel:selection-blur cal-accent:calendar-accent cal-accent-fg:calendar-accent-fg cal-bg:calendar-bg cal-border:calendar-border cal-fg:calendar-fg ' +
+        'cal-font:calendar-font cal-holiday-bg:calendar-holiday-bg cal-hover:calendar-hover-bg cal-muted:calendar-faint-fg cal-radius:calendar-radius ' +
+        'cal-sat:calendar-saturday-fg cal-sun:calendar-sunday-fg cal-weekday:calendar-weekday-fg cmt-accent:comment-accent cmt-bg:comment-bg ' +
+        'cmt-border:comment-border cmt-bubble-bg:comment-bubble-bg cmt-bubble-border:comment-bubble-border cmt-bubble-fg:comment-bubble-fg ' +
+        'cmt-danger:comment-danger cmt-danger-bg:comment-danger-bg cmt-fg:comment-fg cmt-hover:comment-hover-bg cmt-mark:comment-mark ' +
+        'cmt-soft:comment-button-bg colheader-bg:col-header-bg copy:copy-box-color cross-col-bg:crosshair-col-bg cross-row-bg:crosshair-row-bg ' +
+        'dt-accent:datetime-accent dt-accent-fg:datetime-accent-fg dt-bg:datetime-bg dt-border:datetime-border dt-danger:datetime-danger dt-fg:datetime-fg ' +
+        'dt-font:datetime-font dt-hover:datetime-hover-bg dt-muted:datetime-secondary-fg dt-radius:datetime-radius editor-fg:edit-fg ' +
+        'editor-invalid:edit-invalid editor-invalid-bg:edit-invalid-bg fill-preview:fill-preview-color filter-hover:filter-hover-fg filter-ico:filter-icon ' +
+        'filter-on-bg:filtered-bg frozen-edge:frozen-edge-color invalid-sel-bg:invalid-selected-bg menu-sep:menu-separator ml-mark:multiline-mark ' +
+        'muted:disabled-fg pane-h:frozen-height pane-w:frozen-width pending-a:loading-bg pending-b:loading-shine pop-accent:popup-accent ' +
+        'pop-accent-fg:popup-accent-fg pop-bg:popup-bg pop-border:popup-border pop-danger:popup-danger pop-danger-bg:popup-danger-bg pop-faint:popup-faint-fg ' +
+        'pop-fg:popup-fg pop-holiday-bg:popup-holiday-bg pop-hover:popup-hover-bg pop-line:popup-line pop-muted:popup-secondary-fg pop-pick:popup-edit-accent ' +
+        'pop-sat:popup-saturday-fg pop-shadow:popup-shadow pop-soft:popup-button-bg readonly-sel-bg:readonly-selected-bg resize:resize-guide-color ' +
+        'rowdel-bg:row-delete-bg rowhead-bg:row-header-bg rowhead-fg:row-header-fg sel-bg:selected-bg selhdr-bg:selected-header-bg selhdr-fg:selected-header-fg ' +
+        'selhdr-fg-auto:selected-header-fg-auto sort-hover:sort-hover-fg thead-h:header-height time-hover:time-hover-bg toggle-hover:toggle-hover-bg ' +
+        'wrap-bg:frame-bg wrap-border:frame-border').split(' ').map(p => p.split(':'))));
+    }
+    static get RENAMED_CLASSES() {
+      return TssGrid._renamedClasses || (TssGrid._renamedClasses = Object.fromEntries((
+        'ac:autocomplete ac-input:autocomplete-input ac-item:autocomplete-item ac-list:autocomplete-list cal:calendar cal-day:calendar-day ' +
+        'cal-disabled:calendar-disabled cal-focus:active cal-grid:calendar-grid cal-grid-u:calendar-grid-wide cal-head:calendar-head cal-hol-:calendar-holiday- ' +
+        'cal-holiday:calendar-holiday cal-inrange:calendar-in-range cal-mon:calendar-month cal-nav:calendar-prev-next cal-other:calendar-other-month ' +
+        'cal-range:calendar-range cal-range-cb:calendar-range-checkbox cal-range-end:calendar-range-end cal-range-start:calendar-range-start ' +
+        'cal-sat:calendar-saturday cal-sel:selected cal-sel-mon:calendar-month-select cal-sel-yr:calendar-year-select cal-sels:calendar-selects ' +
+        'cal-sun:calendar-sunday cal-title:calendar-title cal-today:calendar-today cal-toggle:calendar-toggle cal-wl:calendar-weekday cal-yr:calendar-year ' +
+        'casc-actions:cascade-actions casc-arrow:cascade-arrow casc-back:cascade-back casc-cur:cascade-other-text casc-dback:cascade-drill-back ' +
+        'casc-drill:cascade-drill casc-input:cascade-input casc-inputpop:cascade-input-popup casc-inputwrap:cascade-input-box casc-item:cascade-item ' +
+        'casc-label:cascade-label casc-ok:cascade-ok casc-other:cascade-other cb:checkbox colgrip:col-grip combo-inputwrap:combo-input-box ' +
+        'combo-sep:combo-separator comment-btn:comment-button comment-btns:comment-buttons comment-ta:comment-textarea copybox:copy-box cross-col:crosshair-col ' +
+        'cross-row:crosshair-row ddl-empty:dropdown-empty ddl-item:dropdown-item ddlist:dropdown-list dt:datetime dt-body:datetime-body ' +
+        'dt-btns:datetime-buttons dt-cal:datetime-calendar dt-clear:datetime-clear dt-now:datetime-now dt-ok:datetime-ok dt-readout:datetime-readout ' +
+        'dt-ro-empty:datetime-readout-empty dt-ro-wd:datetime-readout-weekday dt-spacer:datetime-spacer dt-time:datetime-time dt-time-lbl:datetime-time-label ' +
+        'edit:editing editor-multi:editor-multiline ellip-cell:ellipsis fillhandle:fill-handle fillpreview:fill-preview filter-bad:filter-no-match ' +
+        'filter-btn:filter-button filter-btns:filter-buttons filter-ico:filter-icon filter-pop:filter-popup grouphdr:group-header h-center:align-center ' +
+        'h-left:align-left h-right:align-right has-sub:has-submenu haspicker:has-picker head-cb:header-checkbox head-cb-solo:header-checkbox-only ' +
+        'head-wrap:header-wrap hi:active hide-ro-pick-cell:hide-picker-on-readonly hide-ro-picker:hide-picker-on-readonly lastvis:last-visible ' +
+        'mark-after:row-move-mark-after mark-only:row-move-mark-only mi:menu-item mi-ico:menu-item-icon mi-label:menu-item-label ml-clip:multiline-clip ' +
+        'multiline-cell:multiline nav:navigating navsent:focus-sentinel navsent-next:focus-sentinel-next navsent-prev:focus-sentinel-prev ' +
+        'no-ml-mark:no-multiline-mark num:number on:selected pending-cell:loading-cell pending-dots:loading-dots pending-row:loading-row ' +
+        'pending-shimmer:loading-shimmer resizeguide:resize-guide rowdel:row-delete rowdel-cell:row-delete-cell rowdel-col:row-delete-col ' +
+        'rowdel-hdr:row-delete-header rowgrip:row-grip rowhead:row-header rowmove:row-move rowmove-cell:row-move-cell seg:toggle-option sel:selected ' +
+        'selbox:selection-box select:native-select selh:selection-handle selh-br:selection-handle-end selh-tl:selection-handle-start selhdr:selected-header ' +
+        'selrange:selection-fill sep:menu-separator sort-dn:sort-desc sort-icononly:sort-icon-only sort-ind:sort-indicator sort-up:sort-asc time-ap:time-ampm ' +
+        'time-btns:time-buttons time-h:time-hour time-m:time-minute time-sep:time-separator v-bottom:align-bottom v-middle:align-middle v-top:align-top ' +
+        'view:view-only vspace:virtual-spacer wordwrap:word-wrap wrap:frame wrap-cell:word-wrap').split(' ').map(p => p.split(':'))));
+    }
+    // ページの CSS（読める物だけ）に古い名前があれば console.error で知らせる。CSS の名前は変わっても何も言わずに効かなくなるだけなので。
+    // 0.2.0 の前（0.1）の名前も見る: 頭に tg- の無い名前（th.rowhead・td.sel・.tss-ac-*・--cal-* など）。0.2.0 で tg- を付け、0.3.0 で語を直した＝今の名前へ直通で案内する。
+    // 頭の無い短い名前（.sel・.on など）は、表の物と分かる所（.tssgrid・.tg-〜・.tss-〜 と同じ並び、または th.rowhead など）だけ。
+    // 最初の表を作った時に1回だけ（読み込みが後の CSS は見ない）。別のサイトから読んだ CSS は中を読めないので飛ばす。
+    static _checkOldNames() {
+      if (TssGrid._oldNamesChecked || typeof document === 'undefined' || !document.styleSheets) return;
+      TssGrid._oldNamesChecked = true;
+      const RC = TssGrid.RENAMED_CLASSES, RV = TssGrid.RENAMED_VARS, found = new Map();
+      const cls = k => RC[k] || (k.startsWith('cal-hol-') ? 'calendar-holiday-' + k.slice(8) : null);   // 0.2 の名前（tg- の後）→ 今の名前。変わっていなければ null
+      const OLD01 = new Set('sel selhdr rowhead corner nav edit'.split(' '));   // 0.1 で頭の無かった表のクラス（.tssgrid の中・th.rowhead などの時だけ）
+      const STATE01 = new Set('invalid active on hi danger asc desc'.split(' '));   // 0.1 で頭の無かった状態（0.1 にあった部品のクラスと並べて書いた時だけ＝自分の部品の .danger などと区別する）
+      const BASE01 = new Set('editor ac-item casc-item combo-item seg filter-btn comment-btn sort-ind'.split(' '));   // 0.1 で状態を並べていた部品（tg-〜 / tss-〜 の後）
+      // 部品によって行き先が違う状態（今の部品の名前.状態 → 今の状態）。ほかは状態の名前の決まりどおり（on → selected・hi → active）
+      const PAIR = { 'toggle-option.active': 'selected', 'filter-button.on': 'filtered' };
+      const walk = (rules) => {
+        for (const r of Array.from(rules)) {
+          if (r.cssRules && !r.selectorText) { walk(r.cssRules); continue; }   // @media など
+          const text = r.cssText || '';
+          for (const m of text.matchAll(/--tg-([a-z0-9-]+)|(?:^|[^a-z0-9_-])--((?:cal|dt|time|ac|cmt)-[a-z0-9-]+)/g)) {
+            if (m[1]) { if (RV[m[1]]) found.set('--tg-' + m[1], '--tg-' + RV[m[1]]); }
+            else found.set('--' + m[2], '--tg-' + (RV[m[2]] || m[2]));   // 0.1: --cal-bg → --tg-calendar-bg
+          }
+          if (!r.selectorText) continue;
+          for (const part of r.selectorText.split(',')) {
+            const ctx01 = /\.tssgrid|\.tg-|\.tss-|\b(td|th)\.(sel|selhdr|rowhead|corner)\b/.test(part);
+            // 1つの要素に並べたクラス（.tg-seg.active など）ごとに見る
+            for (const cm of part.matchAll(/(?:^|[^a-z0-9_.-])([a-z]*)((?:\.[a-z][a-z0-9_-]*)+)/g)) {
+              const names = cm[2].slice(1).split('.');
+              const base = names.find(n => /^(tg|tss)-/.test(n)), baseNow = base ? (cls(base.slice(base.indexOf('-') + 1)) || base.slice(base.indexOf('-') + 1)) : null;
+              for (const n of names) {
+                if (n.startsWith('tss-')) {   // 0.1: .tss-ac-item → .tg-autocomplete-item。0.1 に実際にあった頭（ac・cal・dt・time・link）だけ＝利用者の .tss-host などは見ない
+                  const k = n.slice(4);
+                  if (/^(ac|cal|dt|time)(-|$)|^link$/.test(k)) found.set('.' + n, '.tg-' + (cls(k) || k));
+                  continue;
+                }
+                const pre = n.startsWith('tg-'), k = pre ? n.slice(3) : n;
+                const base01 = base && (BASE01.has(base.slice(base.indexOf('-') + 1)) || BASE01.has(baseNow) || Object.keys(PAIR).some(p => p.startsWith(baseNow + '.')));
+                if (base && n !== base && ((STATE01.has(k) && base01) || (pre && cls(k)))) {   // 部品に並べた状態
+                  const st = PAIR[baseNow + '.' + k] || PAIR[baseNow + '.' + (cls(k) || k)];
+                  if (st) { found.set('.' + base + '.' + n, '.tg-' + baseNow + '.tg-' + st); continue; }
+                  if (!pre) { found.set('.' + n, '.tg-' + (cls(k) || k)); continue; }
+                }
+                if (pre) { const to = cls(k); if (to) found.set('.' + n, '.tg-' + to); continue; }
+                if (ctx01 && OLD01.has(n)) found.set('.' + n, '.tg-' + (cls(n) || n));   // 0.1: th.rowhead → th.tg-row-header
+                else if (n === 'on' && cm[1] === 'a' && /\.tg-filter-(mode|level)\b/.test(part)) found.set('a.on', 'a.tg-selected');   // 0.1 の絞り込みの小窓のタブ
+              }
+            }
+          }
+        }
+      };
+      for (const sh of Array.from(document.styleSheets)) {
+        let rules; try { rules = sh.cssRules; } catch (_) { continue; }
+        if (rules) walk(rules);
+      }
+      if (found.size) try {
+        console.error('[TssGrid] ページの CSS に古い名前（0.1・0.2 の名前）があります（そのままでは効きません。docs/naming.md・CHANGELOG の 0.3.0「0.1 からの対応表」）:\n' +
+          Array.from(found, ([a, b]) => '  ' + a + ' → ' + b).join('\n'));
+      } catch (_) {}
     }
     // テーマが変わったら、ページ上の表に選択中ヘッダの文字色を決め直させる（表示中の選択も描き直す）
     static _themeChanged() { try { if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('tssgrid:theme')); } catch (_) {} }
@@ -988,30 +1181,30 @@
 
     _build(container) {
       container.innerHTML =
-        '<div class="tssgrid"><div class="tg-wrap">' +
+        '<div class="tssgrid"><div class="tg-frame">' +
         '<table class="tg-table"></table>' +
-        '<div class="tg-selrange"></div><div class="tg-selbox"></div>' +
-        '<div class="tg-copybox"></div><div class="tg-fillpreview"></div>' +
-        '<div class="tg-resizeguide"></div>' +
-        (this.cursor ? '<input class="tg-navsent tg-navsent-prev" type="text" autocomplete="off" aria-hidden="true">' : '') +
-        '<input class="tg-editor tg-nav" type="text" autocomplete="off" spellcheck="false">' +
-        '<textarea class="tg-editor tg-editor-multi tg-nav" autocomplete="off" spellcheck="false" style="display:none"></textarea>' +
-        '<select class="tg-select" style="display:none"></select>' +
-        (this.cursor ? '<input class="tg-navsent tg-navsent-next" type="text" autocomplete="off" aria-hidden="true">' : '') +
+        '<div class="tg-selection-fill"></div><div class="tg-selection-box"></div>' +
+        '<div class="tg-copy-box"></div><div class="tg-fill-preview"></div>' +
+        '<div class="tg-resize-guide"></div>' +
+        (this.cursor ? '<input class="tg-focus-sentinel tg-focus-sentinel-prev" type="text" autocomplete="off" aria-hidden="true">' : '') +
+        '<input class="tg-editor tg-navigating" type="text" autocomplete="off" spellcheck="false">' +
+        '<textarea class="tg-editor tg-editor-multiline tg-navigating" autocomplete="off" spellcheck="false" style="display:none"></textarea>' +
+        '<select class="tg-native-select" style="display:none"></select>' +
+        (this.cursor ? '<input class="tg-focus-sentinel tg-focus-sentinel-next" type="text" autocomplete="off" aria-hidden="true">' : '') +
         '</div>' +
         // つまみの層（フィル■・タッチの選択の丸）: スクロールする枠の外に置く＝表の端で外へはみ出しても枠にスクロールバーが出ない
-        '<div class="tg-handles"><div class="tg-fillhandle"></div><div class="tg-selh tg-selh-tl"></div><div class="tg-selh tg-selh-br"></div></div>' +
+        '<div class="tg-handles"><div class="tg-fill-handle"></div><div class="tg-selection-handle tg-selection-handle-start"></div><div class="tg-selection-handle tg-selection-handle-end"></div></div>' +
         (this.showDump ? '<pre class="tg-dump"></pre>' : '') +
         '<div class="tg-menu" style="display:none"></div></div>';
       const q = s => container.querySelector(s);
-      this.wrap = q('.tg-wrap'); this.table = q('.tg-table');
-      this.selrange = q('.tg-selrange'); this.selbox = q('.tg-selbox');
-      this.copybox = q('.tg-copybox'); this.fillhandle = q('.tg-fillhandle'); this.fillpreview = q('.tg-fillpreview');
+      this.wrap = q('.tg-frame'); this.table = q('.tg-table');
+      this.selrange = q('.tg-selection-fill'); this.selbox = q('.tg-selection-box');
+      this.copybox = q('.tg-copy-box'); this.fillhandle = q('.tg-fill-handle'); this.fillpreview = q('.tg-fill-preview');
       this.handles = q('.tg-handles');
-      this.selhTL = q('.tg-selh-tl'); this.selhBR = q('.tg-selh-br');   // タッチの選択の丸（左上・右下の角）
+      this.selhTL = q('.tg-selection-handle-start'); this.selhBR = q('.tg-selection-handle-end');   // タッチの選択の丸（左上・右下の角）
       this._coarse = (typeof matchMedia !== 'undefined') ? matchMedia('(pointer: coarse)').matches : false;   // タッチ端末でのみ選択ハンドルを出す
-      this.resizeGuide = q('.tg-resizeguide');
-      this._edInput = q('input.tg-editor'); this._edMulti = q('.tg-editor-multi'); this.editor = this._edInput;
+      this.resizeGuide = q('.tg-resize-guide');
+      this._edInput = q('input.tg-editor'); this._edMulti = q('.tg-editor-multiline'); this.editor = this._edInput;
       // ブラウザ/拡張の自動入力（Chrome の「ポイントカード/住所/支払い」等）抑止。
       // name 無しだとブラウザが周囲のラベルからフィールド種別をML推論して誤爆する（会員番号扱い等）ため、
       // 非意味的で一意な name を付けて種別マッチと入力記憶を避ける。autocomplete=off に加え各PWマネージャの無視属性も。
@@ -1036,22 +1229,22 @@
       if (!this.cursor) { this._edInput.tabIndex = -1; this._edMulti.tabIndex = -1; }
       // iPhone のキーボードの ＜ ＞（前後の入力欄へ）: 入力欄の前後に見えない番兵を置き、そこへ来たら表の中で隣のセルへ動いて入力を続ける。
       // ＜ ＞ はキーを出さず「次の入力欄へフォーカス」するだけなので、番兵で受けて動きに読み替える。
-      this._navSentPrev = q('.tg-navsent-prev'); this._navSentNext = q('.tg-navsent-next');
+      this._navSentPrev = q('.tg-focus-sentinel-prev'); this._navSentNext = q('.tg-focus-sentinel-next');
       [[this._navSentPrev, -1], [this._navSentNext, 1]].forEach(([el, dir]) => {
         if (!el) return;
         el.setAttribute('autocapitalize', 'off'); el.setAttribute('data-lpignore', 'true'); el.setAttribute('data-1p-ignore', 'true');
         el.addEventListener('focus', () => this._onNavSentinel(dir));
       });
-      this.select = q('.tg-select'); this.dumpEl = q('.tg-dump');
+      this.select = q('.tg-native-select'); this.dumpEl = q('.tg-dump');
       this.menuEl = q('.tg-menu');
       this.root = q('.tssgrid');
       if (this.className) this.root.className += ' ' + this.className;  // 任意クラス（テーマ付け）
-      if (this.wordWrap) this.root.classList.add('tg-wordwrap');        // グリッド全体の折り返し
+      if (this.wordWrap) this.root.classList.add('tg-word-wrap');        // グリッド全体の折り返し
       if (this.ellipsis) this.root.classList.add('tg-ellipsis');        // グリッド全体の … 省略
-      if (this.hidePickerOnReadOnly) this.root.classList.add('tg-hide-ro-picker');  // 読取専用セルのピッカー▾を消す（表全体）
-      if (!this.multilineMark) this.root.classList.add('tg-no-ml-mark'); // multiline の右上ヒントを消す
+      if (this.hidePickerOnReadOnly) this.root.classList.add('tg-hide-picker-on-readonly');  // 読取専用セルのピッカー▾を消す（表全体）
+      if (!this.multilineMark) this.root.classList.add('tg-no-multiline-mark'); // multiline の右上ヒントを消す
       if (!this.cursor) this.root.classList.add('tg-no-cursor');        // 表示専用（選択枠なし＋セルカーソル既定）
-      if (this.headerWrap) this.root.classList.add('tg-head-wrap');     // 長い見出しを折り返す（ヘッダ行が伸びる）
+      if (this.headerWrap) this.root.classList.add('tg-header-wrap');     // 長い見出しを折り返す（ヘッダ行が伸びる）
       this._applyViewClass();
       if (this.width) {
         this.wrap.style.width = this.width;                      // 幅制約（横スクロール／固定列用）
@@ -1072,7 +1265,7 @@
     activeTd() { return this.cellEl(this.active.r, this.active.c); }
     clampR(r) { return Math.max(0, Math.min(this.ROWS - 1, r)); }
     clampC(c) { return Math.max(0, Math.min(this.COLS - 1, c)); }
-    renderDump() { if (this._renderPaused) { this._renderDirty = true; return; } if (this.dumpEl) this.dumpEl.textContent = JSON.stringify(this.data); if (this.onChange) this.onChange(this); }
+    renderDump() { if (this._renderPaused) { this._renderDirty = true; return; } if (this.dumpEl) this.dumpEl.textContent = JSON.stringify(this.data); }
 
     // ---- 列定義（セルタイプ / バリデータ） ----
     getColumnDef(c) {
@@ -1093,7 +1286,7 @@
       if (this._merges && this._isCovered(r, c)) return true;   // 結合の従属セルは編集不可（貼付/フィルは既存の readOnly 経路で巻戻し）
       if (this._cellRO.has(r + ',' + c)) return true;   // セル単位の実行時トグル
       const ro = this.getColumnDef(c).readOnly;
-      if (typeof ro === 'function') { try { return !!ro(this.data[r][c], { r, c }); } catch (_) { return false; } }
+      if (typeof ro === 'function') { try { return !!ro(this.data[r][c], this._ctx(r, c)); } catch (e) { TssGrid._fnError('readOnly', ro, e); return false; } }
       return !!ro;
     }
     // 範囲 r0..r1 × c0..c1 が全部読み取り専用か（フィルハンドルを出すかの判定）。大きい範囲は列の readOnly:true だけで見る＝スクロール毎に呼んでも軽い。
@@ -1110,7 +1303,9 @@
     // 列既定(align/valign) ＋ セル上書きを合成した実効整列。
     _cellAlign(r, c) {
       const cell = this._align.get(this._ck(r, c)) || {}, col = this.getColumnDef(c);
-      return { h: cell.h || col.align || null, v: cell.v || col.valign || null };
+      // 決まった値だけ通す（クラス名 tg-align-* としてセルの HTML に入る＝ほかの値は属性の外に抜け出せる）
+      const H = x => (x === 'left' || x === 'center' || x === 'right') ? x : null, V = x => (x === 'top' || x === 'middle' || x === 'bottom') ? x : null;
+      return { h: H(cell.h) || H(col.align), v: V(cell.v) || V(col.valign) };
     }
     _parseAlign(a) {
       if (a && typeof a === 'object') return { h: a.h || null, v: a.v || null };
@@ -1353,7 +1548,7 @@
       const cfg = this.getColumnDef(c), t = cfg.type || 'text';
       if (v === '') return '';
       if (typeof cfg.parse === 'function') {   // カスタム parse 優先
-        let p; try { p = cfg.parse(v, { r, c }); } catch (_) { p = null; }
+        let p; try { p = cfg.parse(v, this._ctx(r, c)); } catch (e) { TssGrid._fnError('parse', cfg.parse, e); p = null; }
         return (p == null || p === false) ? null : String(p);
       }
       if (t === 'date') return TssGrid._parseDate(v, this._dateUnit(c));     // parse を書かない列は型ごとの組込パーサに落ちる（unit で細かさが変わる）
@@ -1381,7 +1576,7 @@
       // 桁数(文字数)制限: maxLength 超過分を切り詰め（貼り付け/setValue もここで効く。入力中の打鍵は editor の maxlength でブロック）
       if (cfg.maxLength > 0 && typeof v === 'string' && v.length > cfg.maxLength) v = v.slice(0, cfg.maxLength);
       if (typeof cfg.validator === 'function') {
-        let res; try { res = cfg.validator(v, { r, c }); } catch (_) { res = true; }
+        let res; try { res = cfg.validator(v, this._ctx(r, c)); } catch (e) { TssGrid._fnError('validator', cfg.validator, e); res = true; }
         if (res === false) return { ok: false, level: 'error' };
         if (typeof res === 'string') return { ok: false, level: 'error', message: res };   // 文字列＝そのまま本文（従来互換）
         if (res && typeof res === 'object') {   // { code, params?, level?, message? }＝コード管理。本文は messages から解決
@@ -1652,11 +1847,11 @@
       const cfg = this.getColumnDef(c), v = this.data[r][c];
       if (v === '') {
         // formatEmpty:true = 空でも関数 format を呼ぶ（値を持たず行から計算して見せる列＝数量×単価 など）。既定は空を素通し＝既存の '¥'+v 等が空行に '¥0' を出さない。
-        if (cfg.formatEmpty && typeof cfg.format === 'function') { try { const out = cfg.format(v, { r, c }, this.data[r]); return out == null ? '' : String(out); } catch (_) { return v; } }
+        if (cfg.formatEmpty && typeof cfg.format === 'function') { try { const out = cfg.format(v, this._ctx(r, c)); return out == null ? '' : String(out); } catch (e) { TssGrid._fnError('format', cfg.format, e); return v; } }
         return v;
       }
       if (typeof cfg.format === 'function') {
-        try { const out = cfg.format(v, { r, c }, this.data[r]); return out == null ? '' : String(out); } catch (_) { return v; }   // 第3引数=その行の値配列（options と同形）
+        try { const out = cfg.format(v, this._ctx(r, c)); return out == null ? '' : String(out); } catch (e) { TssGrid._fnError('format', cfg.format, e); return v; }   // ctx.row＝その行の値配列
       }
       if (typeof cfg.format === 'string') return TssGrid._applyDatePattern(v, cfg.format);  // 日付パターン表示
       if (cfg.type === 'number') return TssGrid._formatNumber(v, cfg);  // 数値書式（カンマ/小数/前後綴り）
@@ -1665,11 +1860,10 @@
       return v;
     }
     // dropdown の options を [{value,label}] に正規化（文字列なら value=label）。値↔表示を分けられる。
-    // options が関数なら (r, row)=>[…] で行依存（依存ドロップダウン）。row はその行の値配列（this.data[r]）。
-    // 静的配列はそのまま（r は無視）＝後方互換。
+    // options が関数なら (ctx)=>[…] で行依存（依存ドロップダウン）。ctx.row はその行の値配列（this.data[r]）。静的配列はそのまま。
     _optList(c, r) {
       let opts = this.getColumnDef(c).options;
-      if (typeof opts === 'function') { try { opts = opts(r, r != null ? this.data[r] : undefined) || []; } catch (_) { opts = []; } }
+      if (typeof opts === 'function') { const fn = opts; try { opts = fn(this._rowCtx(r, c)) || []; } catch (e) { TssGrid._fnError('options', fn, e); opts = []; } }
       return (opts || []).map(o =>
         (o && typeof o === 'object') ? { value: String(o.value), label: String(o.label != null ? o.label : o.value) }
                                      : { value: String(o), label: String(o) });
@@ -1687,18 +1881,18 @@
     // td の中身を型に応じて描画。data は確定済み前提。空セルは placeholder（あれば）を表示。
     _cellHTML(r, c) {
       if (this.getColumnType(c) === 'checkbox')
-        return '<input type="' + (this.getColumnDef(c).radio ? 'radio" class="tg-cb tg-radio' : 'checkbox" class="tg-cb') + '" tabindex="-1"' + (this._isReadOnly(r, c) ? ' disabled' : '') + (this._isCheckedVal(c, this.data[r][c]) ? ' checked' : '') + '>';
+        return '<input type="' + (this.getColumnDef(c).radio ? 'radio" class="tg-checkbox tg-radio' : 'checkbox" class="tg-checkbox') + '" tabindex="-1"' + (this._isReadOnly(r, c) ? ' disabled' : '') + (this._isCheckedVal(c, this.data[r][c]) ? ' checked' : '') + '>';
       if (this.data[r][c] === '' && this._placeholder(c) != null) return TssGrid.esc(this._placeholder(c));
       // html:true の列は表示だけ生HTML（値はテキスト保存のまま）。エスケープを外す＝XSS責任は format/値の提供側。
       // 空セルでも format を走らせる＝ボタン/アイコン等の"飾り"を全行に描ける（_displayValue は空を素通しするので html+関数formatだけ特別扱い）。
       if (this.getColumnDef(c).html) {
         const fmt = this.getColumnDef(c).format;
-        if (typeof fmt === 'function' && this.data[r][c] === '') { try { const o = fmt('', { r, c }, this.data[r]); return o == null ? '' : String(o); } catch (_) { return ''; } }
+        if (typeof fmt === 'function' && this.data[r][c] === '') { try { const o = fmt('', this._ctx(r, c)); return o == null ? '' : String(o); } catch (e) { TssGrid._fnError('format', fmt, e); return ''; } }
         return this._displayValue(r, c);
       }
       const _h = TssGrid.esc(this._displayValue(r, c));
       // 複数行セルは絶対配置のクリップ箱で包む＝行を押し広げない（行高一定・仮想スクロール維持／行高ぶんだけ表示）
-      if (this.getColumnDef(c).multiline) return '<div class="tg-ml-clip">' + _h + '</div>';
+      if (this.getColumnDef(c).multiline) return '<div class="tg-multiline-clip">' + _h + '</div>';
       return _h;
     }
     // 条件付き書式: 列の cellClass(value,{r,c,row,src})（columnDefaults の既定も getColumnDef 経由で効く）。
@@ -1707,7 +1901,7 @@
       const out = [], v = this.data[r][c], src = this._src ? this._src[r] : null;
       const push = x => { if (x) out.push(...(Array.isArray(x) ? x : String(x).split(/\s+/))); };
       const cc = this.getColumnDef(c).cellClass;
-      if (typeof cc === 'function') { try { push(cc(v, { r, c, row: this.data[r], src })); } catch (_) {} }
+      if (typeof cc === 'function') { try { push(cc(v, this._ctx(r, c))); } catch (e) { TssGrid._fnError('cellClass', cc, e); } }
       return TssGrid._clsSafe(out);   // クラス名として安全なトークンのみ（class 属性/classList.add へ生で入るため）
     }
     // 条件付きクラスをセルに反映（前回分 data-ccls を外してから付け直す＝値変更で追従）。
@@ -1721,7 +1915,7 @@
     // 行クラス: rowClass(r, row, src) → 空白区切り文字列（配列は join）。無効/例外は ''。
     _rowClassStr(r) {
       if (typeof this.rowClass !== 'function') return '';
-      let x; try { x = this.rowClass(r, this.data[r], this._src ? this._src[r] : null); } catch (_) { return ''; }
+      let x; try { x = this.rowClass(this._rowCtx(r)); } catch (e) { TssGrid._fnError('rowClass', this.rowClass, e); return ''; }
       return TssGrid._clsSafe(x).join(' ');   // クラス名として安全なトークンのみ（<tr class>/classList.add へ生で入るため）
     }
     // <tr> の行クラスを反映（前回分 data-rcls を外して付け直す＝セル再描画で追従）。
@@ -1745,7 +1939,7 @@
         else if (typeof res === 'object') for (const k in res) out[k] = res[k];
       };
       const cs = this.getColumnDef(c).cellStyle;
-      if (typeof cs === 'function') { try { merge(cs(v, { r, c, row: this.data[r], src })); } catch (_) {} }
+      if (typeof cs === 'function') { try { merge(cs(v, this._ctx(r, c))); } catch (e) { TssGrid._fnError('cellStyle', cs, e); } }
       return out;
     }
     // インラインスタイルをセルに反映（前回分 data-cstyle のプロパティを消してから付け直す＝値変更で追従）。
@@ -1793,7 +1987,7 @@
       if (digits > 4) {
         let m = this._rhDigitW;
         if (!m) {
-          const el = this.table && this.table.querySelector('th.tg-rowhead[data-r]');
+          const el = this.table && this.table.querySelector('th.tg-row-header[data-r]');
           let font = '600 13px sans-serif', pad = 12;
           if (el) {
             const cs = (this.table.ownerDocument.defaultView || window).getComputedStyle(el);
@@ -1811,7 +2005,7 @@
         const col = this.table.querySelector('colgroup > col:first-child');
         if (col && !col.hasAttribute('data-c')) col.style.width = w + 'px';
         this._applyTableWidth(); this._applyStretch(); this._applyFrozen(); this._reflow();
-        if (this.onColumnWidthsChange) { try { this.onColumnWidthsChange(this.getColumnWidths()); } catch (_) {} }   // 行番号の幅も「描く幅」＝合計の表（tss-sum）などが写し直せるように
+        this._emit('columnWidthsChange', { widths: this.getColumnWidths() });   // 行番号の幅も「描く幅」＝合計の表（tss-sum）などが写し直せるように
       }
       return true;
     }   // 行ヘッダ列の幅（非表示なら 0）
@@ -1825,7 +2019,7 @@
       const soleClear = !canDelete && this.ROWS === 1;   // 最後の1行＝削除でなく「中身クリア」（行は残す）＝🗑 は有効のまま
       const dis = (!canDelete && !soleClear) ? ' tg-disabled' : '';   // minRows>1 のロック時だけ無効（クリアもしない）
       const title = soleClear ? '内容をクリア' : '行を削除';   // 最後の1行は動作が「クリア」なのでツールチップも変える
-      return '<td class="tg-rowdel-cell"><span class="tg-rowdel' + dis + '" title="' + title + '">🗑</span></td>';
+      return '<td class="tg-row-delete-cell"><span class="tg-row-delete' + dis + '" title="' + title + '">🗑</span></td>';
     }
     // 🗑 の title/disabled は ROWS 依存（最後の1行=「内容をクリア」／minRows>1 ロック=無効）で全行一律。
     // 行数だけ変えて既存行を再描画しない経路（appendRows の非virtual）用に、描画済み🗑を現在の ROWS へ揃える。
@@ -1834,19 +2028,19 @@
       const canDelete = this.ROWS > Math.max(1, this.minRows);
       const soleClear = !canDelete && this.ROWS === 1;
       const dis = !canDelete && !soleClear, title = soleClear ? '内容をクリア' : '行を削除';
-      this.table.querySelectorAll('tbody .tg-rowdel').forEach(el => { el.classList.toggle('tg-disabled', dis); el.setAttribute('title', title); });
+      this.table.querySelectorAll('tbody .tg-row-delete').forEach(el => { el.classList.toggle('tg-disabled', dis); el.setAttribute('title', title); });
     }
     // 行ヘッダの表示内容: false=空（数字なし）/ 関数=カスタム（エスケープ）/ 既定=行番号(r+1)。
     _rowHeadLabel(r) {
       const L = this.rowHeaderLabel;
       if (L === false) return '';
-      if (typeof L === 'function') { let v; try { v = L(r); } catch (_) {} return TssGrid.esc(v == null ? '' : v); }
+      if (typeof L === 'function') { let v; try { v = L(this._rowCtx(r)); } catch (e) { TssGrid._fnError('rowHeaderLabel', L, e); } return TssGrid.esc(v == null ? '' : v); }
       return (r + 1);
     }
     // ---- 列の非表示 ----
     _isHidden(c) { return this.hiddenCols.has(c); }
     // 見えている一番右の列（右の罫線を描かない＝外枠と二重にしない）。右端に削除列がある時は -1（削除列が一番右）。
-    // 隠した列が右端にあると :last-child はその幅0の列に当たるので、CSS だけでは決められない＝描画の時にクラス tg-lastvis を付ける。
+    // 隠した列が右端にあると :last-child はその幅0の列に当たるので、CSS だけでは決められない＝描画の時にクラス tg-last-visible を付ける。
     _borderLastCol() { return this._hasDelCol() ? -1 : this._lastVisCol(); }
     _visCols() { const a = []; for (let c = 0; c < this.COLS; c++) if (!this.hiddenCols.has(c)) a.push(c); return a; }
     _firstVisCol() { for (let c = 0; c < this.COLS; c++) if (!this.hiddenCols.has(c)) return c; return 0; }
@@ -1911,6 +2105,41 @@
       }
       return { r: Math.max(0, lr), c: lc < 0 ? this._edgeNavCol(1) : lc };
     }
+    // PageUp / PageDown の行き先: 行 r から「見えている高さ（見出しと固定の行を除く）」1つ分の行。表も同じだけスクロールする
+    // （Excel と同じく、画面の中での位置はそのまま）。少なくとも1行は動く。端では端の行。
+    _pageRow(r, dir) {
+      const w = this.wrap; if (!w) return r;
+      const head = this.colHeaders ? (this._theadH || 0) : 0;
+      // 1ページ＝画面に見えている行の高さ。表の中でスクロールする表は枠の高さ（見出しと固定の行を除く）。
+      // 表の中でスクロールしない表（ページごとスクロールする表）は、ブラウザの画面に見えている表の部分（枠の高さだと表全体＝画面の外まで飛んでいた）
+      const inner = w.scrollHeight > w.clientHeight + 1, wr = w.getBoundingClientRect(), vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      let viewH = inner ? (w.clientHeight || 400) - head - this._frozenPaneH() : (vh || 400) - head;   // ページごとは画面の高さ（表の位置によらない＝上下で同じ行数）
+      if (inner && vh) viewH = Math.min(viewH, Math.min(wr.bottom, vh) - Math.max(wr.top + head + this._frozenPaneH(), 0));   // 枠が画面より高い時も、見えている所まで
+      const page = Math.max(this.defRowH, viewH);
+      let top, rowAt;
+      if (this.virtual) { top = (i) => this._vTop(i); rowAt = (y) => this._vRowAt(y); }
+      else {
+        const trs = []; for (const tr of this.table.querySelectorAll('tbody tr[data-r]')) trs[+tr.dataset.r] = tr;
+        const base = trs[0] ? trs[0].offsetTop : 0;
+        top = (i) => (trs[i] ? trs[i].offsetTop - base : i * this.defRowH);
+        rowAt = (y) => { let i = 0; while (i + 1 < this.ROWS && top(i + 1) <= y) i++; return i; };
+      }
+      const y0 = top(r), y = Math.max(0, y0 + dir * page);
+      let to = rowAt(y);
+      if (dir < 0 && top(to) < y && to + 1 < r) to++;   // 上へは「その高さより下で始まる行」＝下へ動く時と同じ行数（端の切れた行まで進むと、行き来で1行ずれていた）
+      if (to === r) to = r + dir;
+      to = Math.max(0, Math.min(this.ROWS - 1, to));
+      if (inner) w.scrollTop += top(to) - y0;   // 端ではブラウザが止める。ページごとスクロールする表は、動いた後に _pageKeep でページを動かす
+      if (this.virtual) this._renderWindow(this._vWindow(), false);
+      return to;
+    }
+    // ページごとスクロールする表の PageUp / PageDown: 動いた先のセルが、動く前のセルと同じ画面の高さに来るようにページをスクロール（Excel と同じ）
+    _pageKeep(to, keepTop) {
+      const w = this.wrap; if (!w || w.scrollHeight > w.clientHeight + 1) return;   // 表の中でスクロールする表は _pageRow で済んでいる
+      const td = this.cellEl(to.r, to.c); if (!td) return;
+      const dy = td.getBoundingClientRect().top - keepTop;
+      if (dy) try { window.scrollBy(0, dy); } catch (_) {}
+    }
     _edgeNavCol(dir) {   // dir>0=左端から最初の / dir<0=右端から最初の、可視で skipNav でない列
       for (let c = dir > 0 ? 0 : this.COLS - 1; c >= 0 && c < this.COLS; c += dir) if (!this.hiddenCols.has(c) && !this._navSkip(c)) return c;
       return dir > 0 ? this._firstVisCol() : this._lastVisCol();
@@ -1950,6 +2179,7 @@
     _applyTableWidth() { this.table.style.width = this._totalWidth() + 'px'; }
     // 固定列の sticky left オフセットを設定（rowhead 40px + 先行列幅の累積）。幅変更後も呼ぶ。
     _applyFrozen() {
+      this._syncPaneVars();
       if (!this.frozenCols) return;
       const leftOf = [];
       let left = this._rhW();
@@ -1964,7 +2194,7 @@
         left += this._effColW(c);   // stretchH / flex で配った後の実際の幅
       }
       // ネストヘッダ: 固定範囲のグループ見出しも先頭列のオフセットで sticky-left に
-      this.table.querySelectorAll('thead th.tg-grouphdr.tg-frozen').forEach(th => {
+      this.table.querySelectorAll('thead th.tg-group-header.tg-frozen').forEach(th => {
         const c0 = +th.dataset.c0;
         if (c0 >= 0 && leftOf[c0] != null) th.style.left = leftOf[c0] + 'px';
       });
@@ -1973,6 +2203,7 @@
     freezeColumns(n) { this.frozenCols = Math.max(0, Math.min(this.COLS, n | 0)); this.buildTable(); this.setActive(this.active.r, this.active.c); }
     // 行固定: 上から frozenRows 行を sticky top で固定。top はヘッダ高＋上の固定行高の累積。
     _applyFrozenRows() {
+      this._syncPaneVars();
       if (!this.frozenRows) return;
       let top = this.colHeaders ? (this._theadH || 0) : 0;
       for (let r = 0; r < this.frozenRows && r < this.ROWS; r++) {
@@ -1985,25 +2216,25 @@
     freezeRows(n) { this.frozenRows = Math.max(0, Math.min(this.ROWS, n | 0)); this.buildTable(); this.setActive(this.active.r, this.active.c); }
     // リーフ（実列に対応する）ヘッダ行を生成。labels 指定時はその文字列/ {label} を見出しに使う。
     _leafHeaderTr(withCorner, labels, delHdr) {
-      let html = '<tr>' + (withCorner ? '<th class="tg-rowhead tg-corner"></th>' : '');
+      let html = '<tr>' + (withCorner ? '<th class="tg-row-header tg-corner"></th>' : '');
       const lastV = this._borderLastCol();
       for (let c = 0; c < this.COLS; c++) {
         const cls = [];
         if (c < this.frozenCols) { cls.push('tg-frozen'); if (c === this.frozenCols - 1) cls.push('tg-frozen-edge'); }
         if (this._isHidden(c)) cls.push('tg-hidden');
-        else if (c === lastV) cls.push('tg-lastvis');
+        else if (c === lastV) cls.push('tg-last-visible');
         cls.push(...TssGrid._clsSafe(this.getColumnDef(c).headerClass));   // 列の headerClass＝見出し th に付けるクラス（見出しの文字は変えない＝CSV の見出し等に混ざらない）
         const a = cls.length ? ' class="' + cls.join(' ') + '"' : '';
-        const grip = (this.resizeCols && this.getColumnDef(c).resizable !== false) ? '<div class="tg-colgrip"></div>' : '';
+        const grip = (this.resizeCols && this.getColumnDef(c).resizable !== false) ? '<div class="tg-col-grip"></div>' : '';
         let lbl = labels ? labels[c] : this.headers[c];
         if (lbl && typeof lbl === 'object') lbl = lbl.label != null ? lbl.label : '';
         const lblStr = lbl != null ? String(lbl) : '';
         // 見出しチェック: 見出し文字が無い（単独）なら中央寄せ＝本体セルの中央チェックと揃える。文字がある時だけ右 4px で間隔。
         const headCb = this._hasHeadCb(c)
-          ?'<input type="checkbox" class="tg-cb tg-head-cb' + (lblStr === '' ? ' tg-head-cb-solo' : '') + '" tabindex="-1">' : '';
+          ?'<input type="checkbox" class="tg-checkbox tg-header-checkbox' + (lblStr === '' ? ' tg-header-checkbox-only' : '') + '" tabindex="-1">' : '';
         html += '<th data-c="' + c + '"' + a + '>' + headCb + TssGrid.esc(lblStr) + grip + '</th>';
       }
-      if (delHdr) html += '<th class="tg-rowdel-hdr"></th>';   // 右端削除列の見出し（無地・非データ）。ネストヘッダ時は角を rowspan で出すのでここでは出さない
+      if (delHdr) html += '<th class="tg-row-delete-header"></th>';   // 右端削除列の見出し（無地・非データ）。ネストヘッダ時は角を rowspan で出すのでここでは出さない
       return html + '</tr>';
     }
     // ネストヘッダ: 各ヘッダ行を異なる top で sticky（段が重ならないように積む）。
@@ -2019,28 +2250,28 @@
     // 遅延ロード: 未取得(PENDING)行は data[r][c] を一切読まず「読込中」プレースホルダ行を描く。
     _pendingRowHTML(r) {
       const rh = this.rowHeaders;
-      const head = rh ? '<th class="tg-rowhead" data-r="' + r + '">' + this._rowHeadLabel(r) + '</th>' : '';
-      const cell = '<td class="tg-pending-cell" colspan="' + this.COLS + '" data-r="' + r + '" data-c="0"><span class="tg-pending-dots"></span></td>';
-      const del = this._hasDelCol() ? '<td class="tg-rowdel-cell"></td>' : '';   // 読込中行は🗑を出さない（値未取得）＝列合わせの空セルのみ
-      return '<tr data-r="' + r + '" class="tg-row tg-pending-row" style="height:' + this._rowHeight(r) + 'px">' + head + cell + del + '</tr>';
+      const head = rh ? '<th class="tg-row-header" data-r="' + r + '">' + this._rowHeadLabel(r) + '</th>' : '';
+      const cell = '<td class="tg-loading-cell" colspan="' + this.COLS + '" data-r="' + r + '" data-c="0"><span class="tg-loading-dots"></span></td>';
+      const del = this._hasDelCol() ? '<td class="tg-row-delete-cell"></td>' : '';   // 読込中行は🗑を出さない（値未取得）＝列合わせの空セルのみ
+      return '<tr data-r="' + r + '" class="tg-row tg-loading-row" style="height:' + this._rowHeight(r) + 'px">' + head + cell + del + '</tr>';
     }
     _rowHTML(r) {
       if (this.data[r] === TssGrid.PENDING) return this._pendingRowHTML(r);   // 未取得行＝読込中プレースホルダ（値は読まない）
       const rh = this.rowHeaders;
-      const rgrip = (rh && this.resizeRows) ? '<div class="tg-rowgrip"></div>' : '';
+      const rgrip = (rh && this.resizeRows) ? '<div class="tg-row-grip"></div>' : '';
       const canMove = rh && this.rowReorder && !this._hasVMerge();
       const lbl = this._rowHeadLabel(r);
       const after = this.rowReorderMark === 'after' && lbl !== '';   // 番号が無いなら「前/後」は無意味＝中央に固定（マージンも消す）
-      const markCls = 'tg-rowmove' + (lbl === '' ? ' tg-mark-only' : (after ? ' tg-mark-after' : ''));
+      const markCls = 'tg-row-move' + (lbl === '' ? ' tg-row-move-mark-only' : (after ? ' tg-row-move-mark-after' : ''));
       const mark = (canMove && this.rowReorderMark !== false) ? '<span class="' + markCls + '" title="ドラッグで行を移動">⠿</span>' : '';
       const inner = after ? (lbl + mark) : (mark + lbl);   // ⠿ を番号の前/後に（rowReorderMark）。番号なしは前後どちらでも中央
-      const rhCls = (canMove && this.rowReorderWhole) ? ' tg-rowmove-cell' : '';   // 'header'=行ヘッダーセル全体を掴み手に（grab カーソル）。番号/⠿の表示は独立
+      const rhCls = (canMove && this.rowReorderWhole) ? ' tg-row-move-cell' : '';   // 'header'=行ヘッダーセル全体を掴み手に（grab カーソル）。番号/⠿の表示は独立
       const rcls = (r < this.frozenRows) ? (' tg-frozen-row' + (r === this.frozenRows - 1 ? ' tg-frozen-row-edge' : '')) : '';   // 行固定
       const rowc = this.rowClass ? this._rowClassStr(r) : '';   // 行クラス（rowClass）＝<tr> に付与
       const _tcD = (this._tc && this._tcMaybeDirty(this.data[r])) ? this._tcDirtyCols(this.data[r]) : null;   // 変更の追跡（控えがある／足した行だけ・1回で比べる）
       const tcc = _tcD ? ' tg-row-changed' : '';
       const lastV = this._borderLastCol();   // 見えている一番右の列（右の罫線を描かない）
-      let html = '<tr data-r="' + r + '" class="tg-row' + rcls + tcc + (rowc ? ' ' + rowc : '') + '"' + (rowc ? ' data-rcls="' + TssGrid.esc(rowc) + '"' : '') + ' style="height:' + this._rowHeight(r) + 'px">' + (rh ? '<th class="tg-rowhead' + rhCls + '" data-r="' + r + '">' + inner + rgrip + '</th>' : '');
+      let html = '<tr data-r="' + r + '" class="tg-row' + rcls + tcc + (rowc ? ' ' + rowc : '') + '"' + (rowc ? ' data-rcls="' + TssGrid.esc(rowc) + '"' : '') + ' style="height:' + this._rowHeight(r) + 'px">' + (rh ? '<th class="tg-row-header' + rhCls + '" data-r="' + r + '">' + inner + rgrip + '</th>' : '');
       for (let c = 0; c < this.COLS; c++) {
         if (this._merges && this._isCovered(r, c)) continue;   // 結合に覆われた従属セルは td を出さない（アンカーが colspan で覆う）
         const cs = this._merges ? this._colspanAt(r, c) : 1;   // 結合アンカーは colspan で従属列ぶんを覆う
@@ -2049,24 +2280,24 @@
         if (cs > 1 || rs > 1) cls.push('tg-merged');   // 結合アンカー（CSS で中央寄せ等のフック）
         if (c < this.frozenCols) { cls.push('tg-frozen'); if (c === this.frozenCols - 1) cls.push('tg-frozen-edge'); }
         if (this._isHidden(c)) cls.push('tg-hidden');   // 非表示列
-        else if (c <= lastV && c + cs - 1 >= lastV) cls.push('tg-lastvis');   // 見えている一番右の列（結合はその列を覆うアンカー）
+        else if (c <= lastV && c + cs - 1 >= lastV) cls.push('tg-last-visible');   // 見えている一番右の列（結合はその列を覆うアンカー）
         if (this.getColumnType(c) === 'dropdown') cls.push('tg-dropdown');  // ▾ キャレット表示用
-        if (this.getColumnType(c) === 'number') cls.push('tg-num');  // 数値は右寄せ
+        if (this.getColumnType(c) === 'number') cls.push('tg-number');  // 数値は右寄せ
         if (!this._inputBgCol(c)) cls.push('tg-no-input-bg');   // --tg-input-bg（入れる所の色）を塗らない列（チェック・ラジオ／inputBg:false）
         if (_tcD && _tcD[c]) cls.push('tg-changed');   // 変更の追跡: 保存していない直し
         if (this._isReadOnly(r, c)) cls.push('tg-readonly');  // 読み取り専用（淡色＋カーソル既定）
-        if (this.getColumnDef(c).wordWrap) cls.push('tg-wrap-cell');  // 列単位の折り返し
-        if (this.getColumnDef(c).ellipsis) cls.push('tg-ellip-cell');  // 列単位の … 省略
-        if (this.getColumnDef(c).hidePickerOnReadOnly) cls.push('tg-hide-ro-pick-cell');  // 列単位: 読取専用セルのピッカー▾を消す
-        if (this.getColumnDef(c).multiline) cls.push('tg-multiline-cell');  // 複数行（改行保持＝pre-wrap）
+        if (this.getColumnDef(c).wordWrap) cls.push('tg-word-wrap');  // 列単位の折り返し
+        if (this.getColumnDef(c).ellipsis) cls.push('tg-ellipsis');  // 列単位の … 省略
+        if (this.getColumnDef(c).hidePickerOnReadOnly) cls.push('tg-hide-picker-on-readonly');  // 列単位: 読取専用セルのピッカー▾を消す
+        if (this.getColumnDef(c).multiline) cls.push('tg-multiline');  // 複数行（改行保持＝pre-wrap）
         if (this.data[r][c] === '' && this._placeholder(c) != null) cls.push('tg-placeholder');  // 空セルのヒント
         const al = this._cellAlign(r, c);   // 整列（列既定＋セル上書き）
-        if (al.h) cls.push('tg-h-' + al.h); if (al.v) cls.push('tg-v-' + al.v);
+        if (al.h) cls.push('tg-align-' + al.h); if (al.v) cls.push('tg-align-' + al.v);
         let titleAttr = '';
         if (this._marksInvalid || this._extErr) { const _iv = this._cellErr(r, c); if (_iv) { cls.push('tg-invalid'); titleAttr = ' data-err-level="' + TssGrid.esc(_iv.level) + '"'; if (this.invalidTitle) titleAttr += ' title="' + TssGrid.esc(_iv.message) + '"'; } }
         const ed = this.getColumnDef(c).editor;   // カスタムエディタが icon を申告していれば右端に表示
         const ico = (ed && ed.icon) ? ' data-ico="' + TssGrid.esc(ed.icon) + '"' : '';
-        if (ico) cls.push('tg-haspicker');
+        if (ico) cls.push('tg-has-picker');
         const ccls = this.getColumnDef(c).cellClass ? this._cellClasses(r, c) : [];   // 条件付き書式
         for (const k of ccls) cls.push(k);
         const dccls = ccls.length ? ' data-ccls="' + TssGrid.esc(ccls.join(' ')) + '"' : '';
@@ -2121,9 +2352,9 @@
       const rh = this.rowHeaders, colsSpan = this.COLS + (rh ? 1 : 0) + (this._hasDelCol() ? 1 : 0);
       const topH = this._vTop(win.start), botH = this._vTop(this.ROWS) - this._vTop(win.end);   // 行ごとの高さを積み上げ
       let html = '';
-      if (topH > 0) html += '<tr class="tg-vspace" aria-hidden="true" style="height:' + topH + 'px"><td colspan="' + colsSpan + '"></td></tr>';
+      if (topH > 0) html += '<tr class="tg-virtual-spacer" aria-hidden="true" style="height:' + topH + 'px"><td colspan="' + colsSpan + '"></td></tr>';
       for (let r = win.start; r < win.end; r++) html += this._rowHTML(r);
-      if (botH > 0) html += '<tr class="tg-vspace" aria-hidden="true" style="height:' + botH + 'px"><td colspan="' + colsSpan + '"></td></tr>';
+      if (botH > 0) html += '<tr class="tg-virtual-spacer" aria-hidden="true" style="height:' + botH + 'px"><td colspan="' + colsSpan + '"></td></tr>';
       tbody.innerHTML = html;
       this._vStart = win.start; this._vEnd = win.end; this._vRendered = true;
       this._syncHeaderCheckboxes();
@@ -2133,9 +2364,9 @@
     }
     // 遅延ロード: 描画窓が変わった時だけ onViewportChange(start,end) を発火（同一範囲は抑止＝fillRows→再描画の再帰も止まる）。
     _fireViewport(start, end) {
-      if (!this.onViewportChange || (start === this._vpStart && end === this._vpEnd)) return;
+      if (!this._has('viewportChange') || (start === this._vpStart && end === this._vpEnd)) return;
       this._vpStart = start; this._vpEnd = end;
-      try { this.onViewportChange(start, end); } catch (_) {}
+      this._emit('viewportChange', { start, end });
     }
     // 仮想スクロール: スクロールで窓がずれたら再描画（rAF スロットル）。
     _vSync() {
@@ -2196,14 +2427,14 @@
       this._syncRowHeaderW(false);   // 行番号の桁数に合わせた幅（下の colgroup で使う）
       let html = '<colgroup>' + (rh ? '<col style="width:' + this.rowHeaderW + 'px">' : '');
       for (let c = 0; c < this.COLS; c++) html += '<col data-c="' + c + '"' + (this._isHidden(c) ? ' class="tg-hidden"' : '') + ' style="width:' + (this._isHidden(c) ? 0 : this._colWidth(c)) + 'px">';
-      if (this._hasDelCol()) html += '<col class="tg-rowdel-col" style="width:' + this.rowDeleteW + 'px">';   // 右端削除列（固定幅・システム列）
+      if (this._hasDelCol()) html += '<col class="tg-row-delete-col" style="width:' + this.rowDeleteW + 'px">';   // 右端削除列（固定幅・システム列）
       html += '</colgroup>';
       if (this.colHeaders) {
         html += '<thead>';
         if (this.nestedHeaders) {
           const nRows = this.nestedHeaders.length, leaf = this.nestedHeaders[nRows - 1];
           this.nestedHeaders.slice(0, -1).forEach((row, ri) => {   // 上段グループ行（colspan）
-            html += '<tr class="tg-group-row">' + (rh && ri === 0 ? '<th class="tg-rowhead tg-corner" rowspan="' + nRows + '"></th>' : '');
+            html += '<tr class="tg-group-row">' + (rh && ri === 0 ? '<th class="tg-row-header tg-corner" rowspan="' + nRows + '"></th>' : '');
             let c = 0;
             for (const spec of row) {
               const isObj = spec && typeof spec === 'object';
@@ -2212,11 +2443,11 @@
               const c1 = c + span - 1;
               // 固定列の範囲に収まるグループ見出しは固定列に追従（left は _applyFrozen が設定）。境界をまたぐ群は固定しない。
               const froz = (c1 < this.frozenCols) ? (' tg-frozen' + (c1 === this.frozenCols - 1 ? ' tg-frozen-edge' : '')) : '';
-              const lastV = this._borderLastCol(), lv = (c <= lastV && c1 >= lastV) ? ' tg-lastvis' : '';   // 見えている一番右の列を含むグループ
-              html += '<th class="tg-grouphdr' + froz + lv + '" colspan="' + span + '" data-c0="' + c + '" data-c1="' + c1 + '">' + TssGrid.esc(label) + '</th>';
+              const lastV = this._borderLastCol(), lv = (c <= lastV && c1 >= lastV) ? ' tg-last-visible' : '';   // 見えている一番右の列を含むグループ
+              html += '<th class="tg-group-header' + froz + lv + '" colspan="' + span + '" data-c0="' + c + '" data-c1="' + c1 + '">' + TssGrid.esc(label) + '</th>';
               c += span;
             }
-            if (this._hasDelCol() && ri === 0) html += '<th class="tg-rowdel-hdr tg-corner" rowspan="' + nRows + '"></th>';   // 右端削除列の角（全ヘッダ段を rowspan で覆う）
+            if (this._hasDelCol() && ri === 0) html += '<th class="tg-row-delete-header tg-corner" rowspan="' + nRows + '"></th>';   // 右端削除列の角（全ヘッダ段を rowspan で覆う）
             html += '</tr>';
           });
           html += this._leafHeaderTr(false, leaf, false);     // リーフ段（左角も右削除角も上段で rowspan 済み）
@@ -2230,19 +2461,19 @@
         const win = this._vWindow(); this._vStart = win.start; this._vEnd = win.end; this._vRendered = true;
         const colsSpan = this.COLS + (rh ? 1 : 0) + (this._hasDelCol() ? 1 : 0);
         const topH = this._vTop(win.start), botH = this._vTop(this.ROWS) - this._vTop(win.end);   // 行ごとの高さを積み上げ
-        if (topH > 0) html += '<tr class="tg-vspace" aria-hidden="true" style="height:' + topH + 'px"><td colspan="' + colsSpan + '"></td></tr>';
+        if (topH > 0) html += '<tr class="tg-virtual-spacer" aria-hidden="true" style="height:' + topH + 'px"><td colspan="' + colsSpan + '"></td></tr>';
         for (let r = win.start; r < win.end; r++) html += this._rowHTML(r);
-        if (botH > 0) html += '<tr class="tg-vspace" aria-hidden="true" style="height:' + botH + 'px"><td colspan="' + colsSpan + '"></td></tr>';
+        if (botH > 0) html += '<tr class="tg-virtual-spacer" aria-hidden="true" style="height:' + botH + 'px"><td colspan="' + colsSpan + '"></td></tr>';
       } else {
         for (let r = 0; r < this.ROWS; r++) html += this._rowHTML(r);
       }
       html += '</tbody>';
       this.table.innerHTML = html;
       if (!this._rhDigitW && this.ROWS > 9999 && this._syncRowHeaderW(false)) { const col = this.table.querySelector('colgroup > col:first-child'); if (col && !col.hasAttribute('data-c')) col.style.width = this.rowHeaderW + 'px'; }   // 初回は表が無く概算＝描いた行番号で測り直す
-      if (this.onHeaderRender && this.colHeaders) this._applyHeaderRender();   // 外部がヘッダthを装飾（ソートアイコン等）。高さ確定前に走らせて幾何へ反映
+      if (this._has('headerRender') && this.colHeaders) this._applyHeaderRender();   // 外部がヘッダthを装飾（ソートアイコン等）。高さ確定前に走らせて幾何へ反映
       const thd = this.table.querySelector('thead');
       this._theadH = (this.colHeaders && thd) ? thd.offsetHeight : 0;   // ヘッダ高をキャッシュ（クリップ計算用）
-      this.wrap.style.setProperty('--tg-thead-h', this._theadH + 'px');   // scrollIntoView が sticky ヘッダに潜らないよう td の scroll-margin-top に使う（動的ヘッダ高に追従）
+      this.wrap.style.setProperty('--tg-header-height', this._theadH + 'px');   // scrollIntoView が sticky ヘッダに潜らないよう td の scroll-margin-top に使う（動的ヘッダ高に追従）
       this._applyTableWidth();
       this._applyStretch();
       this._applyHeaderSticky();
@@ -2257,7 +2488,7 @@
     _applyHeaderRender() {
       for (let c = 0; c < this.COLS; c++) {
         const th = this.table.querySelector('thead th[data-c="' + c + '"]');
-        if (th) { try { this.onHeaderRender(th, c); } catch (_) {} }
+        if (th) this._emit('headerRender', { th, c, key: this._key(c) });
       }
     }
     // ---- checkbox 列の全選択（ヘッダ） ----
@@ -2291,7 +2522,7 @@
       if (!this.colHeaders) return;
       for (let c = 0; c < this.COLS; c++) {
         if (!this._hasHeadCb(c)) continue;
-        const cb =this.table.querySelector('thead th[data-c="' + c + '"] .tg-head-cb');
+        const cb =this.table.querySelector('thead th[data-c="' + c + '"] .tg-header-checkbox');
         if (!cb) continue;
         if (this._columnAllReadOnly(c)) {   // 全 readOnly＝操作不可。安定して「− かつ無効（押せない）」に
           cb.disabled = true; cb.checked = false; cb.indeterminate = true;
@@ -2323,21 +2554,21 @@
       }
     }
     // 列 c の checkbox を全 ON/OFF（readOnly はスキップ）。1コマンドで履歴に積む＝Undo 一発。radio 列は全 ON にしない（全 OFF だけ）。
-    setColumnChecked(c, flag) {
+    setColumnChecked(c, flag, _source) {   // _source: 中から（ヘッダのチェック・メニュー）は 'edit'、外から呼べば 'api'
       if (typeof c !== 'number') { c = this._resolveCol(c); if (c < 0) return; }
       if (this.getColumnType(c) !== 'checkbox') return;
       if (flag && this.getColumnDef(c).radio) return;
       const val = flag ? this._cbChecked(c) : this._cbUnchecked(c);
       const before = this.snapSel(), changes = [];
       for (let r = 0; r < this.ROWS; r++) { if (this._isReadOnly(r, c) || this._rowBlankExcept(r, c)) continue; this.setCell(r, c, val, changes); }
-      this.pushCmd(changes, before, this.snapSel(), 'edit');
+      this.pushCmd(changes, before, this.snapSel(), _source || 'api');
       this._syncHeaderCheckboxes();
     }
     // ヘッダのチェックボックスクリック: 全 ON or 全 OFF をトグル（全部 ON なら OFF、それ以外は ON）。
     _toggleColumnAll(c) {
       if (this.getColumnType(c) !== 'checkbox') return;
       if (this._columnAllReadOnly(c)) return;   // 全 readOnly＝ヘッダは無効（押しても何もしない）
-      this.setColumnChecked(c, this._columnCheckState(c) !== 'all');
+      this.setColumnChecked(c, this._columnCheckState(c) !== 'all', 'edit');
     }
     // 列ストレッチ: 余白を埋めるよう col 幅を伸ばす（枠に幅制約がある時だけ効く）。colW は変えない。
     // 列幅の配り直し（stretchH の余白配分 ／ flex 列の伸び縮み）。実際に描く幅を this._effW に持ち、変わったら onColumnWidthsChange で知らせる。
@@ -2380,7 +2611,7 @@
             act = next;
           }
           // flex 列が全部 maxWidth に当たって余った幅は stretchH へ（flex でない見えている列に 'last'=最後の列／'all'=均等）。
-          // 以前は捨てていた＝width:'100%' の枠の右に余りが空いた（jimu の休暇申請: 理由 flex・maxWidth 90 ＋ stretchH:'last'）
+          // 以前は捨てていた＝width:'100%' の枠の右に余りが空いた（利用者の相談: 列の flex・maxWidth 90 ＋ stretchH:'last'）
           if (rem >= 1 && this.stretchH && this.stretchH !== 'none') {
             const rest = vis.filter(c => !this.getColumnDef(c).flex), ex = Math.floor(rem);
             if (rest.length) {
@@ -2413,7 +2644,7 @@
       this._effW = widths; this._effKey = key;
       if (changed) {
         if (tableW != null) this._applyFrozen();   // 固定列の left は実際の幅で
-        if (this.onColumnWidthsChange) { try { this.onColumnWidthsChange(widths.slice()); } catch (_) {} }
+        this._emit('columnWidthsChange', { widths: widths.slice() });
       }
     }
     // 実際に描いている列幅（stretchH / flex の配分込み・隠し列は 0）。
@@ -2426,8 +2657,8 @@
     // （引かないと罫線の太さ分だけ右下にズレ、最終列/行で 1px はみ出してスクロールバーが出る）。
     // 将来 step2: ビルド時に実測キャッシュした幾何へ切替（DOM非依存＝仮想スクロールの土台。stretch/wordWrap/border で
     // 純モデルは合わないので "一から計算" でなく "実測キャッシュ"。切替時は実Chrome で現状とのピクセル一致を確認）。
-    _cellRect(r, c) {
-      const w = this.wrap.getBoundingClientRect(), t = this.cellEl(r, c).getBoundingClientRect();
+    _cellRect(r, c, td) {
+      const w = this.wrap.getBoundingClientRect(), t = (td || this.cellEl(r, c)).getBoundingClientRect();
       const left = t.left - w.left - this.wrap.clientLeft + this.wrap.scrollLeft;
       const top = t.top - w.top - this.wrap.clientTop + this.wrap.scrollTop;
       return { left, top, width: t.width, height: t.height };
@@ -2436,7 +2667,9 @@
     // 非固定セルはモデル(キャッシュ)＝DOM非依存（画面外でも座標が出る＝仮想スクロールの土台）。
     // 非固定セルは静止時もスクロール中も model==DOM を実機実証済み（temp/hybrid-test.js）＝全DOMとピクセル不変。
     _cellRectAuto(r, c) {
-      return (r < this.frozenRows || c < this.frozenCols) ? this._cellRect(r, c) : this._cellRectModel(r, c);
+      // 固定の列でも、仮想スクロールで画面の外の行は描かれていない＝描かれていなければモデルで（null を測って落ちていた）
+      const td = (r < this.frozenRows || c < this.frozenCols) ? this.cellEl(r, c) : null;
+      return td ? this._cellRect(r, c, td) : this._cellRectModel(r, c);
     }
     // 明示的に幾何キャッシュを取り直す公開API（画像/フォント等の遅延レイアウト後に呼ぶ保険。
     // 通常は buildTable/_reflow（ResizeObserver が table/wrap を監視）で自動更新される）。
@@ -2506,7 +2739,7 @@
     // キャッシュからセル幾何を返す（_cellRect と同座標系・DOM非依存）。covered はアンカーの矩形に解決。
     _cellRectModel(r, c) {
       const L = this._colLefts, T = this._rowTops;
-      if (!L || !T) return this._cellRect(r, c);   // 未構築なら DOM 実測へフォールバック
+      if (!L || !T) { const td = this.cellEl(r, c); return td ? this._cellRect(r, c, td) : { left: 0, top: 0, width: 0, height: 0 }; }   // 未構築なら DOM 実測へフォールバック（描かれていなければ大きさ0）
       const a = this._merges ? this._anchorOf(r, c) : { r, c };
       const cs = this._merges ? this._colspanAt(a.r, a.c) : 1, rs = this._merges ? this._rowspanAt(a.r, a.c) : 1;
       const left = L[a.c], top = T[a.r];
@@ -2550,7 +2783,7 @@
       };
     }
     highlightRange() {
-      this.table.querySelectorAll('td.tg-sel, th.tg-selhdr').forEach(el => el.classList.remove('tg-sel', 'tg-selhdr'));
+      this.table.querySelectorAll('td.tg-selected, th.tg-selected-header').forEach(el => el.classList.remove('tg-selected', 'tg-selected-header'));
       const { r0, r1, c0, c1 } = this.getSelectedRange();
       // 選択範囲が及ぶ行/列ヘッダをハイライト（Excel 風のアフォーダンス）。仮想時は行ヘッダを窓内にクランプ（大量行で querySelector を無駄打ちしない）。
       const hlo = this.virtual ? Math.max(r0, this._vStart) : r0;
@@ -2559,9 +2792,9 @@
       // スクロール追従）に任せる＝O(行×列) の DOM 変異を回避（1000行貼付で updateSelectionUI ~175ms→~1ms）。
       // 画面に収まる通常選択（~2000セル未満）は従来どおり全セルをシェード＝見た目不変。
       const rows = hhi - hlo + 1, bigSel = rows > 300 || rows * (c1 - c0 + 1) > 2000;
-      for (let c = c0; c <= c1; c++) { const th = this.table.querySelector('thead th[data-c="' + c + '"]'); if (th) th.classList.add('tg-selhdr'); }
-      if (!bigSel) for (let r = hlo; r <= hhi; r++) { const th = this.table.querySelector('th.tg-rowhead[data-r="' + r + '"]'); if (th) th.classList.add('tg-selhdr'); }
-      { const fg = this._selhdrTextColor(); if (fg) this.wrap.style.setProperty('--tg-selhdr-fg-auto', fg); else this.wrap.style.removeProperty('--tg-selhdr-fg-auto'); }   // 選択ヘッダ文字色を背景輝度から自動（暗背景→白）。--tg-selhdr-fg（テーマ・業務 CSS）があればそちらが勝つ
+      for (let c = c0; c <= c1; c++) { const th = this.table.querySelector('thead th[data-c="' + c + '"]'); if (th) th.classList.add('tg-selected-header'); }
+      if (!bigSel) for (let r = hlo; r <= hhi; r++) { const th = this.table.querySelector('th.tg-row-header[data-r="' + r + '"]'); if (th) th.classList.add('tg-selected-header'); }
+      { const fg = this._selhdrTextColor(); if (fg) this.wrap.style.setProperty('--tg-selected-header-fg-auto', fg); else this.wrap.style.removeProperty('--tg-selected-header-fg-auto'); }   // 選択ヘッダ文字色を背景輝度から自動（暗背景→白）。--tg-selected-header-fg（テーマ・業務 CSS）があればそちらが勝つ
       if (this.crosshair || this._crossOn) this._applyCross();   // カーソルの行・列の薄い背景（crosshair）
       if (r0 === r1 && c0 === c1) return;
       const clampMerge = this._headerSel && this._merges;   // 列/行選択では「範囲に収まらない結合」は塗らない（帯を塗り広げない）
@@ -2571,26 +2804,26 @@
           const a = this._anchorOf(r, c), mc1 = a.c + this._colspanAt(a.r, a.c) - 1, mr1 = a.r + this._rowspanAt(a.r, a.c) - 1;
           if (a.r < r0 || mr1 > r1 || a.c < c0 || mc1 > c1) continue;   // 結合が選択範囲に収まらない＝塗らない
         }
-        const el = this.cellEl(r, c); if (el) el.classList.add('tg-sel');
+        const el = this.cellEl(r, c); if (el) el.classList.add('tg-selected');
       }
       // 飛び飛びの列選択（Ctrl+ヘッダクリック）: 集合の各列をヘッダ＋セルまでハイライト（連続選択は矩形と重複＝無害）
       if (this._headerSel === 'col' && this._selCols && this._selCols.size > 1) {
         for (const sc of this._selCols) {
-          const th = this.table.querySelector('thead th[data-c="' + sc + '"]'); if (th) th.classList.add('tg-selhdr');
-          for (let r = hlo; r <= hhi; r++) { const el = this.cellEl(r, sc); if (el) el.classList.add('tg-sel'); }
+          const th = this.table.querySelector('thead th[data-c="' + sc + '"]'); if (th) th.classList.add('tg-selected-header');
+          for (let r = hlo; r <= hhi; r++) { const el = this.cellEl(r, sc); if (el) el.classList.add('tg-selected'); }
         }
       }
       // 飛び飛びの行選択（Ctrl+行ヘッダクリック）: 集合の各行を行ヘッダ＋セルまでハイライト
       if (this._headerSel === 'row' && this._selRows && this._selRows.size > 1) {
         for (const sr of this._selRows) {
           if (this.virtual && (sr < this._vStart || sr >= this._vEnd)) continue;   // 仮想: 窓外は描かない
-          const th = this.table.querySelector('th.tg-rowhead[data-r="' + sr + '"]'); if (th) th.classList.add('tg-selhdr');
-          for (let c = c0; c <= c1; c++) { const el = this.cellEl(sr, c); if (el) el.classList.add('tg-sel'); }
+          const th = this.table.querySelector('th.tg-row-header[data-r="' + sr + '"]'); if (th) th.classList.add('tg-selected-header');
+          for (let c = c0; c <= c1; c++) { const el = this.cellEl(sr, c); if (el) el.classList.add('tg-selected'); }
         }
       }
     }
-    // crosshair: カーソル（active）の行の <tr> に tg-cross-row、列のセルに tg-cross-col。範囲選択中も active の行・列だけ。
-    // 色は CSS（--tg-cross-row-bg / --tg-cross-col-bg）で、cellClass・rowClass・読み取り専用・選択・検証NG の色より下（tssgrid.css）。
+    // crosshair: カーソル（active）の行の <tr> に tg-crosshair-row、列のセルに tg-crosshair-col。範囲選択中も active の行・列だけ。
+    // 色は CSS（--tg-crosshair-row-bg / --tg-crosshair-col-bg）で、cellClass・rowClass・読み取り専用・選択・検証NG の色より下（tssgrid.css）。
     // 行と列は別々に見る＝縦に動いた時は <tr> 2つの付け替えだけ（列のセルは触らない）。描き直し（スクロールの窓・buildTable）で
     // 要素が替わった時は、覚えた要素が表から外れているので付け直す。
     _applyCross() {
@@ -2598,28 +2831,28 @@
       const m = this.crosshair, r = m && m !== 'col' ? this.active.r : -1, c = m && m !== 'row' ? this.active.c : -1;
       // 行
       const tr = r >= 0 ? t.querySelector('tbody tr[data-r="' + r + '"]') : null;
-      if (tr !== this._crossTr || (tr && !tr.classList.contains('tg-cross-row'))) {
-        if (this._crossTr) this._crossTr.classList.remove('tg-cross-row');
-        if (tr) tr.classList.add('tg-cross-row');
+      if (tr !== this._crossTr || (tr && !tr.classList.contains('tg-crosshair-row'))) {
+        if (this._crossTr) this._crossTr.classList.remove('tg-crosshair-row');
+        if (tr) tr.classList.add('tg-crosshair-row');
         this._crossTr = tr;
       }
       // 列（同じ列で、覚えたセルがまだ表にあり、行数も同じなら触らない）
       const cs = this._crossCells, body = t.tBodies[0], nRows = body ? body.rows.length : 0;
       if (c === this._crossC && cs && nRows === this._crossNR && (!cs.length || (cs[0].isConnected && cs[cs.length - 1].isConnected))) { this._crossOn = !!m; return; }
-      if (cs) for (const td of cs) td.classList.remove('tg-cross-col');
+      if (cs) for (const td of cs) td.classList.remove('tg-crosshair-col');
       const cells = c >= 0 ? Array.from(t.querySelectorAll('tbody td[data-c="' + c + '"]')) : [];
-      for (const td of cells) td.classList.add('tg-cross-col');
+      for (const td of cells) td.classList.add('tg-crosshair-col');
       this._crossCells = cells; this._crossC = c; this._crossNR = nRows; this._crossOn = !!m;
     }
-    // 選択ヘッダの文字色を --tg-selhdr-bg の輝度から自動決定（暗背景→白／明背景→濃紺）。
+    // 選択ヘッダの文字色を --tg-selected-header-bg の輝度から自動決定（暗背景→白／明背景→濃紺）。
     // 既定の明るい選択色は従来どおり濃紺、暗い選択ヘッダ（slate等）でも文字が読める。buildTable でキャッシュ破棄。
     _selhdrTextColor() {
-      // 業務側・テーマのファイルが --tg-selhdr-fg を決めている時は何もしない＝'' を返す（CSS の側でそちらが勝つ）。テーマの自動の選択色（color-mix）もここで明るさを見る。
+      // 業務側・テーマのファイルが --tg-selected-header-fg を決めている時は何もしない＝'' を返す（CSS の側でそちらが勝つ）。テーマの自動の選択色（color-mix）もここで明るさを見る。
       // テーマを付け替えたら（どの表・ページ全体でも）覚えた色を捨てる＝ページ全体の setTheme はこの表の setTheme を通らない
       if (this._selhdrSeq !== TssGrid._themeSeq) { this._selhdrSeq = TssGrid._themeSeq; this._selhdrFg = null; }
       if (this._selhdrFg != null) return this._selhdrFg;
       let bg = '', own = '';
-      try { const cs = getComputedStyle(this.root); own = cs.getPropertyValue('--tg-selhdr-fg').trim(); bg = cs.getPropertyValue('--tg-selhdr-bg').trim(); } catch (_) {}
+      try { const cs = getComputedStyle(this.root); own = cs.getPropertyValue('--tg-selected-header-fg').trim(); bg = cs.getPropertyValue('--tg-selected-header-bg').trim(); } catch (_) {}
       if (own) return (this._selhdrFg = '');
       return (this._selhdrFg = TssGrid._readableOn(bg, '#1a3a6b') || '#1a3a6b');   // 濃紺で読めればそのまま（既定）、読めなければ白か黒
     }
@@ -2631,7 +2864,7 @@
         const k = this._copyRect;
         if (k && this.copybox.style.display !== 'none' && (k.r0 !== r0 || k.r1 !== r1 || k.c0 !== c0 || k.c1 !== c1)) this.clearCopyMarquee();
         if (r0 !== r1 || c0 !== c1) this.highlightRange();
-        else this.table.querySelectorAll('td.tg-sel, th.tg-selhdr').forEach(el => el.classList.remove('tg-sel', 'tg-selhdr'));
+        else this.table.querySelectorAll('td.tg-selected, th.tg-selected-header').forEach(el => el.classList.remove('tg-selected', 'tg-selected-header'));
         this._placeOverlays();
         return;
       }
@@ -2855,7 +3088,7 @@
       if (!ed || typeof ed.open !== 'function') return;
       const grid = this;
       const ctx = {
-        grid, r, c, inline: true, ...this._dateCtx(c),   // date 列は unit / fiscalStart（列が決める＝カレンダーが同じ細かさで開く）
+        grid, r, c, key: grid._key(c), row: grid.data[r], src: grid._src ? grid._src[r] : null, inline: true, ...this._dateCtx(c),   // date 列は unit / fiscalStart（列が決める＝カレンダーが同じ細かさで開く）
         value: this.data[r][c],
         td: this.cellEl(r, c),
         input: this.editor,                                     // 打鍵/IME が入る共有 input（読み取り・listen 用）
@@ -2869,7 +3102,7 @@
         setPopup(el) { grid._inlineEl = el || null; },
       };
       this._inlineEd = ed; this._inlineCtx = ctx;
-      try { ed.open(ctx); } catch (_) { this._inlineEd = null; this._inlineCtx = null; }
+      try { ed.open(ctx); } catch (e) { TssGrid._cbError('editor.open', e); this._inlineEd = null; this._inlineCtx = null; }
     }
     _closeInlineEditor() {
       const ed = this._inlineEd;
@@ -2882,7 +3115,7 @@
       this._closeInlineEditor();   // 編集終了の締めどころ（commit/Esc/blur/選択移動＝全経路がここを通る）
       this.mode = 'nav';
       if (!this.cursor && this._coarse) { this._edInput.disabled = true; this._edMulti.disabled = true; }   // 選べない表（タッチ）: ＜ ＞ で止まらない（編集に入る時に戻す）
-      this.editor.className = (this.editor === this._edMulti) ? 'tg-editor tg-editor-multi tg-nav' : 'tg-editor tg-nav';
+      this.editor.className = (this.editor === this._edMulti) ? 'tg-editor tg-editor-multiline tg-navigating' : 'tg-editor tg-navigating';
       if (this.editor === this._edInput) this.editor.type = 'text';   // type は input 専用（textarea は readonly で throw する）
       this.editor.value = '';
       if (this.select) this.select.style.display = 'none';
@@ -2890,11 +3123,11 @@
     // 読み取り専用セルで「変えようとした」操作（打鍵・F2・ダブルクリック・チェックのトグル）を onReadOnly で知らせる。
     // 値は変わらない＝通知だけ。打鍵は beforeinput と compositionstart の両方から来るので同じセルの連続は1回に畳む。
     _roAttempt(r, c, value) {
-      if (!this.onReadOnly || !this.data[r]) return;   // 行が無い（0件）時は知らせない
+      if (!this._has('readOnly') || !this.data[r]) return;   // 行が無い（0件）時は知らせない
       const now = Date.now(), last = this._roLast;
       if (last && last.r === r && last.c === c && now - last.t < 300) return;
       this._roLast = { r, c, t: now };
-      try { this.onReadOnly([{ r, c, value: value != null ? value : this.data[r][c] }], 'edit'); } catch (_) {}
+      this._emit('readOnly', { cells: [{ r, c, key: this._key(c), value: value != null ? value : this.data[r][c] }], source: 'edit' });
     }
     // クリックで開いた（openOnClick）編集で、まだ1文字も打っていない＝利用者には「セルを選んだだけ」
     // 開いたプルダウン（<select>・ポップアップ型のカスタムエディタ）で選ぶ前の貼り付け＝開く前の値のまま閉じて、表へ貼る
@@ -2927,7 +3160,7 @@
       this._editByClick = false;   // クリックで開いた印（openOnClick の所で立て直す）。キー/F2 で始めた編集は立たない
       if (starting && !this._keepMarquee) this.clearCopyMarquee();   // 編集開始でコピー/カットのマーキー（点線）を消す（Excel 流）。クリックで開いた時は残す（_beginEdit の quiet）
       this.mode = 'edit';
-      this.editor.className = (this.editor === this._edMulti) ? 'tg-editor tg-editor-multi tg-edit' : 'tg-editor tg-edit';
+      this.editor.className = (this.editor === this._edMulti) ? 'tg-editor tg-editor-multiline tg-editing' : 'tg-editor tg-editing';
       this.fillhandle.style.display = 'none';
       if (this.editor === this._edInput) this.editor.type = this._nativeInputType(this.active.c) || 'text';   // type は input 専用
       const _ml = this.getColumnDef(this.active.c).maxLength;   // 桁数(文字数)上限＝打鍵をブロック（貼付/投入は _coerceCell で切り詰め）
@@ -2942,18 +3175,17 @@
       if (caretEnd && (_t === 'text' || _t === 'textarea')) { const l = this.editor.value.length; this.editor.setSelectionRange(l, l); }
       if (this.editor === this._edMulti) this._growMultiEditor();   // multiline は編集開始時に内容ぶん伸ばす
       if (starting) this._openInlineEditor();   // inline エディタ列なら ed.open(ctx)（共有 input はそのまま＝打鍵/IME を維持）
-      if (starting && this.onEditStart) { try { this.onEditStart({ r: this.active.r, c: this.active.c, value: this.editor.value }); } catch (_) {} }
+      if (starting) this._emit('editStart', { r: this.active.r, c: this.active.c, key: this._key(this.active.c), value: this.editor.value });
     }
     _fireSelection() {
-      if (!this.onSelectionChange) return;
-      try { this.onSelectionChange({ range: this.getSelectedRange(), active: { ...this.active }, extent: { ...this.extent } }); } catch (_) {}
+      if (!this._has('afterSelectionChange')) return;
+      this._emit('afterSelectionChange', { range: this.getSelectedRange(), active: { ...this.active }, extent: { ...this.extent } });
     }
     // 選択変更の「前」フック。false を返すと選択を変えない（ナビゲーション/クリック/範囲拡張に効く）。
     _beforeSel(a, e) {
-      if (!this.onBeforeSelectionChange) return true;
+      if (!this._has('beforeSelectionChange')) return true;
       const range = { r0: Math.min(a.r, e.r), c0: Math.min(a.c, e.c), r1: Math.max(a.r, e.r), c1: Math.max(a.c, e.c) };
-      let r; try { r = this.onBeforeSelectionChange({ range, active: { ...a }, extent: { ...e } }); } catch (_) {}
-      return r !== false;
+      return this._emit('beforeSelectionChange', { range, active: { ...a }, extent: { ...e } });
     }
     // ナビ用（ヘッダ/範囲選択）フォーカス: PC は共有 input にフォーカスして打鍵を拾う。
     // タッチ端末では input にフォーカスするとソフトキーボードが出てしまうので出さない（むしろ blur で閉じる）。
@@ -3009,8 +3241,7 @@
     // 固定でないセルの scroll-margin（tssgrid.css）に、その時の固定の幅・高さを入れてから呼ぶ（列幅・行高・見出し高の変化にも付いていく）。
     _revealCell(td) {
       if (!td) return;
-      this.wrap.style.setProperty('--tg-pane-w', this._frozenPaneW() + 'px');
-      this.wrap.style.setProperty('--tg-pane-h', this._frozenPaneH() + 'px');
+      this._syncPaneVars();
       td.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     setExtent(r, c) {
@@ -3235,15 +3466,15 @@
       const order = rest.slice(); order.splice(ins, 0, ...block);            // 適用順列 order[newRow]=oldRow
       const inv = new Array(order.length); order.forEach((o, n) => inv[o] = n);  // 逆順列（undo 用）
       const grid = this, n = block.length, selBefore = this.snapSel();
-      const fire = () => { if (typeof grid.onAfterRowMove === 'function') { try { grid.onAfterRowMove(r0, ins, n); } catch (_) {} } };
+      const fire = (from, to, source) => { grid._emit('rowMove', Object.assign({ from, to, count: n }, source ? { source } : null)); grid._dataChanged(source || 'moveRows'); };
       const doMove = () => { grid._applyRowOrder(order); grid.selectRect(ins, 0, ins + n - 1, grid.COLS - 1); };
       doMove();
       this.history.push({
         label: this.name,
-        apply() { doMove(); fire(); },                                       // redo
-        revert() { grid._applyRowOrder(inv); grid.focusAndSelect(selBefore); if (typeof grid.onAfterRowMove === 'function') { try { grid.onAfterRowMove(ins, r0, n); } catch (_) {} } }, // undo（戻した移動も知らせる＝合計/累計/並び順の保存が追従）
+        apply() { doMove(); fire(r0, ins, 'redo'); },                       // redo
+        revert() { grid._applyRowOrder(inv); grid.focusAndSelect(selBefore); fire(ins, r0, 'undo'); }, // undo（戻した移動も知らせる＝合計/累計/並び順の保存が追従）
       });
-      fire();
+      fire(r0, ins);
     }
     // リサイズのプレビュー線（content 座標で配置）
     _showGuide(type, pos) {
@@ -3255,7 +3486,7 @@
 
     _onHeaderMouseDown(e, th) {
       // ヘッダの全選択チェックボックス: 列選択ではなく全 ON/OFF トグル
-      if (e.target.classList && e.target.classList.contains('tg-head-cb')) { e.preventDefault(); if (th.dataset.c != null) this._toggleColumnAll(+th.dataset.c); return; }
+      if (e.target.classList && e.target.classList.contains('tg-header-checkbox')) { e.preventDefault(); if (th.dataset.c != null) this._toggleColumnAll(+th.dataset.c); return; }
       e.preventDefault();
       if (this.mode === 'edit') this._commitActive();
       if (th.dataset.c0 != null) {                      // ネストヘッダのグループ → 範囲列を選択
@@ -3265,7 +3496,7 @@
       }
       if (th.dataset.c != null) {                       // 列ヘッダ
         const c = +th.dataset.c;
-        if (this.onHeaderClick) { let r; try { r = this.onHeaderClick(c, e); } catch (_) {} if (r === false) { this._navFocus(); return; } }   // 外部ソートUI等
+        if (!this._emit('beforeHeaderClick', { c, key: this._key(c), event: e })) { this._navFocus(); return; }   // 外部ソートUI等
         const ctrl = (e.ctrlKey || e.metaKey) && this.disjointSelect;   // disjointSelect:false なら Ctrl は単一選択に落ちる
         if (ctrl && e.shiftKey) this._addColRange(c);   // Ctrl+Shift=範囲を集合に追加
         else if (ctrl) this._toggleCol(c);              // Ctrl=飛び飛びトグル
@@ -3290,7 +3521,10 @@
     // ---- 変更 → コマンド化して history に積む ----
     snapSel() { return { active: { ...this.active }, extent: { ...this.extent } }; }
     setCell(r, c, val, changes) {
+      if (this.data[r] === TssGrid.PENDING) return;   // 遅延ロードの読み込み中の行は書けない（「未取得のセルは編集不可」。setValue / setCells で例外になっていた）
       if (this.data[r][c] === val) return;
+      if (this._phRow === this.data[r]) this._phRow = null;   // 仮の空の行に書いた＝本物の行になった
+      if (this._spareRows) this._spareRows.delete(this.data[r]);   // 入力用の空行に打った＝利用者の行になった（動かさない）
       changes.push({ r, c, old: this.data[r][c], neu: val });
       if (this._extErr) this._dropExtErr(r, c);   // 値が変わったセルは外から付けた誤りを外す（打ち直した＝直したはず）
       if (this._tc) this._tcTouch(this.data[r]);   // 変更の追跡: この行を初めて変える直前に元の値を控える（変えた行の分だけ）
@@ -3306,12 +3540,18 @@
       finally { if (big) { this._renderPaused = false; this._renderDirty = false; this.buildTable(); } }
       this._syncHeaderCheckboxes();   // undo/redo でもヘッダ全選択を同期
       this.renderDump();
-      if (source && this.onAfterChange) {
+      if (source) {
         const fromKey = key === 'neu' ? 'old' : 'neu';
-        try { this.onAfterChange(changes.map(ch => ({ r: ch.r, c: ch.c, oldValue: ch[fromKey], newValue: ch[key], source })), source); } catch (_) {}
+        const pub = changes.map(ch => ({ r: ch.r, c: ch.c, key: this._key(ch.c), oldValue: ch[fromKey], newValue: ch[key] }));
+        if (this._has('afterChange')) this._emit('afterChange', { changes: pub, source });
+        this._dataChanged(source, pub);
       }
     }
-    _pubChanges(changes, source) { return changes.map(ch => ({ r: ch.r, c: ch.c, oldValue: ch.old, newValue: ch.neu, source })); }
+    // 変更の1件（公開の形）: { r, c, key, oldValue, newValue }。source は info の側に1つ
+    _pubChanges(changes) { return changes.map(ch => ({ r: ch.r, c: ch.c, key: this._key(ch.c), oldValue: ch.old, newValue: ch.neu })); }
+    // 値が変わった（どの経路でも）＝onDataChange。reason は変更の出どころ（'edit' / 'paste' / … / 'setData' / 'sort' / 'insertRow' 等）
+    // changes: セルの値が変わった時だけ（変わったセルの一覧＝onAfterChange と同じ形）。無い時は行の並び・数・全体が変わった＝全部を見直す
+    _dataChanged(reason, changes) { if (this._has('dataChange')) this._emit('dataChange', changes ? { reason, changes: changes.map(ch => ({ ...ch })) } : { reason }); }
     pushCmd(changes, selBefore, selAfter, source, force) {
       if (!changes.length) return;
       // 読み取り専用: 変更不可セルは invalidMode を問わず常に old へ巻き戻し、履歴にも積まない。
@@ -3321,12 +3561,12 @@
         for (let i = changes.length - 1; i >= 0; i--) {
           const ch = changes[i];
           if (this._isReadOnly(ch.r, ch.c)) {
-            blocked.push({ r: ch.r, c: ch.c, value: ch.neu });
+            blocked.push({ r: ch.r, c: ch.c, key: this._key(ch.c), value: ch.neu });
             this.data[ch.r][ch.c] = ch.old; this._renderCell(ch.r, ch.c);
             changes.splice(i, 1);
           }
         }
-        if (blocked.length && this.onReadOnly) { try { this.onReadOnly(blocked.reverse(), source); } catch (_) {} }
+        if (blocked.length) this._emit('readOnly', { cells: blocked.reverse(), source });
         if (!changes.length) { this.renderDump(); this.focusAndSelect(selBefore); return; }
       }
       // 列ルール（型強制 / バリデータ）: onBeforeChange より前に効かせる。値は適用済みなので巻き戻す。
@@ -3335,7 +3575,7 @@
         for (const ch of changes) {
           const res = this._coerceCell(ch.r, ch.c, ch.neu);
           if (!res.ok) {
-            rejections.push({ r: ch.r, c: ch.c, value: ch.neu, code: res.code || null, level: res.level || 'error', message: res.message });
+            rejections.push({ r: ch.r, c: ch.c, key: this._key(ch.c), value: ch.neu, code: res.code || null, level: res.level || 'error', message: res.message });
             // 'keep': 入力値を残してセルを赤く（_renderCell が判定）。'revert': 元の値へ巻き戻す。
             if (!this._marksInvalid) { ch.neu = ch.old; this.data[ch.r][ch.c] = ch.old; }
             this._renderCell(ch.r, ch.c);
@@ -3344,21 +3584,20 @@
           }
         }
         for (let i = changes.length - 1; i >= 0; i--) if (changes[i].neu === changes[i].old) changes.splice(i, 1);
-        if (rejections.length && this.onInvalid) { try { this.onInvalid(rejections, source); } catch (_) {} }
+        if (rejections.length) this._emit('invalid', { rejections, source });
         if (rejections.length) this._flashInvalid(rejections);   // 不正で巻き戻した／赤くしたセルを短く点滅して「知らせる」
         if (!changes.length) { this.renderDump(); this.focusAndSelect(selBefore); return; }
       }
       // onBeforeChange: 検証 / 整形 / 取消。値は既に適用済みなので、取消は old へ巻き戻す。
-      if (this.onBeforeChange) {
-        const pub = this._pubChanges(changes, source);
-        let ret; try { ret = this.onBeforeChange(pub, source); } catch (_) { ret = undefined; }
-        if (ret === false) {                          // 全取消 → data/DOM を old へ戻す
+      if (this._has('beforeChange')) {
+        const pub = this._pubChanges(changes);
+        if (!this._emit('beforeChange', { changes: pub, source })) {   // 全取消 → data/DOM を old へ戻す
           for (const ch of changes) { this.data[ch.r][ch.c] = ch.old; this._renderCell(ch.r, ch.c); }
           this.renderDump(); this.focusAndSelect(selBefore); return;
         }
-        const fin = Array.isArray(ret) ? ret : pub;   // 整形後の newValue を反映
+        // 整形: info.changes[i].newValue を書き換えた物を反映（配列を返す形はなくした＝_emit が知らせる）
         for (let i = 0; i < changes.length; i++) {
-          const nv = (fin[i] && 'newValue' in fin[i]) ? fin[i].newValue : changes[i].neu;
+          const nv = (pub[i] && 'newValue' in pub[i]) ? pub[i].newValue : changes[i].neu;
           if (nv !== changes[i].neu) { changes[i].neu = nv; this.data[changes[i].r][changes[i].c] = nv; this._renderCell(changes[i].r, changes[i].c); }
         }
         for (let i = changes.length - 1; i >= 0; i--) if (changes[i].neu === changes[i].old) changes.splice(i, 1); // 整形で無変更化したものは除外
@@ -3374,8 +3613,10 @@
         apply() { grid._applyCells(changes, 'neu', 'redo'); grid._addSpareRows(spareAdded); grid.focusAndSelect(selAfter); },
         revert() { grid._applyCells(changes, 'old', 'undo'); grid._removeSpareRows(spareAdded); grid.focusAndSelect(selBefore); },
       });
-      if (this.onAfterChange) { try { this.onAfterChange(this._pubChanges(changes, source), source); } catch (_) {} }
+      const pub = (this._has('afterChange') || this._has('dataChange')) ? this._pubChanges(changes) : null;
+      if (this._has('afterChange')) this._emit('afterChange', { changes: pub, source });
       this._syncHeaderCheckboxes();   // ヘッダ全選択チェックの見た目を同期
+      this._dataChanged(source, pub);
     }
     // 不正で巻き戻した（または赤くした）セルを短く点滅して利用者に知らせる。確定後のレンダ確定を待って付与。
     _flashInvalid(cells) {
@@ -3397,7 +3638,7 @@
       const before = this.snapSel(), changes = [];
       this.setCell(r, c, this.editor.value, changes);
       this.pushCmd(changes, before, this.snapSel(), 'edit');
-      if (wasEditing && this.onEditEnd) { try { this.onEditEnd({ r, c, oldValue, newValue: this.data[r][c], canceled: false }); } catch (_) {} }
+      if (wasEditing) this._emit('editEnd', { r, c, key: this._key(c), oldValue, newValue: this.data[r][c], canceled: false });
     }
     clearRange() {
       const before = this.snapSel(), changes = [];
@@ -3471,53 +3712,61 @@
     // 末尾に常に minSpareRows 行の空行を確保（足りなければ追加。履歴には積まない）。
     // 追加した空行数を返す（pushCmd が履歴コマンドに畳み込んで undo/redo で戻す／足すため）。
     _ensureSpare() {
-      if (this._renderPaused) { this._renderDirty = true; return 0; }   // バッチ描画中は保留→resume でまとめて確保
-      if (!this.minSpareRows || !this.dataComplete) return 0;   // 遅延ロード中(PENDING tail)は末尾の自動空行を足さない。絞り込み中は足す（全件の最後にも足す＝_pushSpareRow）
+      if (this._renderPaused) { this._renderDirty = true; return []; }   // バッチ描画中は保留→resume でまとめて確保
+      if (!this.minSpareRows || !this.dataComplete) return [];   // 遅延ロード中(PENDING tail)は末尾の自動空行を足さない。絞り込み中は足す（全件の最後にも足す＝_pushSpareRow）
       let empties = 0;
       for (let r = this.ROWS - 1; r >= 0; r--) { if (this._rowEmpty(r)) empties++; else break; }
-      let added = 0;
-      while (empties < this.minSpareRows && (!this.maxRows || this._masterRowCount() < this.maxRows)) { this._pushSpareRow(); empties++; added++; }   // maxRows で天井打ち（スペア行も超えない）
-      if (added && this.table) { this.buildTable(); this.setActive(this.active.r, this.active.c); }
+      const added = [];   // 足した空行その物（数でなく）＝Undo で「末尾から N 行」でなくこの行を外す（その後 appendRows で行が増えていても、足した行を消さない）
+      while (empties < this.minSpareRows && (!this.maxRows || this._masterRowCount() < this.maxRows)) { added.push(this._pushSpareRow()); empties++; }   // maxRows で天井打ち（スペア行も超えない）
+      if (added.length && this.table) { this.buildTable(); this.setActive(this.active.r, this.active.c); }
       return added;
     }
     // pushCmd の undo/redo 用: minSpareRows で自動追加された末尾空行 n 行を、編集の取消/やり直しと一緒に外す/戻す。
-    _addSpareRows(n) {
-      if (!n) return;
-      for (let k = 0; k < n; k++) this._pushSpareRow();
+    _addSpareRows(rows) {
+      if (!rows || !rows.length) return;
+      for (const row of rows) this._pushSpareRow(row);   // 同じ行（参照）を末尾に戻す
       this.buildTable();
     }
-    _removeSpareRows(n) {
-      if (!n) return;
-      n = Math.min(n, this.ROWS - 1);   // 最低1行は残す（防御）
-      const gone = this.data.slice(this.ROWS - n);
-      this.data.length -= n; this.rowH.length -= n; if (this._src) this._src.length -= n;
-      this.ROWS -= n;
-      if (this._allRows) for (const ref of gone) { const i = this._allRows.lastIndexOf(ref); if (i >= 0) { this._allRows.splice(i, 1); if (this._allSrc) this._allSrc.splice(i, 1); } }   // 絞り込み中は全件からも外す
+    _removeSpareRows(rows) {
+      if (!rows || !rows.length) return;
+      for (const ref of rows) {
+        if (this.ROWS <= 1) break;   // 最低1行は残す（防御）
+        const r = this.data.lastIndexOf(ref);
+        if (r >= 0) { this.data.splice(r, 1); this.rowH.splice(r, 1); if (this._src) this._src.splice(r, 1); this.ROWS--; }
+        if (this._allRows) { const i = this._allRows.lastIndexOf(ref); if (i >= 0) { this._allRows.splice(i, 1); if (this._allSrc) this._allSrc.splice(i, 1); } }
+      }   // 絞り込み中は全件からも外す
       this.buildTable();
     }
     // 末尾に空の入力行を1行足す（絞り込み中は全件の最後にも同じ行を足す＝外した時の並びでも最後）
-    _pushSpareRow() {
-      const row = new Array(this.COLS).fill(''), src = this._src ? {} : null;
+    _pushSpareRow(row) {
+      if (!row) row = new Array(this.COLS).fill('');
+      else { row.length = 0; for (let c = 0; c < this.COLS; c++) row.push(''); }   // やり直しで戻す時は列の数を今に合わせる
+      const src = this._src ? {} : null;
+      (this._spareRows || (this._spareRows = new WeakSet())).add(row);   // 本体が足した入力用の空行の印（appendRows はこの行だけを最後に残す）
       this.data.push(row); this.rowH.push(undefined); if (src) this._src.push(src); this.ROWS++;
       if (this._allRows) { this._allRows.push(row); if (this._allSrc) this._allSrc.push(src || {}); }
+      return row;
     }
     _masterRowCount() { return this._allRows ? this._allRows.length : this.ROWS; }
     // 構造変更を実行＋履歴に積む共通処理。doIt/undoIt は冪等（redo で再実行される）。
     _structCmd(doIt, undoIt, selAfterFn, selBefore, info) {
       // 挿入/削除の「前」フック。false で中止（履歴にも積まない）。redo では呼ばれない（確定済みの再実行）。
-      if (this.onBeforeStructureChange && !this._skipBeforeStruct) { let r; try { r = this.onBeforeStructureChange(info); } catch (_) {} if (r === false) return; }   // 一括(飛び飛びの deleteRows([…]) 等)は呼び出し側で1回だけ
+      if (!this._skipBeforeStruct && !this._emit('beforeStructureChange', Object.assign({}, info))) return;   // 一括(飛び飛びの deleteRows([…]) 等)は呼び出し側で1回だけ
       const grid = this, remap = this._structRemapFn(info);
       const cellBefore = this._cloneCellState();   // セル状態(整列/RO)の undo 用スナップショット
       const mergeBefore = this._merges ? this._merges.map(m => ({ ...m })) : null;   // 結合の undo 用スナップショット
       const run = () => { doIt(); if (remap) grid._remapCellState(remap); grid._remapMerges(info); };   // 構造変更＋セル状態キー＋結合座標を追従
       run(); this.buildTable(); const selAfter = selAfterFn();
       this.focusAndSelect(selAfter);
-      this._ensureSpare();   // 末尾の空行確保（minSpareRows）
-      if (this.onStructureChange) { try { this.onStructureChange(info); } catch (_) {} }
+      // 末尾の空行確保（minSpareRows）。足した分は同じ Undo に畳む（値の変更の pushCmd と同じ）＝空行を消して Undo すると空行が2つになっていた
+      const spareAdded = this._ensureSpare();
+      // 後の知らせ。やり直し・取り消しは info.source = 'redo' / 'undo'（行の移動・値の変更と同じ）
+      const after = (source) => { grid._emit('afterStructureChange', Object.assign({}, info, source ? { source } : null)); grid._dataChanged(source || info.type); };
+      after();
       this.history.push({
         label: this.name,
-        apply() { run(); grid.buildTable(); grid.focusAndSelect(selAfter); if (grid.onStructureChange) { try { grid.onStructureChange(info); } catch (_) {} } },
-        revert() { undoIt(); grid._restoreCellState(cellBefore); grid._merges = mergeBefore ? mergeBefore.map(m => ({ ...m })) : null; grid.buildTable(); grid.focusAndSelect(selBefore); if (grid.onStructureChange) { try { grid.onStructureChange({ ...info, undo: true }); } catch (_) {} } },
+        apply() { run(); grid.buildTable(); grid._addSpareRows(spareAdded); grid.focusAndSelect(selAfter); after('redo'); },
+        revert() { grid._removeSpareRows(spareAdded); undoIt(); grid._restoreCellState(cellBefore); grid._merges = mergeBefore ? mergeBefore.map(m => ({ ...m })) : null; grid.buildTable(); grid.focusAndSelect(selBefore); after('undo'); },
       });
     }
     // フィルタ中の挿入位置をマスタ(_allRows)へ写像。at=挿入後のビュー位置(data[at]=新行)。
@@ -3611,12 +3860,14 @@
         for (const row of grid.data) row.splice(at, 0, '');
         grid.COLS++; if (frozenBump) grid.frozenCols++;
         grid.hiddenCols = new Set([...grid.hiddenCols].map(h => h >= at ? h + 1 : h));   // 隠し列インデックスをずらす
+        grid._sortState = grid._sortState.map(s => s.c >= at ? { c: s.c + 1, dir: s.dir } : s);   // 並べ替えの列も
       };
       const undoIt = () => {
         grid.headers.splice(at, 1); grid.columns.splice(at, 1); grid.colW.splice(at, 1);
         for (const row of grid.data) row.splice(at, 1);
         grid.COLS--; if (frozenBump) grid.frozenCols--;
         grid.hiddenCols = new Set([...grid.hiddenCols].map(h => h > at ? h - 1 : h));
+        grid._sortState = grid._sortState.map(s => s.c > at ? { c: s.c - 1, dir: s.dir } : s);
       };
       this._structCmd(doIt, undoIt, () => ({ active: { r, c: at }, extent: { r, c: at } }), before, { type: 'insertColumn', at });
     }
@@ -3633,15 +3884,18 @@
       const frozenDelta = Math.max(0, Math.min(c1, this.frozenCols - 1) - c0 + 1);
       let saved;
       const doIt = () => {
-        saved = { headers: grid.headers.splice(c0, m), cfgs: grid.columns.splice(c0, m), ws: grid.colW.splice(c0, m), cells: grid.data.map(row => row.splice(c0, m)), hidden: [...grid.hiddenCols] };
+        saved = { headers: grid.headers.splice(c0, m), cfgs: grid.columns.splice(c0, m), ws: grid.colW.splice(c0, m), cells: grid.data.map(row => row.splice(c0, m)), hidden: [...grid.hiddenCols], sort: grid._sortState };
         grid.COLS -= m; grid.frozenCols -= frozenDelta;
         grid.hiddenCols = new Set(saved.hidden.filter(h => h < c0 || h > c1).map(h => h > c1 ? h - m : h));   // 削除分を除き残りをずらす
+        grid._sortState = saved.sort.filter(s => s.c < c0 || s.c > c1).map(s => s.c > c1 ? { c: s.c - m, dir: s.dir } : s);   // 消した列の並べ替えは外す
       };
       const undoIt = () => {
         grid.headers.splice(c0, 0, ...saved.headers); grid.columns.splice(c0, 0, ...saved.cfgs); grid.colW.splice(c0, 0, ...saved.ws);
-        grid.data.forEach((row, i) => row.splice(c0, 0, ...saved.cells[i]));
+        // 消した後に appendRows（履歴に積まない）で行が増えていても落ちない＝増えた行の消した列は空で戻す
+        grid.data.forEach((row, i) => row.splice(c0, 0, ...(saved.cells[i] || new Array(m).fill(''))));
         grid.COLS += m; grid.frozenCols += frozenDelta;
         grid.hiddenCols = new Set(saved.hidden);   // 隠し状態を完全復元
+        grid._sortState = saved.sort;
       };
       this._structCmd(doIt, undoIt, () => { const cc = Math.min(c0, grid.COLS - 1); return { active: { r, c: cc }, extent: { r, c: cc } }; }, before, { type: 'deleteColumns', c0, c1 });
     }
@@ -3650,10 +3904,9 @@
     _deleteColumnsSet(cols) {
       const sorted = [...new Set(cols)].sort((a, b) => b - a);
       if (!sorted.length || !this.allowDeleteCols || this._allRows) return;
-      if (this.onBeforeStructureChange) {   // _deleteRowsSet と同じく「前」フックはまとめて1回（info.cols＝飛び飛びの列一覧・昇順）
-        const asc = [...sorted].reverse(); let ret;
-        try { ret = this.onBeforeStructureChange({ type: 'deleteColumns', c0: asc[0], c1: asc[asc.length - 1], cols: asc, count: asc.length }); } catch (_) {}
-        if (ret === false) return;
+      {   // _deleteRowsSet と同じく「前」フックはまとめて1回（info.cols＝飛び飛びの列一覧・昇順）
+        const asc = [...sorted].reverse();
+        if (!this._emit('beforeStructureChange', { type: 'deleteColumns', c0: asc[0], c1: asc[asc.length - 1], cols: asc, count: asc.length })) return;
       }
       this._skipBeforeStruct = true;
       try { this._batchHistory(() => { for (const c of sorted) this.deleteColumns(c, c); }); }
@@ -3665,10 +3918,9 @@
       if (!sorted.length || !this.allowDeleteRows) return;
       // 「前」フックはまとめて1回（行ごとに呼ぶと確認ダイアログが行数ぶん出て、途中で中止すると一部だけ消える）。
       // info は deleteRows と同じ形＋rows（飛び飛びの行一覧・昇順）。r0/r1 は最小/最大行、count は行数。
-      if (this.onBeforeStructureChange) {
-        const asc = [...sorted].reverse(); let ret;
-        try { ret = this.onBeforeStructureChange({ type: 'deleteRows', r0: asc[0], r1: asc[asc.length - 1], rows: asc, count: asc.length }); } catch (_) {}
-        if (ret === false) return;
+      {
+        const asc = [...sorted].reverse();
+        if (!this._emit('beforeStructureChange', { type: 'deleteRows', r0: asc[0], r1: asc[asc.length - 1], rows: asc, count: asc.length })) return;
       }
       this._skipBeforeStruct = true;
       try { this._batchHistory(() => { for (const r of sorted) this.deleteRows(r, r); }); }
@@ -3678,15 +3930,26 @@
     // 複数の構造変更を1つのUndo/Redo段にまとめる。history.push を一時横取りしてサブコマンドを集め、
     // 合成コマンドを1つ積む（apply=順に実行 / revert=逆順に実行）。各 deleteColumns のロジックはそのまま再利用。
     _batchHistory(fn) {
-      const h = this.history, orig = h.push, batch = [];
+      const h = this.history, orig = h.push, origClear = h.clear, batch = [];
       h.push = (cmd) => { batch.push(cmd); };
-      try { fn(); } finally { h.push = orig; }
+      h.clear = function () { batch.length = 0; return origClear.apply(this, arguments); };   // 中で履歴が消えた（絞り込み・setData など）＝それより前の変更は戻せない
+      let ret;
+      try { ret = fn(); } finally { h.push = orig; h.clear = origClear; }
+      if (batch.length <= 1) { if (batch.length) orig.call(h, batch[0]); return ret; }
       if (batch.length <= 1) { if (batch.length) orig.call(h, batch[0]); return; }
       orig.call(h, {
         label: this.name,
         apply() { for (const c of batch) c.apply(); },
         revert() { for (let i = batch.length - 1; i >= 0; i--) batch[i].revert(); },
       });
+      return ret;
+    }
+    // 中でした変更（setValue・setCells・行や列の足し引き・並べ替えなど）を Undo の1段にまとめ、描くのも最後に1回にする。fn の戻り値を返す。
+    // 知らせ（onAfterChange など）は、中の操作ごとに今までどおり出る。中で履歴が消える操作（filter・setData など）をすると、それより前の変更は戻せない。
+    batch(fn) {
+      if (typeof fn !== 'function') throw _tgLoud('[TssGrid] batch には関数を渡してください');
+      if (this.mode === 'edit') this._commitActive();
+      return this._batchHistory(() => this._withBatchedRender(fn));
     }
     // 大量セル更新を「最後に1回 buildTable」へ畳む。中の buildTable/_renderCell/renderDump/選択UI は保留され、
     // resume 時に buildTable 1回＋選択反映＋renderDump 1回だけ走る（1行ずつ描く N 回の DOM 変異を消す）。
@@ -3770,8 +4033,8 @@
         case 'cut': return { label: '切り取り', disabled: !this.copyPaste, act: () => this.copy(true) };
         case 'paste': return { label: '貼り付け', disabled: !this.copyPaste, act: () => this.paste() };
         case 'clear': return { label: '内容をクリア', act: () => this.clearRange() };
-        case 'check_column': return (this.getColumnType(s.c0) === 'checkbox' && !this.getColumnDef(s.c0).radio && !this._columnAllReadOnly(s.c0)) ? { label: 'すべてチェック', act: () => this.setColumnChecked(s.c0, true) } : null;   // 全 read-only 列は no-op なので出さない（ヘッダ無効と整合）
-        case 'uncheck_column': return (this.getColumnType(s.c0) === 'checkbox' && !this._columnAllReadOnly(s.c0)) ? { label: 'すべて外す', act: () => this.setColumnChecked(s.c0, false) } : null;
+        case 'check_column': return (this.getColumnType(s.c0) === 'checkbox' && !this.getColumnDef(s.c0).radio && !this._columnAllReadOnly(s.c0)) ? { label: 'すべてチェック', act: () => this.setColumnChecked(s.c0, true, 'edit') } : null;   // 全 read-only 列は no-op なので出さない（ヘッダ無効と整合）
+        case 'uncheck_column': return (this.getColumnType(s.c0) === 'checkbox' && !this._columnAllReadOnly(s.c0)) ? { label: 'すべて外す', act: () => this.setColumnChecked(s.c0, false, 'edit') } : null;
         case 'undo': return { label: '元に戻す', disabled: !this.history.canUndo(), act: () => this.history.undo() };
         case 'redo': return { label: 'やり直し', disabled: !this.history.canRedo(), act: () => this.history.redo() };
         default: return /^-+$/.test(key) || key === 'separator' ? { sep: true } : null;
@@ -3785,14 +4048,16 @@
       for (const entry of config) {
         if (typeof entry === 'string') { const it = this._builtinItem(entry, s); if (it) { it.icon = TssGrid.MENU_ICONS[entry]; items.push(it); } continue; }
         if (!entry || typeof entry !== 'object') continue;
-        const hidden = typeof entry.hidden === 'function' ? !!entry.hidden.call(this, s, ctx) : !!entry.hidden;
+        const mi = this._menuInfo(entry, s, ctx);   // name / disabled / hidden / callback は同じ info 1つ
+        const call = (k) => { try { return entry[k].call(this, mi); } catch (e) { TssGrid._fnError('contextMenu ' + k, entry[k], e); return undefined; } };
+        const hidden = typeof entry.hidden === 'function' ? !!call('hidden') : !!entry.hidden;
         if (hidden) continue;
-        const name = typeof entry.name === 'function' ? entry.name.call(this, s, ctx) : entry.name;
+        const name = typeof entry.name === 'function' ? call('name') : entry.name;
         if (entry.separator || /^-+$/.test(String(name))) { items.push({ sep: true }); continue; }
-        const disabled = typeof entry.disabled === 'function' ? !!entry.disabled.call(this, s, ctx) : !!entry.disabled;
+        const disabled = typeof entry.disabled === 'function' ? !!call('disabled') : !!entry.disabled;
         const it = { label: String(name == null ? '' : name), disabled, danger: !!entry.danger, icon: entry.icon != null ? entry.icon : TssGrid.MENU_ICONS[entry.key] };   // icon: SVG 文字列 or 1文字（絵文字など）。無ければ組込キーの絵
         if (Array.isArray(entry.submenu)) it.submenu = entry.submenu;
-        else if (typeof entry.callback === 'function') it.act = () => { try { entry.callback.call(this, { range: { ...s }, key: entry.key, ctx }); } catch (_) {} };
+        else if (typeof entry.callback === 'function') it.act = () => { try { entry.callback.call(this, mi); } catch (e) { TssGrid._cbError('contextMenu callback', e); } };
         // callback 無しで key が組込項目（row_above 等）を指すなら、その組込アクションを実行＝
         // 「組込動作のまま name/disabled だけカスタムしたい」を可能に（key だけ書いて無反応だった不具合の解消）。
         else if (entry.key) { const bi = this._builtinItem(entry.key, s); if (bi && typeof bi.act === 'function') it.act = bi.act; }
@@ -3804,13 +4069,13 @@
     _renderMenuItems(items, s, ctx) {
       let html = '';
       for (const it of items) {
-        if (it.sep) { html += '<div class="tg-sep"></div>'; continue; }
+        if (it.sep) { html += '<div class="tg-menu-separator"></div>'; continue; }
         if (it.submenu) {
           const sub = this._renderMenuItems(this._resolveMenuItems(it.submenu, s, ctx), s, ctx);
-          html += '<div class="tg-mi tg-has-sub' + (it.disabled ? ' tg-disabled' : '') + '">' + this._menuLabelHTML(it) + '<div class="tg-submenu">' + sub + '</div></div>';
+          html += '<div class="tg-menu-item tg-has-submenu' + (it.disabled ? ' tg-disabled' : '') + '">' + this._menuLabelHTML(it) + '<div class="tg-submenu">' + sub + '</div></div>';
         } else {
           const idx = this._menuActions.push(it.act) - 1;
-          html += '<div class="tg-mi' + (it.danger ? ' tg-danger' : '') + (it.disabled ? ' tg-disabled' : '') + '" data-mi="' + idx + '">' + this._menuLabelHTML(it) + '</div>';
+          html += '<div class="tg-menu-item' + (it.danger ? ' tg-danger' : '') + (it.disabled ? ' tg-disabled' : '') + '" data-mi="' + idx + '">' + this._menuLabelHTML(it) + '</div>';
         }
       }
       return html;
@@ -3820,7 +4085,7 @@
       if (!this.contextMenuIcons) return TssGrid.esc(it.label);
       const ic = it.icon == null ? '' : String(it.icon);
       const ico = /^\s*<svg[\s>]/i.test(ic) ? ic : TssGrid.esc(ic);
-      return '<span class="tg-mi-ico" aria-hidden="true">' + ico + '</span><span class="tg-mi-label">' + TssGrid.esc(it.label) + '</span>';
+      return '<span class="tg-menu-item-icon" aria-hidden="true">' + ico + '</span><span class="tg-menu-item-label">' + TssGrid.esc(it.label) + '</span>';
     }
     _showMenuCore(x, y) {
       const s = this.getSelectedRange(), ctx = this._menuCtx;
@@ -3958,7 +4223,7 @@
       }
     }
     doFill(src, fr, ctrl) {
-      if (this.onBeforeAutofill) { let r; try { r = this.onBeforeAutofill({ ...src }, { ...fr }); } catch (_) {} if (r === false) return; }
+      if (!this._emit('beforeAutofill', { from: { ...src }, to: { ...fr } })) return;
       const before = { active: { r: src.r0, c: src.c0 }, extent: { r: src.r1, c: src.c1 } };
       const changes = [];
       const vertical = fr.r0 < src.r0 || fr.r1 > src.r1, horizontal = fr.c0 < src.c0 || fr.c1 > src.c1;
@@ -3966,7 +4231,7 @@
       else if (vertical) this.fillVertical(src, fr, changes, ctrl);
       else this.fillHorizontal(src, fr, changes, ctrl);
       this.pushCmd(changes, before, { active: { r: fr.r0, c: fr.c0 }, extent: { r: fr.r1, c: fr.c1 } }, 'fill');
-      if (this.onAfterAutofill) { try { this.onAfterAutofill({ ...src }, { ...fr }); } catch (_) {} }
+      this._emit('afterAutofill', { from: { ...src }, to: { ...fr } });
     }
 
     // ---- コピペ ----
@@ -3982,10 +4247,13 @@
       const rowIdx = djRow ? [...this._selRows].sort((a, b) => a - b) : null;
       const srcRows = rowIdx || (() => { const a = [], r0 = djCol ? 0 : sel.r0, r1 = djCol ? this.ROWS - 1 : sel.r1; for (let r = r0; r <= r1; r++) a.push(r); return a; })();
       for (const r of srcRows) { const row = []; for (const c of cols) row.push(this.data[r][c]); buf.push(row); }
-      // 「前」フック（cut は onBeforeCut / copy は onBeforeCopy）。false で中止 / 配列を返すと差替え。
-      const info = { range: { ...sel }, cut: !!cut };
-      const before = cut ? this.onBeforeCut : this.onBeforeCopy;
-      if (before) { let r; try { r = before(buf, info); } catch (_) {} if (r === false) return; if (Array.isArray(r)) buf = r; }
+      // 「前」フック（cut は onBeforeCut / copy は onBeforeCopy）。false で中止 / info.data を書き換えると差替え。
+      const ev = cut ? 'Cut' : 'Copy';
+      if (this._has('before' + ev)) {
+        const info = { data: buf, range: { ...sel } };
+        if (!this._emit('before' + ev, info)) return;
+        if (Array.isArray(info.data)) buf = info.data;
+      }
       sharedClip = buf;
       this._writeClip(TssGrid.toTSV(buf));
       // カットの消し込み対象を記録（paste時に消す）。飛び飛びは列/行の集合として保持。
@@ -3993,7 +4261,7 @@
       this.pendingCut = !cut ? null : Object.assign(djCol ? { cols: cols.slice() } : djRow ? { rows: rowIdx.slice() } : { ...sel }, { srcRows: srcRows, srcCols: cols.slice() });
       if (disjoint) this.copybox.style.display = 'none';          // 飛び飛びは単一枠で囲えない＝マーキー無し
       else { this._copyRect = { r0: sel.r0, c0: sel.c0, r1: sel.r1, c1: sel.c1 }; this.placeRect(this.copybox, sel.r0, sel.c0, sel.r1, sel.c1); this.copybox.style.display = 'block'; }
-      if (this.onAfterCopy) { try { this.onAfterCopy(buf, info); } catch (_) {} }
+this._emit('after' + ev, { data: buf, range: { ...sel } });
     }
     _writeClip(text) {
       const ce = this._clipEv; if (ce && ce.clipboardData) { try { ce.clipboardData.setData('text/plain', text); return; } catch (_) {} }   // copy/cut イベントの中（_copyOverPicker）
@@ -4040,10 +4308,10 @@
       this.pasteGrid(g);
     }
     pasteGrid(g) {
-      if (this.onBeforePaste) {
-        let ret; try { ret = this.onBeforePaste(g); } catch (_) { ret = undefined; }
-        if (ret === false) return;
-        if (Array.isArray(ret)) g = ret;
+      if (this._has('beforePaste')) {   // false で中止 / info.data を書き換えると差替え
+        const info = { data: g, range: this.getSelectedRange() };
+        if (!this._emit('beforePaste', info)) return;
+        g = info.data;
         if (!g || !g.length) return;
       }
       // pasteAutoGrow=true では「行の一括生成」と「値の貼付」を1つの history にまとめる（1回の undo で両方戻る）。
@@ -4055,9 +4323,9 @@
       const willGrow = this.pasteAutoGrow && (this.active.r + g.length > this.ROWS);
       const heavy = willGrow || (g.length >= 8 && g.length * 5 >= this.ROWS);   // 貼付が表の ~20% 以上を占める or 行が増える時だけ畳む
       if (heavy) this._withBatchedRender(body); else body();
-      if (after && this.onAfterPaste) {   // onAfterPaste は batch の外で呼ぶ（コールバック内の履歴操作を貼付コマンドに混ぜない）
+      if (after && this._has('afterPaste')) {   // onAfterPaste は batch の外で呼ぶ（コールバック内の履歴操作を貼付コマンドに混ぜない）
         const range = { r0: after.active.r, c0: after.active.c, r1: after.extent.r, c1: after.extent.c };
-        try { this.onAfterPaste(g, { range }); } catch (_) {}
+        this._emit('afterPaste', { data: g, range });
       }
     }
     _pasteGridBody(g) {
@@ -4099,14 +4367,10 @@
         const capRows = this.pasteAutoGrow ? (this.maxRows || Infinity) : this.ROWS;
         // 範囲超過チェック（オプトイン）: 伸ばしても収まらない or 列がはみ出すなら貼り付けを中止してエラー通知（行生成の前に判定＝原子性）
         if (this.pasteOverflow === 'error' && (r0 + g.length > capRows || maxw > availCols)) {
-          if (this.onPasteOverflow) {
-            try {
-              this.onPasteOverflow({
-                anchor: { r: r0, c: c0 }, height: g.length, width: maxw, rows: this.ROWS, cols: this.COLS,
-                overRows: Math.max(0, r0 + g.length - capRows), overCols: Math.max(0, maxw - availCols),
-              });
-            } catch (_) {}
-          }
+          this._emit('pasteOverflow', {
+            anchor: { r: r0, c: c0 }, height: g.length, width: maxw, rows: this.ROWS, cols: this.COLS,
+            overRows: Math.max(0, r0 + g.length - capRows), overCols: Math.max(0, maxw - availCols),
+          });
           return;  // 何も変更しない
         }
         // オートグロー: 不足分を先に一括生成（buildTable 1回・history 1コマンド）。超過は maxRows でクランプ、残りは pasteOverflow に従う。
@@ -4251,15 +4515,23 @@
       const h = thd ? thd.offsetHeight : 0;
       if (h === this._theadH) return false;                 // 変化なし（まだ非表示＝0のまま等）＝無駄な再適用をしない
       this._theadH = h;
-      this.wrap.style.setProperty('--tg-thead-h', h + 'px');   // scrollIntoView の scroll-margin-top を実寸へ
+      this.wrap.style.setProperty('--tg-header-height', h + 'px');   // scrollIntoView の scroll-margin-top を実寸へ
       this._applyHeaderSticky();                            // ネストヘッダの段積み（tr.offsetHeight 依存）
       this._applyFrozenRows();                              // 固定行の sticky-top はヘッダ高に依存
       return true;
     }
 
     // スクロール / リサイズでセル位置が動いた時、エディタと選択枠を貼り直す
+    // 固定の部分（左＝行番号＋固定列・上＝見出し＋固定行）の幅・高さを CSS 変数に書く。読むだけの公開の値（docs/naming.md）＝
+    // 表を作った時・列幅/行高/固定/見出し高が変わった時に最新にする（キー移動の scroll-margin にも使う）
+    _syncPaneVars() {
+      if (!this.wrap) return;
+      this.wrap.style.setProperty('--tg-frozen-width', this._frozenPaneW() + 'px');
+      this.wrap.style.setProperty('--tg-frozen-height', this._frozenPaneH() + 'px');
+    }
     _reflow() {
-      this._remeasureHead();   // display:none 中ビルドでヘッダ高が0固着→表示時に測り直して自己修復
+      this._remeasureHead();
+      this._syncPaneVars();   // display:none 中ビルドでヘッダ高が0固着→表示時に測り直して自己修復
       if ((this.stretchH && this.stretchH !== 'none') || this._hasFlex()) this._applyStretch();   // 枠幅が変わったら余白を再配分（flex は伸び縮み）
       this._buildGeomCache();   // 幅/枠が変わったので実測幾何を取り直す（リサイズ/ResizeObserver/window resize）
       if (this.virtual) this._renderWindow(this._vWindow(), false);   // 枠高が変われば窓行数も変わる＝窓を同期
@@ -4303,7 +4575,7 @@
             if (this._clickOpenUntouched(ed) && (this.pendingCut || /[\t\r\n]/.test(text.replace(/[\r\n]+$/, '')))) {
               e.preventDefault();
               const r = this.active.r, c = this.active.c, v = this.data[r][c];
-              if (this.onEditEnd) { try { this.onEditEnd({ r, c, oldValue: v, newValue: v, canceled: true }); } catch (_) {} }
+              this._emit('editEnd', { r, c, key: this._key(c), oldValue: v, newValue: v, canceled: true });
               this.setActive(r, c);   // Esc と同じ取り消し（開く前の値のまま nav へ）
               if (this.copyPaste) this.pasteGrid(TssGrid.parseTSV(text));
             }
@@ -4317,7 +4589,7 @@
         });
         // inline エディタへ入力を通知（打った/変換確定した内容で候補を絞る用）
         ed.addEventListener('input', () => {
-          if (this._inlineEd && this._inlineEd.onInput) { try { this._inlineEd.onInput(this.editor.value, this._inlineCtx); } catch (_) {} }
+          if (this._inlineEd && this._inlineEd.onInput) { try { this._inlineEd.onInput(this.editor.value, this._inlineCtx); } catch (e) { TssGrid._fnError('editor.onInput', this._inlineEd.onInput, e); } }
         });
         ed.addEventListener('compositionstart', () => {
           if (this.mode !== 'nav') return;
@@ -4396,10 +4668,10 @@
       this.table.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;   // 右/中クリックは選択ドラッグを開始しない（右は contextmenu で処理）
         const cls = e.target.classList;
-        if (e.target.closest('.tg-rowdel-cell')) { e.preventDefault(); return; }   // 削除列: 選択ドラッグを始めない（実削除は click で）。preventDefault で🗑のテキスト選択も抑止
-        if (cls && cls.contains('tg-colgrip')) { this._startColResize(e); return; }  // 列幅リサイズ
-        if (cls && cls.contains('tg-rowgrip')) { this._startRowResize(e); return; }  // 行高リサイズ
-        if (cls && cls.contains('tg-rowmove') && !this.rowReorderWhole) { this._startRowMove(e); return; }    // ⠿つまみドラッグ移動（'header'モードはセル全体扱い＝_onHeaderMouseDown 経由で選択も伴う）
+        if (e.target.closest('.tg-row-delete-cell')) { e.preventDefault(); return; }   // 削除列: 選択ドラッグを始めない（実削除は click で）。preventDefault で🗑のテキスト選択も抑止
+        if (cls && cls.contains('tg-col-grip')) { this._startColResize(e); return; }  // 列幅リサイズ
+        if (cls && cls.contains('tg-row-grip')) { this._startRowResize(e); return; }  // 行高リサイズ
+        if (cls && cls.contains('tg-row-move') && !this.rowReorderWhole) { this._startRowMove(e); return; }    // ⠿つまみドラッグ移動（'header'モードはセル全体扱い＝_onHeaderMouseDown 経由で選択も伴う）
         const th = e.target.closest('th');
         if (th) { this._onHeaderMouseDown(e, th); return; }   // 行/列/全体 選択
         const td = e.target.closest('td[data-r]'); if (!td) return;
@@ -4417,7 +4689,7 @@
         try { this.setActive(r, c); } finally { this._noEditorFocus = false; }
         this.dragging = true;
         // チェックボックスを直接クリックしたらトグル（範囲選択は阻害しない）
-        if (e.target.classList && e.target.classList.contains('tg-cb')) { this.dragging = false; this._toggleCheckbox(r, c); return; }
+        if (e.target.classList && e.target.classList.contains('tg-checkbox')) { this.dragging = false; this._toggleCheckbox(r, c); return; }
         // ドロップダウンはシングルクリックで即開く。タッチで touchDropdown:'secondTap' なら1回目は選択だけ（丸ハンドルで範囲選択できる）・同じセルをもう一度タップで開く（スマホ版 Excel 流）
         if (this.getColumnType(c) === 'dropdown') {
           this.dragging = false;
@@ -4434,10 +4706,10 @@
       });
       // ヘッダ全選択チェックは mousedown で処理済み。click のネイティブ・トグルを止めて二重反転を防ぐ
       this.table.addEventListener('click', (e) => {
-        if (e.target.classList && e.target.classList.contains('tg-head-cb')) e.preventDefault();
+        if (e.target.classList && e.target.classList.contains('tg-header-checkbox')) e.preventDefault();
         // 右端削除列の🗑クリック。通常は当該行を削除（remove_row と同一経路・1 undo で復活）。
         // 最後の1行（0行にはできない）は削除でなく「中身クリア（行は残す）」。minRows>1 のロック時は no-op（🗑 も無効表示）。
-        const del = e.target.closest('.tg-rowdel-cell');
+        const del = e.target.closest('.tg-row-delete-cell');
         if (del) {
           const tr = del.closest('tr[data-r]');
           if (tr) { const r = +tr.dataset.r; if (this.ROWS > Math.max(1, this.minRows)) this.deleteRows(r, r); else if (this.ROWS === 1) this.clearRow(r); }
@@ -4445,7 +4717,7 @@
       });
       this.table.addEventListener('dblclick', (e) => {
         // 列境界グリップのダブルクリック＝オートフィット（Excel風）
-        if (e.target.classList && e.target.classList.contains('tg-colgrip')) {
+        if (e.target.classList && e.target.classList.contains('tg-col-grip')) {
           const th = e.target.closest('th[data-c]'); if (th) this.autoSizeColumn(+th.dataset.c); return;
         }
         const td = e.target.closest('td[data-r]'); if (!td) return;
@@ -4475,7 +4747,7 @@
       this.table.addEventListener('mouseover', (e) => {
         const td = e.target.closest && e.target.closest('td');
         if (!td || td._ellChk) return;
-        if (!this.ellipsis && !td.classList.contains('tg-ellip-cell')) return;
+        if (!this.ellipsis && !td.classList.contains('tg-ellipsis')) return;
         td._ellChk = 1;
         if (td.scrollWidth > td.clientWidth + 1 && !td.hasAttribute('title')) td.title = td.textContent;
       });
@@ -4483,8 +4755,8 @@
       this.table.addEventListener('contextmenu', (e) => this._onContextMenu(e));
       this.menuEl.addEventListener('mousedown', (e) => {
         e.preventDefault();   // メニュー内クリックでエディタの blur 確定を防ぐ
-        const mi = e.target.closest('.tg-mi');
-        if (!mi || mi.classList.contains('tg-disabled') || mi.classList.contains('tg-has-sub')) return;  // 親項目は開くだけ
+        const mi = e.target.closest('.tg-menu-item');
+        if (!mi || mi.classList.contains('tg-disabled') || mi.classList.contains('tg-has-submenu')) return;  // 親項目は開くだけ
         const idx = mi.getAttribute('data-mi'); if (idx == null) return;
         this._hideMenu();
         const act = this._menuActions && this._menuActions[+idx];
@@ -4546,7 +4818,7 @@
         const t = e.touches[0]; if (!t) return;
         const cls = e.target.classList;
         // ② 列幅リサイズ（列見出しの右端グリップ）＝即開始
-        if (cls && cls.contains('tg-colgrip')) {
+        if (cls && cls.contains('tg-col-grip')) {
           e.preventDefault(); this._noCtxUntil = Date.now() + 1000;
           this._startColResize({ target: e.target, clientX: t.clientX, clientY: t.clientY, preventDefault() {}, stopPropagation() {} });
           return;
@@ -4712,16 +4984,16 @@
       const finish = () => { done = true; for (const t of ['paste', 'copy', 'cut']) document.removeEventListener(t, onPaste, true); if (ed.close) { try { ed.close(); } catch (_) {} } this._customEditor = null; this._customCell = null; this._customKeepHandle = false; this.mode = 'nav'; };
       const commit = (val) => {
         if (done) return; finish();
-        const before = this.snapSel(), changes = [];
+        const before = this.snapSel(), changes = [], oldValue = this.data[r][c];   // 前の値は書き換える前に取る（新しい値で知らせていた）
         this.setCell(r, c, this._cellStr(val), changes);
         this.pushCmd(changes, before, this.snapSel(), 'edit');
-        if (this.onEditEnd) { try { this.onEditEnd({ r, c, oldValue: this.data[r][c], newValue: this.data[r][c], canceled: false }); } catch (_) {} }
+        this._emit('editEnd', { r, c, key: this._key(c), oldValue, newValue: this.data[r][c], canceled: false });
         this._afterPick(r, c, false);   // 表へフォーカスを戻す（小窓が消えて body に落ちたまま＝キーが効かない・カーソルが灰色、を防ぐ）＋進む
       };
-      const cancel = () => { if (done) return; finish(); this.setActive(r, c); if (this.onEditEnd) { try { this.onEditEnd({ r, c, oldValue: this.data[r][c], newValue: this.data[r][c], canceled: true }); } catch (_) {} } };
+      const cancel = () => { if (done) return; finish(); this.setActive(r, c); this._emit('editEnd', { r, c, key: this._key(c), oldValue: this.data[r][c], newValue: this.data[r][c], canceled: true }); };
       this._customCancel = cancel;
-      try { ed.open({ grid: this, r, c, value: this.data[r][c], td: this.cellEl(r, c), commit, cancel, ...this._dateCtx(c) }); } catch (_) { finish(); }
-      if (this.onEditStart) { try { this.onEditStart({ r, c, value: this.data[r][c] }); } catch (_) {} }
+      try { ed.open({ ...this._ctx(r, c), value: this.data[r][c], td: this.cellEl(r, c), commit, cancel, ...this._dateCtx(c) }); } catch (e) { TssGrid._cbError('editor.open', e); finish(); }
+      this._emit('editStart', { r, c, key: this._key(c), value: this.data[r][c] });
     }
     // 部品の commit の後始末: 進むか残るかを決め、表へフォーカスを戻す。
     //   Enter/Tab で決めた → enterMoves/tabMoves へ（inline は本体の keydown が進めるので触らない）
@@ -4777,7 +5049,7 @@
       this.updateSelectionUI();  // ドロップダウンを開いてもフィルハンドルは出したまま
       // ネイティブの選択肢リストまで開く（.focus() だけでは開かない）。未対応/非ユーザー操作時は黙って無視。
       if (!noFocus && typeof this.select.showPicker === 'function') { try { this.select.showPicker(); } catch (_) {} }
-      if (this.onEditStart) { try { this.onEditStart({ r, c, value: cur }); } catch (_) {} }
+      this._emit('editStart', { r, c, key: this._key(c), value: cur });
     }
     // タッチのドロップダウン（touchPicker:'list'）: 表が出す自前の一覧。開閉・確定・取消はカスタムエディタの共通経路（_openCustomEditor）に乗せる。
     // iOS 純正ピッカーと違い、①一覧が開いたまま別セルをタップ→そのタップで次の一覧が開く ②タップ直後でなくても開ける ③キーボードの出入りで閉じない。
@@ -4795,21 +5067,21 @@
         pop.style.left = Math.max(0, Math.min(b.left, vw - w)) + 'px';
       };
       const req = () => { if (!raf) raf = requestAnimationFrame(place); };
-      const setHi = (i) => { const els = pop.children; if (hi >= 0 && els[hi]) els[hi].classList.remove('tg-hi'); hi = i; if (els[i]) { els[i].classList.add('tg-hi'); const e = els[i]; if (e.offsetTop < pop.scrollTop) pop.scrollTop = e.offsetTop; else if (e.offsetTop + e.offsetHeight > pop.scrollTop + pop.clientHeight) pop.scrollTop = e.offsetTop + e.offsetHeight - pop.clientHeight; } };
+      const setHi = (i) => { const els = pop.children; if (hi >= 0 && els[hi]) els[hi].classList.remove('tg-active'); hi = i; if (els[i]) { els[i].classList.add('tg-active'); const e = els[i]; if (e.offsetTop < pop.scrollTop) pop.scrollTop = e.offsetTop; else if (e.offsetTop + e.offsetHeight > pop.scrollTop + pop.clientHeight) pop.scrollTop = e.offsetTop + e.offsetHeight - pop.clientHeight; } };
       const ed = {
         _tgTouchList: true, openOnClick: true,
         open(ctx) {
-          pop = document.createElement('div'); pop.className = 'tg-ddlist'; pop.setAttribute('role', 'listbox');
+          pop = document.createElement('div'); pop.className = 'tg-dropdown-list'; pop.setAttribute('role', 'listbox');
           items.forEach((o) => {
             const it = document.createElement('div');
-            it.className = 'tg-ddl-item' + (o.value === '' ? ' tg-ddl-empty' : '') + (String(o.value) === cur ? ' tg-on' : '');
+            it.className = 'tg-dropdown-item' + (o.value === '' ? ' tg-dropdown-empty' : '') + (String(o.value) === cur ? ' tg-selected' : '');
             it.textContent = o.value === '' ? '—' : o.label; it.setAttribute('role', 'option');
             it.addEventListener('click', (e) => { e.preventDefault(); ctx.commit(o.value); });   // スクロールした指では click は来ない＝誤選択しない
             pop.appendChild(it);
           });
           g.root.appendChild(pop);   // root 内＝テーマ変数を継ぐ（fixed なので表のスクロール枠で切れない）
           place();
-          const on = pop.querySelector('.tg-on'); if (on) pop.scrollTop = on.offsetTop - (pop.clientHeight - on.offsetHeight) / 2;
+          const on = pop.querySelector('.tg-selected'); if (on) pop.scrollTop = on.offsetTop - (pop.clientHeight - on.offsetHeight) / 2;
           // 一覧の外を押した＝取消（文字入力欄に focus しない＝キーボードを出さない）。そのまま別のプルダウンセルなら mousedown で次が開く
           onOut = (e) => {
             if (pop && pop.contains(e.target)) return;
@@ -4850,19 +5122,19 @@
       const before = this.snapSel(), changes = [];
       this.setCell(r, c, v, changes);
       this.pushCmd(changes, before, this.snapSel(), 'edit');
-      if (this.onEditEnd) { try { this.onEditEnd({ r, c, oldValue, newValue: this.data[r][c], canceled: false }); } catch (_) {} }
+      this._emit('editEnd', { r, c, key: this._key(c), oldValue, newValue: this.data[r][c], canceled: false });
     }
     // 値を変えずにドロップダウンを閉じる（_cancelSelect と違い setActive/フォーカスをしない＝選択保持・タッチでキーボードを出さない）
     _closeSelectQuiet() {
       const r = this.active.r, c = this.active.c, v = this.data[r][c];
       this.select.style.display = 'none'; this.mode = 'nav';   // 先に隠す＝select の blur 確定ハンドラを素通り
       try { this.select.blur(); } catch (_) {}
-      if (this.onEditEnd) { try { this.onEditEnd({ r, c, oldValue: v, newValue: v, canceled: true }); } catch (_) {} }
+      this._emit('editEnd', { r, c, key: this._key(c), oldValue: v, newValue: v, canceled: true });
     }
     _cancelSelect() {
       const r = this.active.r, c = this.active.c, v = this.data[r][c];
       this.select.style.display = 'none';
-      if (this.onEditEnd) { try { this.onEditEnd({ r, c, oldValue: v, newValue: v, canceled: true }); } catch (_) {} }
+      this._emit('editEnd', { r, c, key: this._key(c), oldValue: v, newValue: v, canceled: true });
       this.setActive(r, c);
     }
 
@@ -4899,11 +5171,11 @@
     _onKey(e) {
       const composing = e.isComposing || e.keyCode === 229;
       // onBeforeKeyDown: グリッドより先にユーザーへ。false / preventDefault で既定を止める。
-      if (this.onBeforeKeyDown) { let r; try { r = this.onBeforeKeyDown(e); } catch (_) {} if (r === false || e.defaultPrevented) return; }
+      if (this._has('beforeKeyDown') && (!this._emit('beforeKeyDown', { event: e }) || e.defaultPrevented)) return;
       // inline エディタにもキーを先に渡す（IME 変換中も渡す＝「変換中の↑↓は奪わない」実装を書けるように。
       // 本体の `if (composing) return` より前＝エディタ側で isComposing/keyCode 229 を見て手を引ける）。false で既定を止める。
       if (this._inlineEd && this._inlineEd.onKeyDown) {
-        let r; try { r = this._inlineEd.onKeyDown(e, this._inlineCtx); } catch (_) {}
+        let r; try { r = this._inlineEd.onKeyDown(e, this._inlineCtx); } catch (err) { TssGrid._fnError('editor.onKeyDown', this._inlineEd.onKeyDown, err); }
         if (r === false || e.defaultPrevented) return;
       }
       // カスタムショートカット（IME 変換中は除く）
@@ -4937,7 +5209,7 @@
         if (e.key === 'Escape' || (ctrl && !e.shiftKey && e.key.toLowerCase() === 'z')) {
           e.preventDefault();
           const r = this.active.r, c = this.active.c, v = this.data[r][c];
-          if (this.onEditEnd) { try { this.onEditEnd({ r, c, oldValue: v, newValue: v, canceled: true }); } catch (_) {} }
+          this._emit('editEnd', { r, c, key: this._key(c), oldValue: v, newValue: v, canceled: true });
           this.setActive(r, c); return;
         }
         return;
@@ -4966,6 +5238,22 @@
           to = this._jumpEdge(from.r, from.c, d[0], d[1]);
         }
         if (e.shiftKey) this.setExtent(to.r, to.c); else this.setActive(to.r, to.c);
+        return;
+      }
+      // Home / End＝その行の左端 / 右端の列へ。PageUp / PageDown＝画面1つ分の行へ（表も同じだけスクロール）。Shift で選択を広げる。
+      if (!ctrl && !e.altKey && (e.key === 'Home' || e.key === 'End' || e.key === 'PageUp' || e.key === 'PageDown')) {
+        e.preventDefault();
+        if (!this.ROWS || !this.COLS) return;
+        const from = e.shiftKey ? this.extent : this.active;
+        let to;
+        if (e.key === 'Home' || e.key === 'End') to = { r: from.r, c: this._edgeNavCol(e.key === 'Home' ? 1 : -1) };
+        let keep = null;
+        if (e.key === 'PageUp' || e.key === 'PageDown') {
+          const td0 = this.cellEl(from.r, from.c); keep = td0 ? td0.getBoundingClientRect().top : null;
+          to = { r: this._pageRow(from.r, e.key === 'PageDown' ? 1 : -1), c: from.c };
+        }
+        if (e.shiftKey) this.setExtent(to.r, to.c); else this.setActive(to.r, to.c);
+        if (keep != null) this._pageKeep(to, keep);
         return;
       }
       if (e.shiftKey && e.key.startsWith('Arrow')) {
@@ -4998,6 +5286,7 @@
   }
 
   // メニューのアイコン（線画 SVG・色は文字色＝テーマに追従）。組込キーごと。差し替え・追加は TssGrid.MENU_ICONS.xxx = '<svg …>'。
+  TssGrid._loud = _tgLoud;   // プラグインからも同じ物を使う（同じ文は1回だけ Console に）
   // ---- 0.2.0 で変えた名前の案内板: 古い名前を呼ぶとエラー（動かさない）。「関数がありません」より移り先が分かるように ----
   {
     const RENAMED = {
@@ -5008,10 +5297,114 @@
     for (const old of Object.keys(RENAMED)) {
       Object.defineProperty(TssGrid.prototype, old, {
         configurable: true, writable: true,
-        value: function () { throw new Error('[TssGrid] ' + old + '() は 0.2.0 で ' + RENAMED[old] + ' に変わりました'); },
+        value: function () { throw _tgLoud('[TssGrid] ' + old + '() は 0.2.0 で ' + RENAMED[old] + ' に変わりました'); },
       });
     }
   }
+  // ---- コールバック（on〜）: 決まり（docs/naming.md）＝引数は info 1つ（info.grid 入り）・取り消せる「前」は onBeforeX で false を返す・
+  //      対は onBeforeX / onAfterX・対の無い物は onX。オプションでも grid.onX = fn でも grid.on('x', fn) でも付けられる ----
+  TssGrid.CALLBACKS = [
+    'onBeforeChange', 'onAfterChange', 'onInvalid', 'onReadOnly', 'onDataChange', 'onEditStart', 'onEditEnd',
+    'onBeforeSelectionChange', 'onAfterSelectionChange', 'onBeforePaste', 'onAfterPaste', 'onPasteOverflow',
+    'onBeforeCopy', 'onAfterCopy', 'onBeforeCut', 'onAfterCut', 'onBeforeStructureChange', 'onAfterStructureChange',
+    'onRowMove', 'onBeforeAutofill', 'onAfterAutofill', 'onBeforeKeyDown', 'onBeforeHeaderClick', 'onHeaderRender',
+    'onColumnWidthsChange', 'onFilter', 'onViewportChange', 'onSortFilterChange',
+  ];
+  // 0.3.0 で変えた名前（古い名前に入れるとエラーで移り先を出す）
+  TssGrid.RENAMED_CALLBACKS = {
+    onChange: 'onDataChange（値が変わった時だけ・info.reason で理由）', onSelectionChange: 'onAfterSelectionChange',
+    onStructureChange: 'onAfterStructureChange', onAfterRowMove: 'onRowMove', onHeaderClick: 'onBeforeHeaderClick（false で列の選択をしない）',
+  };
+  TssGrid._cbError = (name, e) => { try { console.error('[TssGrid] ' + name + ' の中でエラー:', e); } catch (_) {} };
+  // 設定の関数（format・validator 等）は描くたびに何度も呼ぶ＝同じ関数のエラーは1回だけ知らせる
+  TssGrid._fnError = (name, fn, e) => {
+    const seen = TssGrid._fnErrSeen || (TssGrid._fnErrSeen = new WeakSet());
+    if (fn && typeof fn === 'object' || typeof fn === 'function') { if (seen.has(fn)) return; seen.add(fn); }
+    TssGrid._cbError(name, e);
+  };
+  // 行の単位の ctx の元（数として使うとエラー＝古い (r) の書き方を黙って通さない）
+  TssGrid._ROW_CTX = Object.create(null, {
+    [Symbol.toPrimitive]: { value() { throw _tgLoud('[TssGrid] この関数の引数は 0.3.0 から ctx 1つです（行番号は ctx.r・行の値は ctx.row。docs/naming.md）'); } },
+  });
+  // filter(pred) の ctx。古い pred(row) の書き方（row[2] など）は ctx に番号で触った所でエラー
+  TssGrid._filterCtx = (grid, row, index, src) => new Proxy({ row, index, src: src === undefined ? null : src, grid }, {
+    get(t, k) {
+      if (typeof k === 'string' && /^\d+$/.test(k)) throw _tgLoud('[TssGrid] filter の関数の引数は 0.3.0 から ctx 1つです（行の値は ctx.row[' + k + ']。docs/naming.md）');
+      return t[k];
+    },
+  });
+  // 0.3.0 より前の「引数を並べる」形の設定の関数を、作る時に止める（引数を書いた数で分かる物だけ）
+  TssGrid._checkFnShapes = (grid) => {
+    const COL = { format: 2, parse: 2, validator: 2, readOnly: 2, cellClass: 2, cellStyle: 2, filterSplit: 2, options: 1 };
+    const hint = k => k === 'options' ? '1つ（ctx。行の値は ctx.row）' : '2つ（値, ctx）。行の値は ctx.row';
+    const cols = (grid.columns || []).map((d, i) => ['columns[' + i + ']', d]).concat(grid._colDefaults ? [['columnDefaults', grid._colDefaults]] : []);
+    for (const [where, d] of cols) {
+      if (!d || typeof d !== 'object') continue;
+      for (const k of Object.keys(COL)) TssGrid._checkArity(where + '.' + k, d[k], COL[k], hint(k));
+    }
+    TssGrid._checkArity('rowClass', grid.rowClass, 1, '1つ（ctx。行番号は ctx.r・行の値は ctx.row）');
+    TssGrid._checkArity('rowHeaderLabel', grid.rowHeaderLabel, 1, '1つ（ctx。行番号は ctx.r）');
+    const menu = grid._menuConfig || [];
+    for (const it of menu) if (it && typeof it === 'object') for (const k of ['name', 'disabled', 'hidden', 'callback']) TssGrid._checkArity('contextMenu の ' + k, it[k], 1, '1つ（info）');
+  };
+  // 0.3.0 より前の「引数を並べる」形は、引数を2つ以上書いてあれば分かる＝付けた時に止める（黙って違う値を受け取らせない）
+  TssGrid._checkArity = (where, fn, max, hint) => {
+    if (typeof fn === 'function' && fn.length > max) throw _tgLoud('[TssGrid] ' + where + ' の引数は 0.3.0 から ' + hint + ' です（docs/naming.md）');
+  };
+  for (const k of TssGrid.CALLBACKS) {
+    Object.defineProperty(TssGrid.prototype, k, {
+      configurable: true,
+      get() { return (this._cbs && this._cbs[k]) || null; },
+      set(fn) {
+        if (fn != null && typeof fn !== 'function') throw _tgLoud('[TssGrid] ' + k + ' には関数を渡してください');
+        TssGrid._checkArity(k, fn, 1, '1つ（info）');
+        (this._cbs || (this._cbs = {}))[k] = fn || null;
+      },
+    });
+  }
+  for (const k of Object.keys(TssGrid.RENAMED_CALLBACKS)) {
+    Object.defineProperty(TssGrid.prototype, k, {
+      configurable: true,
+      get() { return undefined; },
+      set(fn) { if (fn != null) throw _tgLoud('[TssGrid] ' + k + ' は 0.3.0 で ' + TssGrid.RENAMED_CALLBACKS[k] + ' に変わりました'); },
+    });
+  }
+  // 何本でも付けられる口（プラグイン・複数の部品から）。名前は on を取った形（'afterChange'）。戻り値を呼ぶと外れる
+  TssGrid.prototype.on = function (name, fn) {
+    const ev = String(name).replace(/^on([A-Z])/, (_, ch) => ch.toLowerCase());
+    const prop = 'on' + ev.charAt(0).toUpperCase() + ev.slice(1);
+    if (TssGrid.RENAMED_CALLBACKS[prop]) throw _tgLoud('[TssGrid] on(\'' + ev + '\') は 0.3.0 で ' + TssGrid.RENAMED_CALLBACKS[prop] + ' に変わりました');
+    if (!TssGrid.CALLBACKS.includes(prop)) throw _tgLoud('[TssGrid] on(\'' + name + '\'): 知らない名前です');
+    if (typeof fn !== 'function') throw _tgLoud('[TssGrid] on(\'' + ev + '\') には関数を渡してください');
+    TssGrid._checkArity('on(\'' + ev + '\')', fn, 1, '1つ（info）');
+    const ls = (this._subs || (this._subs = {}))[ev] || (this._subs[ev] = []);
+    ls.push(fn);
+    return () => { const i = ls.indexOf(fn); if (i >= 0) ls.splice(i, 1); };
+  };
+  // 付いているか（info を作る手間を省く用）
+  TssGrid.prototype._has = function (ev) {
+    const prop = 'on' + ev.charAt(0).toUpperCase() + ev.slice(1);
+    return !!((this._cbs && this._cbs[prop]) || (this._subs && this._subs[ev] && this._subs[ev].length));
+  };
+  // 呼ぶ。info.grid を入れ、オプションの物→on() の物の順。中のエラーは名前つきで console.error（表の処理は続ける）。
+  // 「前」の知らせは false が1つでも返れば false（そこで止める）。配列を返す古い形は知らせる。
+  TssGrid.prototype._emit = function (ev, info) {
+    const prop = 'on' + ev.charAt(0).toUpperCase() + ev.slice(1);
+    const own = this._cbs && this._cbs[prop], ls = this._subs && this._subs[ev];
+    if (!own && !(ls && ls.length)) return true;
+    info.grid = this;
+    // 順番: on() で付けた物（プラグイン）が先、オプション/代入の物（利用者）が後＝利用者はプラグインが計算し直した後の値を見る。
+    // 「前」の知らせは全部呼び、どれか1つでも false なら取り消し（プラグインが使っても利用者の知らせは届く）
+    const fns = (ls ? ls.slice() : []).concat(own ? [own] : []);
+    let ok = true;
+    for (const fn of fns) {
+      let r;
+      try { r = fn.call(this, info); } catch (e) { TssGrid._cbError(prop, e); continue; }
+      if (r === false && ev.startsWith('before')) ok = false;
+      if (Array.isArray(r)) TssGrid._cbError(prop, new Error('配列を返す形は 0.3.0 でなくなりました。info の中身（info.changes[i].newValue / info.data）を書き換えてください'));
+    }
+    return ok;
+  };
   // 全列の既定（columnDefaults）の覗き窓: 列に有る設定は列の物、無い物は既定から。書き込みは列へ（定義の無い列は捨てる）。
   TssGrid._BLANK_COL = {};   // 凍結しない（凍結した物には Proxy が既定のキーを足せない）。書き込みは set で捨てるので空のまま
   TssGrid._COLDEF_OWN = new Set(['data', 'title', 'hidden']);   // 列ごとの物＝既定から補わない

@@ -8,7 +8,7 @@
  *
  *  使い方:
  *    const cmt = TssComment(grid, {
- *      rowId: (row, r) => row.detailId ?? r,        // 安定キー（ソート/フィルタ/再読込に追従）。既定は行index
+ *      rowId: ({ values, r }) => values.detailId ?? r, // 安定キー（ソート/フィルタ/再読込に追従）。既定は行index
  *      comments: [{ id: 12, dataKey: 'amount', text: '要確認' }],  // 初期（保存済み）
  *      onCommentChange: ({ id, dataKey, text, action }) => save(...),  // 永続化はホストへ委譲
  *    });
@@ -21,9 +21,11 @@
  */
 (function (root) {
   'use strict';
+  // 古い書き方などの [TssGrid] のエラーは、投げる前に Console にも出す（呼ぶ側の try/catch に捨てられても気づけるように）。本体の TssGrid._loud と同じ
+  function _tgLoud(msg) { var G = typeof TssGrid !== 'undefined' ? TssGrid : null; if (G && G._loud) return G._loud(msg); try { console.error(msg); } catch (_) {} return new Error(msg); }
   // （tss-calendar 等の tssPlace と同じ中身）小窓（body の直下に出す）に、開いた欄の色を写す。表やその親に付けた色・テーマ（data-tg-theme）は body の小窓には
   // 届かないため（html に付けたページ全体のテーマはそのまま届く）。写すのは tssgrid.css の ① 元の色だけ＝② は小窓の側で作る。
-  var TSS_THEME_VARS = ['--tg-cell-bg', '--tg-fg', '--tg-border', '--tg-wrap-border', '--tg-header-bg', '--tg-header-fg', '--tg-accent', '--tg-accent-fg', '--tg-edit-accent', '--tg-invalid-fg'];
+  var TSS_THEME_VARS = ['--tg-cell-bg', '--tg-fg', '--tg-border', '--tg-frame-border', '--tg-header-bg', '--tg-header-fg', '--tg-accent', '--tg-accent-fg', '--tg-edit-accent', '--tg-invalid-fg'];
   function tssTheme(pop, el) {
     if (!pop || !pop.style) return;
     if (pop._tssThemed) { pop.removeAttribute('data-tg-theme'); for (var j = 0; j < TSS_THEME_VARS.length; j++) pop.style.removeProperty(TSS_THEME_VARS[j]); pop._tssThemed = false; }
@@ -49,10 +51,24 @@
 
   function attach(grid, opts) {
     opts = opts || {};
-    if (!grid || !grid.table) throw new Error('[TssGrid] TssComment: grid が不正です');
+    if (!grid || !grid.table) throw _tgLoud('[TssGrid] TssComment: grid が不正です');
     var customRowId = typeof opts.rowId === 'function' ? opts.rowId : null;
+    if (customRowId && customRowId.length > 1) throw _tgLoud('[TssGrid] TssComment の rowId の引数は 0.3.0 から ctx 1つです（元のレコードは ctx.src・行番号は ctx.r）');
+    if (typeof opts.canComment === 'function' && opts.canComment.length > 1) throw _tgLoud('[TssGrid] TssComment の canComment の引数は 0.3.0 から ctx 1つです（ctx.r / ctx.c）');
+    // ctx に無い名前を読んだら・数として使ったらエラー（古い rowId(row) の row.id・canComment(r) を黙って通さない）
+    function strict(o, what, hint) {
+      var err = function (k) { return _tgLoud('[TssGrid] TssComment の ' + what + ' は 0.3.0 から ctx 1つです' + (k ? '。ctx.' + k + ' はありません' : '') + '（' + hint + '）'); };
+      return new Proxy(o, { get: function (t, k) {
+        if (k === Symbol.toPrimitive) return function () { throw err(''); };
+        if (typeof k === 'symbol' || k in t || k === 'then' || k === 'toJSON') return t[k];
+        throw err(String(k));
+      } });
+    }
+    function rowCtx(r) { return { r: r, row: grid.data[r], values: rowsNow()[r], src: grid._src ? grid._src[r] : null, grid: grid }; }
+    function cellCtx(r, c) { var k = dataKeyOf(c); return { r: r, c: c, key: k == null ? null : k, row: grid.data[r], src: grid._src ? grid._src[r] : null, grid: grid }; }
     var onChange = typeof opts.onCommentChange === 'function' ? opts.onCommentChange : null;
-    var canComment = typeof opts.canComment === 'function' ? opts.canComment : function () { return true; };
+    var canCommentFn = typeof opts.canComment === 'function' ? opts.canComment : null;
+    function canComment(r, c) { return canCommentFn ? !!canCommentFn(strict(cellCtx(r, c), 'canComment', 'ctx.r / ctx.c / ctx.key')) : true; }
     var readOnly = !!opts.readOnly;
     var L = Object.assign({
       add: 'コメントを挿入', edit: 'コメントを編集', remove: 'コメントを削除',
@@ -80,7 +96,7 @@
     var _rowsCache = null;
     function rowsNow() { if (!_rowsCache) _rowsCache = grid.getRows(); return _rowsCache; }
     function clearRowsCache() { _rowsCache = null; }
-    function idAt(r) { if (!customRowId) return String(r); var row = rowsNow()[r]; return String(customRowId(row, r)); }
+    function idAt(r) { if (!customRowId) return String(r); return String(customRowId(strict(rowCtx(r), 'rowId', '元のレコードは ctx.src・{ dataキー: 値 } は ctx.values・行番号は ctx.r'))); }
     function keyAt(r, c) { return idAt(r) + SEP + dataKeyOf(c); }
 
     // ── マーカー再描画（セルフックを使わず td にクラスを足すだけ）───────────
@@ -95,7 +111,7 @@
       var rows = customRowId ? rowsNow() : null;
       var idToRow = new Map();
       var n = customRowId ? rows.length : grid.getData().length;
-      for (var r = 0; r < n; r++) idToRow.set(customRowId ? String(customRowId(rows[r], r)) : String(r), r);
+      for (var r = 0; r < n; r++) idToRow.set(customRowId ? idAt(r) : String(r), r);
       store.forEach(function (text, key) {
         var sp = key.indexOf(SEP), id = key.slice(0, sp), dk = key.slice(sp + 1);
         var rr = idToRow.get(id); if (rr == null) return;
@@ -161,15 +177,15 @@
       editor.className = 'tg-comment-editor' + (opts.className ? ' ' + opts.className : '');
       var cur = getText(r, c) || '';
       editor.innerHTML =
-        '<textarea class="tg-comment-ta" placeholder="' + esc(L.placeholder) + '"></textarea>' +
-        '<div class="tg-comment-btns">' +
-        '<button type="button" class="tg-comment-btn" data-act="save">' + esc(L.save) + '</button>' +
-        (cur ? '<button type="button" class="tg-comment-btn tg-danger" data-act="del">' + esc(L.del) + '</button>' : '') +
-        '<button type="button" class="tg-comment-btn" data-act="cancel">' + esc(L.cancel) + '</button>' +
+        '<textarea class="tg-comment-textarea" placeholder="' + esc(L.placeholder) + '"></textarea>' +
+        '<div class="tg-comment-buttons">' +
+        '<button type="button" class="tg-comment-button" data-act="save">' + esc(L.save) + '</button>' +
+        (cur ? '<button type="button" class="tg-comment-button tg-danger" data-act="del">' + esc(L.del) + '</button>' : '') +
+        '<button type="button" class="tg-comment-button" data-act="cancel">' + esc(L.cancel) + '</button>' +
         '</div>';
       document.body.appendChild(editor);
       tssTheme(editor, td);   // 表の色・テーマを小窓へ（吹き出しは付箋の色のまま）
-      var ta = editor.querySelector('.tg-comment-ta');
+      var ta = editor.querySelector('.tg-comment-textarea');
       ta.value = cur;
       place(editor, td);
       ta.focus(); ta.setSelectionRange(cur.length, cur.length);
@@ -188,7 +204,7 @@
     }
     function commitEditor() {
       if (!editor || !edCell) return;
-      var ta = editor.querySelector('.tg-comment-ta'), text = ta ? ta.value.trim() : '';
+      var ta = editor.querySelector('.tg-comment-textarea'), text = ta ? ta.value.trim() : '';
       var cell = edCell;
       closeEditor();
       if (text) setText(cell.r, cell.c, text); else removeAt(cell.r, cell.c);
@@ -203,7 +219,7 @@
     function getText(r, c) { var v = store.get(keyAt(r, c)); return v == null ? null : v; }
     function fire(r, c, text, action) {
       if (!onChange) return;
-      try { onChange({ id: idAt(r), dataKey: dataKeyOf(c), r: r, c: c, text: text, action: action }); } catch (e) { /* noop */ }
+      try { onChange({ id: idAt(r), dataKey: dataKeyOf(c), r: r, c: c, text: text, action: action, grid: grid }); } catch (e) { if (grid.constructor._cbError) grid.constructor._cbError('TssComment onCommentChange', e); }
     }
     function setText(r, c, text) {
       text = String(text == null ? '' : text);
@@ -250,22 +266,22 @@
         var out = []; store.forEach(function (text, key) { var sp = key.indexOf(SEP); out.push({ id: key.slice(0, sp), dataKey: key.slice(sp + 1), text: text }); }); return out;
       },
       /** グリッドの contextMenu に混ぜる項目（挿入/編集・削除）。セル右クリック時のみ表示。
-       *  本体契約: name/disabled/hidden は (s, ctx)、callback は { range, key, ctx }。ctx={on,r,c}。 */
+       *  本体契約（0.3.0）: name/disabled/hidden/callback は info 1つ { item, range, on, r, c, key, grid }。 */
       menuItems: function () {
         if (readOnly) return [];
-        var cellFromCtx = function (ctx) {
-          if (ctx && ctx.on === 'cell' && ctx.r != null) return { r: ctx.r, c: ctx.c };
+        var cellFromCtx = function (info) {
+          if (info && info.on === 'cell' && info.r != null) return { r: info.r, c: info.c };
           var a = grid.active; return a ? { r: a.r, c: a.c } : null;
         };
-        var onlyCell = function (s, ctx) { return !(ctx && ctx.on === 'cell'); };   // hidden: セル以外（列/行/隅）では出さない
+        var onlyCell = function (info) { return !(info && info.on === 'cell'); };   // hidden: セル以外（列/行/隅）では出さない
         return [
-          { name: function (s, ctx) { var cc = cellFromCtx(ctx); return cc && getText(cc.r, cc.c) != null ? L.edit : L.add; },
+          { name: function (info) { var cc = cellFromCtx(info); return cc && getText(cc.r, cc.c) != null ? L.edit : L.add; },
             key: 'tss-comment-edit', hidden: onlyCell,
-            disabled: function (s, ctx) { var cc = cellFromCtx(ctx); return !cc || !canComment(cc.r, cc.c); },
-            callback: function (arg) { var cc = cellFromCtx(arg && arg.ctx); if (cc) openEditor(cc.r, cc.c); } },
+            disabled: function (info) { var cc = cellFromCtx(info); return !cc || !canComment(cc.r, cc.c); },
+            callback: function (info) { var cc = cellFromCtx(info); if (cc) openEditor(cc.r, cc.c); } },
           { name: L.remove, key: 'tss-comment-remove', hidden: onlyCell,
-            disabled: function (s, ctx) { var cc = cellFromCtx(ctx); return !cc || getText(cc.r, cc.c) == null; },
-            callback: function (arg) { var cc = cellFromCtx(arg && arg.ctx); if (cc) removeAt(cc.r, cc.c); } },
+            disabled: function (info) { var cc = cellFromCtx(info); return !cc || getText(cc.r, cc.c) == null; },
+            callback: function (info) { var cc = cellFromCtx(info); if (cc) removeAt(cc.r, cc.c); } },
         ];
       },
       /** マーカーを貼り直す（ホストが構造を変えた後などに手動で）。 */
@@ -287,7 +303,7 @@
     };
   }
   // 0.2.0 から plugins: [TssComment.plugin(opts)]。古い付け方（TssComment(grid, {…})）はエラーで案内（黙って何も起きないのを防ぐ）
-  function TssComment() { throw new Error('[TssGrid] TssComment は 0.2.0 で plugins: [TssComment.plugin({…})]（作った後なら grid.usePlugin(TssComment.plugin({…}))・コントローラは grid.getPlugin("comment")） に変わりました'); }
+  function TssComment() { throw _tgLoud('[TssGrid] TssComment は 0.2.0 で plugins: [TssComment.plugin({…})]（作った後なら grid.usePlugin(TssComment.plugin({…}))・コントローラは grid.getPlugin("comment")） に変わりました'); }
   TssComment.plugin = function (opts) { return function (grid) { return attach(grid, opts); }; };
   if (typeof module !== 'undefined' && module.exports) module.exports = TssComment;
   else root.TssComment = TssComment;

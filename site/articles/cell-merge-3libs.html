@@ -174,7 +174,7 @@
       ],
       // 右クリック＝Excel風メニュー（結合プラグインが足した mergeSelection/removeMerge を呼ぶだけ）
       contextMenu: { items: [
-        { name: 'セルを結合', disabled: function (s) { return s.r0 === s.r1 && s.c0 === s.c1; }, callback: function () { this.mergeSelection(); } },
+        { name: 'セルを結合', disabled: function ({ range: s }) { return s.r0 === s.r1 && s.c0 === s.c1; }, callback: function () { this.mergeSelection(); } },
         { name: '結合を解除', disabled: function () { return !inMerge(this, this.active.r, this.active.c); }, callback: function () { this.removeMerge(this.active.r, this.active.c); } },
         '---', 'copy', 'clear', '---', 'undo', 'redo',
       ] },

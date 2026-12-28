@@ -164,7 +164,7 @@ export function Meisai({ data }) {
     const sum = TssSum.attach(ref.current, sumEl.current, {
       TssGrid, TssMerge,          // import で使う時は渡す
       rows: [
-        { label: '合計', of: r => Number(r[3]) || 0 },   // r[3] = 4列目（金額）
+        { label: '合計', of: ({ row }) => Number(row[3]) || 0 },   // row[3] = 4列目（金額）
       ],
     });
     return () => sum.destroy();
@@ -198,7 +198,7 @@ onMounted(() => {          // ここでは表はもうできている
   sum = TssSum.attach(g.value.grid(), sumEl.value, {
     TssGrid, TssMerge,      // import で使う時は渡す
     rows: [
-      { label: '合計', of: r => Number(r[3]) || 0 },   // r[3] = 4列目（金額）
+      { label: '合計', of: ({ row }) => Number(row[3]) || 0 },   // row[3] = 4列目（金額）
     ],
   });
 });
@@ -219,16 +219,16 @@ onBeforeUnmount(() => sum?.destroy());
   const grid = new TssGrid(document.getElementById('grid'), { columns, data });
   TssSum.attach(grid, document.getElementById('sum'), {
     rows: [
-      { label: '小計', of: r => Number(r[3]) || 0 },
-      { label: '消費税（10%）', of: r => Number(r[3]) || 0, after: s => Math.floor(s * 0.1) },
+      { label: '小計', of: ({ row }) => Number(row[3]) || 0 },
+      { label: '消費税（10%）', of: ({ row }) => Number(row[3]) || 0, after: s => Math.floor(s * 0.1) },
       { label: '合計', total: v => v[0] + v[1] },   // 上の行の値から
     ],
   });
 <\/script>`,
   notes: [
-    '<code>of(r)</code> の <code>r</code> は<b>列の順の配列</b>（オブジェクトの行でも <code>r[列番号]</code>）。',
+    '<code>of(ctx)</code> の <code>ctx.row</code> は<b>列の順の配列</b>（オブジェクトの行でも <code>row[列番号]</code>）。',
     '合計は<b>最後の列</b>に出る。ほかの列に出すなら <code>valueCol: 3</code>。',
-    '条件付きの合計（税率ごと等）は <code>when: r =&gt; r[4] === \'10%\'</code>。編集・行の追加削除・並べ替え・<code>data</code> の差し替えで自動で計算し直す。',
+    '条件付きの合計（税率ごと等）は <code>when: ({ row }) =&gt; row[4] === \'10%\'</code>。編集・行の追加削除・並べ替え・<code>data</code> の差し替えで自動で計算し直す。',
     '合計を表でなく数字だけ欲しい時は、下の「列の合計・平均を表の外に出したい」。',
   ],
   links: [['動く例: 請求書', 'examples/invoice.html'], ['動く例: 見積', 'examples/quote.html'], ['ガイド: 条件付き合計（tss-sum）', 'docs.html']],
@@ -245,7 +245,7 @@ import TssTotals from '${PKG}/plugins/tss-totals.js';
 export function List({ columns, data }) {
   const [total, setTotal] = useState(0);
   const plugins = useMemo(() => [
-    TssTotals.plugin({ columns: { amount: 'sum' }, onTotals: t => setTotal(t.amount) }),
+    TssTotals.plugin({ columns: { amount: 'sum' }, onTotals: ({ totals }) => setTotal(totals.amount) }),
   ], []);
   return (
     <>
@@ -262,7 +262,7 @@ import TssTotals from '${PKG}/plugins/tss-totals.js';
 defineProps({ columns: Array, data: Array });
 const total = ref(0);
 const plugins = [
-  TssTotals.plugin({ columns: { amount: 'sum' }, onTotals: t => { total.value = t.amount; } }),
+  TssTotals.plugin({ columns: { amount: 'sum' }, onTotals: ({ totals }) => { total.value = totals.amount; } }),
 ];
 <\/script>
 
@@ -276,7 +276,7 @@ const plugins = [
     columns, data,
     plugins: [ TssTotals.plugin({
       columns: { amount: 'sum', price: 'avg' },     // data キー → sum / avg / count / min / max
-      onTotals: t => { document.getElementById('total').textContent = t.amount; },
+      onTotals: ({ totals }) => { document.getElementById('total').textContent = totals.amount; },
     }) ],
   });
 <\/script>`,
@@ -339,28 +339,28 @@ grid.deleteRows(2, 4);                              // 3〜5行目を消す`,
   react: `<TssGridReact
   columns={columns} data={data}
   rowReorder
-  onAfterRowMove={(from, to, count) => {
+  onRowMove={({ from, to, count }) => {
     // from = 元の先頭の行、to = 新しい先頭の行、count = 動かした行数
     setOrder(ref.current.getRows().map(r => r.id));
   }}
   ref={ref}
 />`,
   vue: `<template>
-  <TssGridVue ref="g" :columns="columns" :data="data" :row-reorder="true" @after-row-move="onMove" />
+  <TssGridVue ref="g" :columns="columns" :data="data" :row-reorder="true" @row-move="onMove" />
 </template>
 
 <script setup>
 import { ref } from 'vue';
 const g = ref(null);
 // from = 元の先頭の行、to = 新しい先頭の行、count = 動かした行数
-function onMove(from, to, count) {
+function onMove({ from, to, count }) {
   const ids = g.value.grid().getRows().map(r => r.id);   // 新しい順
 }
 <\/script>`,
   js: `new TssGrid(el, {
   columns, data,
   rowReorder: true,
-  onAfterRowMove: (from, to, count) => { console.log(grid.getRows()); },
+  onRowMove: ({ from, to, count }) => { console.log(grid.getRows()); },
 });
 
 // ボタンなどから
@@ -547,29 +547,29 @@ grid.setReadOnly(true);`,
 },
 {
   id: 'after-change', q: '値が変わった時に保存・計算したい',
-  a: '<code>onAfterChange(changes, source)</code>。入力・貼り付け・フィル・Delete・Undo のどれでも呼ばれる。',
+  a: '<code>onAfterChange({ changes, source })</code>。入力・貼り付け・フィル・Delete・Undo のどれでも呼ばれる。',
   words: '変更 変わった 編集 イベント 保存 自動保存 再計算 計算 onchange change afterchange',
   tags: ['イベント'],
   react: `<TssGridReact
   columns={columns} data={data}
-  onAfterChange={(changes, source) => {
-    // changes = [{ r, c, oldValue, newValue }]、source = 'edit' | 'paste' | 'fill' | 'delete' | 'undo' | 'redo'
+  onAfterChange={({ changes, source }) => {
+    // changes = [{ r, c, key, oldValue, newValue }]、source = 'edit' | 'paste' | 'fill' | 'delete' | 'undo' | 'redo' | 'api'
     setDirty(true);
   }}
 />`,
   vue: `<script setup>
 import { ref } from 'vue';
 const dirty = ref(false);
-// changes = [{ r, c, oldValue, newValue }]、source = 'edit' | 'paste' | 'fill' | 'delete' | 'undo' | 'redo'
-function onChange(changes, source) { dirty.value = true; }
+// changes = [{ r, c, key, oldValue, newValue }]、source = 'edit' | 'paste' | 'fill' | 'delete' | 'undo' | 'redo' | 'api'
+function onAfterChange({ changes, source }) { dirty.value = true; }
 <\/script>
 
 <template>
-  <TssGridVue :columns="columns" :data="data" @after-change="onChange" />
+  <TssGridVue :columns="columns" :data="data" @after-change="onAfterChange" />
 </template>`,
   js: `new TssGrid(el, {
   columns, data,
-  onAfterChange(changes, source) {
+  onAfterChange({ changes, source }) {
     console.log(changes, source);
   },
 });`,

@@ -14,20 +14,20 @@
   pre { background: #0b1020; color: #cfe; padding: 12px 14px; border-radius: 8px; font-size: 12.5px; overflow: auto; max-width: 760px; }
   #log { font-size: 13px; color: #1a3a6b; min-height: 20px; margin-top: 8px; }
   /* セル内ボタン（デモ用スタイル） */
-  .tg-cellbtn { font: inherit; font-size: 12px; padding: 2px 10px; border: 1px solid #cbd2dc; background: #fff;
+  .ex-cellbtn { font: inherit; font-size: 12px; padding: 2px 10px; border: 1px solid #cbd2dc; background: #fff;
     border-radius: 5px; cursor: pointer; margin: 0 2px; }
-  .tg-cellbtn:hover { background: #eef4ff; border-color: #1573c0; }
-  .tg-cellbtn.danger:hover { background: #ffe3e6; border-color: #d61f2b; color: #d61f2b; }
-  .tg-cellbtn.primary { background: #1573c0; color: #fff; border-color: #1573c0; }
+  .ex-cellbtn:hover { background: #eef4ff; border-color: #1573c0; }
+  .ex-cellbtn.danger:hover { background: #ffe3e6; border-color: #d61f2b; color: #d61f2b; }
+  .ex-cellbtn.primary { background: #1573c0; color: #fff; border-color: #1573c0; }
 </style>
 </head>
 <body>
 <h1>TssGrid 例: セル内ボタン（行の状態で切替） <span class="pill">html:true ＋ format ＋ click委譲</span></h1>
 
 <div class="note">
-「操作」列のボタンを<b>行の状態で出し分け</b>る実務パターン。状態は<b>列（<code>状態</code>）に持たせ</b>、<code>format</code> の<b>第3引数 <code>row</code>（その行の値配列）</b>から読んで分岐します。
+「操作」列のボタンを<b>行の状態で出し分け</b>る実務パターン。状態は<b>列（<code>状態</code>）に持たせ</b>、<code>format</code> の<b>第2引数 <code>ctx</code> の <code>row</code>（その行の値配列）</b>から読んで分岐します。
 <br><b>状態→ボタン</b>：未申請＝<code>申請</code>/<code>コピー</code>／申請中＝<code>編集</code>/<code>削除</code>／編集中＝<code>保存</code>/<code>取消</code>。
-<br>⚠️ <code>format</code> の引数は <b><code>(value, { r, c }, row)</code></b>。<b><code>row</code> はその行の値配列</b>（<code>grid.data[r]</code>・列 index で読む）。<b>初回描画は構築中に走るので <code>format</code> の中で <code>grid</code> 変数を参照しない</b>（まだ未代入＝TDZ）＝状態は <code>row</code> から読むのが安全。状態を変えたら <b><code>grid.redraw()</code></b> で再実行してボタン更新。
+<br>⚠️ <code>format</code> の引数は <b><code>(value, { r, c, key, row, src })</code></b>。<b><code>row</code> はその行の値配列</b>（<code>grid.data[r]</code>・列 index で読む）。<b>初回描画は構築中に走るので <code>format</code> の中で <code>grid</code> 変数を参照しない</b>（まだ未代入＝TDZ）＝状態は <code>row</code> から読むのが安全。状態を変えたら <b><code>grid.redraw()</code></b> で再実行してボタン更新。
 </div>
 
 <div class="tssgrid-host"><div id="grid"></div></div>
@@ -40,7 +40,7 @@
 <script>
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
   const log = m => document.getElementById('log').textContent = m;
-  const btn = (act, label, cls) => '<button type="button" class="tg-cellbtn' + (cls ? ' ' + cls : '') + '" data-act="' + act + '">' + label + '</button>';
+  const btn = (act, label, cls) => '<button type="button" class="ex-cellbtn' + (cls ? ' ' + cls : '') + '" data-act="' + act + '">' + label + '</button>';
 
   const grid = new TssGrid(document.getElementById('grid'), {
     name: 'exp', width: 620,
@@ -49,9 +49,9 @@
       { data: 'name' },
       { data: 'amount', type: 'number', align: 'right' },
       { data: 'status', readOnly: true, align: 'center' },   // 状態は列（index 2）に持たせる＝行の値配列で読める
-      // ★操作: 行の状態(status)で出すボタンを切替。format は (value, {r,c}, row)＝row[2] が状態。
+      // ★操作: 行の状態(status)で出すボタンを切替。format は (value, ctx)＝ctx.row[2] が状態。
       //   ここで grid を参照しないのが肝（初回は構築中に走り grid 未代入＝TDZ になる）。
-      { data: 'actions', html: true, readOnly: true, align: 'center', format: (_val, _cell, row) => {
+      { data: 'actions', html: true, readOnly: true, align: 'center', format: (_val, { row }) => {
         const st = row[2];   // 状態列（[費目, 金額, 状態, 操作]）
         if (st === '編集中') return btn('save', '保存', 'primary') + btn('cancel', '取消');
         if (st === '申請中') return btn('edit', '編集') + btn('del', '削除', 'danger');
@@ -69,7 +69,7 @@
 
   // クリック委譲: data-act で分岐 → 状態遷移して redraw（format 再実行でボタンが変わる）
   grid.table.addEventListener('click', (e) => {
-    const b = e.target.closest('.tg-cellbtn'); if (!b) return;
+    const b = e.target.closest('.ex-cellbtn'); if (!b) return;
     const tr = b.closest('tr[data-r]'); if (!tr) return;
     const r = +tr.dataset.r, act = b.dataset.act, name = grid.getValue(r, 'name');
     const setStatus = (s, msg) => { grid.setValue(r, 'status', s, true); grid.redraw(); log(msg); };  // force=true: readOnly列に書く
@@ -87,14 +87,14 @@
   });
 
   document.getElementById('code').textContent =
-    "{ data:'actions', html:true, readOnly:true, format: (_val, _cell, row) => {\n" +
-    "  const st = row[2];                            // ← 第3引数 row=値配列から状態を読む（grid は参照しない）\n" +
+    "{ data:'actions', html:true, readOnly:true, format: (_val, { row }) => {\n" +
+    "  const st = row[2];                            // ← ctx.row=値配列から状態を読む（grid は参照しない）\n" +
     "  if (st === '編集中') return '<button data-act=\"save\">保存</button>…';\n" +
     "  if (st === '申請中') return '<button data-act=\"edit\">編集</button>…';\n" +
     "  return '<button data-act=\"submit\">申請</button>…';\n" +
     "} }\n\n" +
     "grid.table.addEventListener('click', e => {\n" +
-    "  const b = e.target.closest('.tg-cellbtn'); if (!b) return;\n" +
+    "  const b = e.target.closest('.ex-cellbtn'); if (!b) return;\n" +
     "  const r = +b.closest('tr[data-r]').dataset.r;\n" +
     "  grid.setValue(r, 'status', '申請中', true);    // 状態遷移\n" +
     "  grid.redraw();                                // ← format 再実行でボタンが変わる\n" +

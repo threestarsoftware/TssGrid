@@ -56,7 +56,7 @@
           range: (ctx) => ctx.grid.getData()[ctx.r][0] === '全休',   // 全休の行だけ「範囲で選ぶ」トグルを出す
           rangeToggleLabel: '連続した期間で選ぶ',                       // トグルの文言（任意）
           // rangeDefault: (ctx) => …  // 初期ONにしたい行があれば（既定OFF／既存値が範囲なら自動ON）
-          rangeTooltip: (s, e) => s === e ? s.replace(/-/g, '/') : s.replace(/-/g, '/') + '～' + e.replace(/-/g, '/') + '（平日' + weekdays(s, e) + '日）',
+          rangeTooltip: ({ start: s, end: e }) => s === e ? s.replace(/-/g, '/') : s.replace(/-/g, '/') + '～' + e.replace(/-/g, '/') + '（平日' + weekdays(s, e) + '日）',
         }),
       },
       { data: 'note', width: 160 },
@@ -78,7 +78,7 @@
     "      range: (ctx) => ctx.grid.getData()[ctx.r][0] === '全休',   // この行で範囲を使えるか＝トグルを出すか\n" +
     "      rangeToggleLabel: '連続した期間で選ぶ',                     // トグルの文言（任意）\n" +
     "      rangeDefault: false,         // トグル初期OFF（既定・既存値が範囲なら自動ON）/ (ctx)=>bool も可\n" +
-    "      rangeTooltip: (s,e) => …＋'（平日'+weekdays(s,e)+'日）',    // ON時の文面を足す口\n" +
+    "      rangeTooltip: ({ start, end }) => …＋'（平日'+weekdays(start,end)+'日）',    // ON時の文面を足す口\n" +
     "    }) },\n" +
     "]\n" +
     "// トグルOFF: 1クリックで単日（ISO '2026-10-20'）/ ON: 2クリックで開始→終了（逆順入替・同日2回で単日）\n" +

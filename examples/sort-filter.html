@@ -20,12 +20,12 @@
   /* ===== ヘッダのアイコン共存レイアウト（この例のCSS） =====
      ※ <th> に display:flex は不可（table-cell でなくなりテーブルが壊れる）。
      正解: th は position:relative のまま、padding-right で右レーンを確保し、
-     ソート▲▼(onHeaderRender) と 漏斗(.tg-filter-btn) を両方その右レーンに絶対配置。
+     ソート▲▼(onHeaderRender) と 漏斗(.tg-filter-button) を両方その右レーンに絶対配置。
      ▲▼を right:24px、漏斗を right:4px に置けば「ラベル … ▲▼ 🔽」の一列になる。 */
   .tssgrid .tg-table thead th[data-c] { position: relative; padding-right: 46px; }   /* 右にアイコン用レーンを確保 */
   .ms-grp { position: absolute; right: 24px; top: 0; bottom: 0; display: flex; align-items: center; gap: 2px; }   /* ソート▲▼ */
   /* この例では漏斗も同じ右レーンへ絶対配置して▲▼の右隣に（tss-filter 既定はインライン＝ここだけ上書き） */
-  .tssgrid .tg-table thead th .tg-filter-btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); margin: 0; }
+  .tssgrid .tg-table thead th .tg-filter-button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); margin: 0; }
   .ms-num { min-width: 10px; text-align: right; font-size: 9px; font-weight: 700; letter-spacing: -.02em; color: #64707e; font-variant-numeric: tabular-nums; }
   .ms-sort { display: inline-flex; flex-direction: column; gap: 1px; line-height: 0; }
   .ms-seg { display: flex; width: 18px; height: 12px; align-items: center; justify-content: center; border-radius: 3px; cursor: pointer; }
@@ -58,13 +58,13 @@
 <pre>/* &lt;th&gt;はflex不可(table-cellが壊れる)。position:relative のまま右レーンを確保し両方を絶対配置 */
 .tssgrid .tg-table thead th[data-c] { position: relative; padding-right: 46px; }
 .ms-grp { position: absolute; right: 24px; top: 0; bottom: 0; }   /* ソート▲▼ */
-.tssgrid thead th .tg-filter-btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }  /* 漏斗を▲▼の右隣へ */
+.tssgrid thead th .tg-filter-button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }  /* 漏斗を▲▼の右隣へ */
 
 const grid = new TssGrid(host, {
   headers, columns, data,
   plugins: [ TssFilter.plugin() ],    // ← フィルタUI（漏斗）
-  onHeaderRender(th, c) { /* ▲▼ を差し込む（multisort と同じ） */ },
-  onHeaderClick(c, e) { /* ▲▼ でソート / 本体で列選択 */ },
+  onHeaderRender({ th, c }) { /* ▲▼ を差し込む（multisort と同じ） */ },
+  onBeforeHeaderClick({ c, event }) { /* ▲▼ でソート / 本体で列選択 */ },
 });</pre>
 
 <script src="../src/tssgrid.js"></script>
@@ -82,13 +82,15 @@ const grid = new TssGrid(host, {
     ['営業', '課長', '980',  '48'],
   ];
 
-  let specs = [];
-  const find = c => specs.findIndex(s => s.col === c);
+  // 並べ替えの状態は本体が持つ（grid.getSortState()）＝Undo / Redo でも ▲▼ が行とずれない
+  const specsNow = (g = grid) => g.getSortState().map(s => ({ col: s.col, dir: s.dir }));
   const stateEl = document.getElementById('state');
 
-  function apply() {
+  function apply(specs) {
     if (specs.length) grid.sortByCols(specs);
     else if (!grid.clearSort()) grid.redraw();
+  }
+  function showState(specs) {
     stateEl.textContent = specs.length
       ? '優先順: ' + specs.map((s, i) => `${i + 1}. ${headers[s.col]} ${s.dir === 'asc' ? '昇順▲' : '降順▼'}`).join(' → ')
       : 'ソートなし（入力順）';
@@ -101,8 +103,9 @@ const grid = new TssGrid(host, {
     data: rows,
     plugins: [TssFilter.plugin()],   // ← 漏斗フィルタUI（全列）
     // ソート▲▼を差し込む（multisort と同じ・再描画毎に自動再実行）
-    onHeaderRender(th, c) {
-      const i = find(c), active = i >= 0 ? specs[i].dir : '';
+    onHeaderRender({ th, c, grid }) {   // grid は受け取った物を使う（表を作っている最中にも呼ばれる＝外の const grid はまだ使えない）
+      const specs = specsNow(grid), i = specs.findIndex(s => s.col === c), active = i >= 0 ? specs[i].dir : '';
+      if (c === 0) showState(specs);               // 下の「優先順」の行も見出しと一緒に更新
       const num = (i >= 0 && specs.length >= 2) ? (i + 1) : '';
       const g = document.createElement('span');
       g.className = 'ms-grp';
@@ -113,10 +116,11 @@ const grid = new TssGrid(host, {
         '</span>';
       th.appendChild(g);
     },
-    onHeaderClick(c, e) {
+    onBeforeHeaderClick({ c, event: e }) {
       const seg = e.target.closest('.ms-seg');
       if (!seg) return;                            // 本体＝列選択／漏斗はプラグインが処理
-      const dir = seg.dataset.dir, i = find(c);
+      let specs = specsNow();                      // 今の並べ替えから次を作る
+      const dir = seg.dataset.dir, i = specs.findIndex(s => s.col === c);
       if (e.ctrlKey || e.metaKey) {
         if (i >= 0 && specs[i].dir === dir) specs.splice(i, 1);
         else if (i >= 0) specs[i].dir = dir;
@@ -125,7 +129,7 @@ const grid = new TssGrid(host, {
         if (specs.length === 1 && specs[0].col === c && specs[0].dir === dir) specs = [];
         else specs = [{ col: c, dir }];
       }
-      apply();
+      apply(specs);
       return false;
     },
   });

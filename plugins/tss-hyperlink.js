@@ -5,7 +5,7 @@
  *       format: TssHyperlink()
  *   ◆モードB（`url` オプション指定時）: 値 = 表示テキストだけ。URL・装飾はシステム側（関数/文字列）で付与。
  *       入力・コピー・編集は「文字だけ」。本文は常に自動エスケープ＝手書き format の XSS 罠を回避。
- *       format: TssHyperlink({ url:(val,{r},row)=>'/x/'+row.id })            // 本物リンク（URLを生成）
+ *       format: TssHyperlink({ url:(val, ctx)=>'/x/'+ctx.src.id })         // 本物リンク（URLを生成・ctx = { r, c, key, row, src, grid }）
  *       format: TssHyperlink({ url:()=>null, className:'my-link',            // href 無し＝<span>（SPA クリックをホストが拾う）
  *                              attrs:(val,{r})=>({ 'data-id': ids[r] }) })
  *
@@ -23,15 +23,17 @@
  *
  *  opts:
  *    separator : （モードA）表示テキストと URL の区切り（既定 '|'）
- *    url       : （指定でモードB）URL。文字列 or (value, ctx, row)=>string。安全な URL を返せば <a>、
+ *    url       : （指定でモードB）URL。文字列 or (value, ctx)=>string。安全な URL を返せば <a>、
  *                null/''/不正なら <span>（href 無し＝SPA クリック用）、false を返すと素テキスト（装飾なし）。
- *    label     : （モードB・任意）表示テキストを差し替える (value, ctx, row)=>string（既定は値そのもの）
- *    attrs     : （任意）追加属性 (value, ctx, row)=>({key:val})。data- / aria- / title / id / role のみ・値はエスケープ。
+ *    label     : （モードB・任意）表示テキストを差し替える (value, ctx)=>string（既定は値そのもの）
+ *    attrs     : （任意）追加属性 (value, ctx)=>({key:val})。data- / aria- / title / id / role のみ・値はエスケープ。
  *    target    : リンクの target（既定 '_blank'。'_self' 等も可）
- *    className : <a>/<span> に付けるクラス。文字列 or (value, ctx, row)=>string（行ごとに出し分け可。既定 'tg-link'）
+ *    className : <a>/<span> に付けるクラス。文字列 or (value, ctx)=>string（行ごとに出し分け可。既定 'tg-link'）
  */
 (function (root) {
   'use strict';
+  // 古い書き方などの [TssGrid] のエラーは、投げる前に Console にも出す（呼ぶ側の try/catch に捨てられても気づけるように）。本体の TssGrid._loud と同じ
+  function _tgLoud(msg) { var G = typeof TssGrid !== 'undefined' ? TssGrid : null; if (G && G._loud) return G._loud(msg); try { console.error(msg); } catch (_) {} return new Error(msg); }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -48,9 +50,9 @@
     return null;                                               // javascript: data: vbscript: 等＝拒否
   }
   // attrs を安全な属性文字列に。data-*/aria-*/title/id/role のみ・値はエスケープ・null は出さない。
-  function attrStr(fn, v, ctx, row) {
+  function attrStr(fn, v, ctx) {
     if (typeof fn !== 'function') return '';
-    var o; try { o = fn(v, ctx, row) || {}; } catch (_) { return ''; }
+    var o; try { o = fn(v, ctx) || {}; } catch (e) { var G = ctx && ctx.grid && ctx.grid.constructor; if (G && G._fnError) G._fnError('TssHyperlink attrs', fn, e); return ''; }
     var s = '';
     for (var k in o) {
       if (!Object.prototype.hasOwnProperty.call(o, k)) continue;
@@ -64,27 +66,30 @@
 
   function TssHyperlink(opts) {
     opts = opts || {};
+    ['url', 'label', 'attrs', 'className'].forEach(function (k) {   // 0.3.0 から (value, ctx)。3つ目の row はなくなった（行の値は ctx.row）
+      if (typeof opts[k] === 'function' && opts[k].length > 2) throw _tgLoud('[TssGrid] TssHyperlink の ' + k + ' の引数は 0.3.0 から (value, ctx) です（行の値は ctx.row）');
+    });
     var sep = opts.separator != null ? opts.separator : '|';
     var target = opts.target || '_blank';
     var defCls = opts.className != null ? opts.className : 'tg-link';
     var modeB = ('url' in opts);                                // url 指定＝モードB（値は文字だけ）
-    function clsAttrFor(v, ctx, row) {
-      var c = (typeof defCls === 'function') ? defCls(v, ctx, row) : defCls;
+    function clsAttrFor(v, ctx) {
+      var c = (typeof defCls === 'function') ? defCls(v, ctx) : defCls;
       c = (c == null ? '' : String(c));
       return c ? ' class="' + esc(c) + '"' : '';
     }
-    return function (value, ctx, row) {
+    return function (value, ctx) {
       var v = String(value == null ? '' : value);
       if (v === '') return '';
-      var clsAttr = clsAttrFor(v, ctx, row);
-      var extra = attrStr(opts.attrs, v, ctx, row);
+      var clsAttr = clsAttrFor(v, ctx);
+      var extra = attrStr(opts.attrs, v, ctx);
       var rel = (target === '_blank') ? ' rel="noopener noreferrer"' : '';
 
       if (modeB) {
         // 値＝表示テキスト。URL は opts.url（文字列/関数）で付与。本文は常にエスケープ。
-        var label0 = (typeof opts.label === 'function') ? opts.label(v, ctx, row) : v;
+        var label0 = (typeof opts.label === 'function') ? opts.label(v, ctx) : v;
         var label = esc(String(label0 == null ? '' : label0));
-        var u = (typeof opts.url === 'function') ? opts.url(v, ctx, row) : opts.url;
+        var u = (typeof opts.url === 'function') ? opts.url(v, ctx) : opts.url;
         if (u === false) return label;                          // 明示的にリンクにしない＝素テキスト
         var safeB = safeUrl(u);
         if (safeB) return '<a href="' + esc(safeB) + '" target="' + esc(target) + '"' + rel + clsAttr + extra + '>' + label + '</a>';

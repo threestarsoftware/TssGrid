@@ -11,6 +11,8 @@
  */
 (function (root) {
   'use strict';
+  // 古い書き方などの [TssGrid] のエラーは、投げる前に Console にも出す（呼ぶ側の try/catch に捨てられても気づけるように）。本体の TssGrid._loud と同じ
+  function _tgLoud(msg) { var G = typeof TssGrid !== 'undefined' ? TssGrid : null; if (G && G._loud) return G._loud(msg); try { console.error(msg); } catch (_) {} return new Error(msg); }
   function r2(n) { return Math.round(n * 100) / 100; }
   function clamp01(t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
   // '#abc'/'#aabbcc' → [r,g,b]
@@ -47,7 +49,7 @@
   }
 
   // TssDataBar は 0.2.0 で TssBar（tss-bar.js）にまとめた。呼ぶとエラーで案内。
-  function TssDataBar() { throw new Error('[TssGrid] TssDataBar は 0.2.0 で TssBar（plugins/tss-bar.js）に変わりました: cellStyle: TssBar({ min, max, color })'); }
+  function TssDataBar() { throw _tgLoud('[TssGrid] TssDataBar は 0.2.0 で TssBar（plugins/tss-bar.js）に変わりました: cellStyle: TssBar({ min, max, color })'); }
 
   if (typeof module !== 'undefined' && module.exports) module.exports = TssHeatmap;
   else { root.TssHeatmap = TssHeatmap; root.TssDataBar = TssDataBar; }

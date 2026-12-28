@@ -16,8 +16,8 @@ declare namespace TssCalendar {
     weekend?: number[];
     /** 曜日ラベル（既定 ['日','月',…,'土']）。 */
     weekLabels?: string[];
-    /** 月見出し（既定 `y年(m+1)月`）。 */
-    monthLabel?: (year: number, month: number) => string;
+    /** 月の選択欄の文字（既定 `(month+1)月`）。month は 0〜11。 */
+    monthLabel?: (info: { year: number; month: number }) => string;
     /** 選択可能範囲。日 'YYYY-MM-DD'・年月 'YYYY-MM'・年 'YYYY'（unit に合わせて書く）。 */
     min?: string;
     max?: string;
@@ -52,9 +52,9 @@ declare namespace TssCalendar {
     /** 範囲の確定値を作る。**同日（単日）のときも呼ばれる**。引数は開始・終了の ISO
      *  （'YYYY-MM-DD'・開始<=終了に整列済み）。未指定の既定は 範囲=`'YYYY/MM/DD～YYYY/MM/DD'`／
      *  **単日＝ISO `'YYYY-MM-DD'`（範囲なしの単日と同じ形）**。別フィールド分割などはこの口で。 */
-    rangeValue?: (startISO: string, endISO: string) => string;
+    rangeValue?: (info: { start: string; end: string }) => string;
     /** 編集中セルに出す範囲ツールチップの文面（既定は範囲文字列）。休日を除いた日数などを外から足す口。 */
-    rangeTooltip?: (startISO: string, endISO: string) => string;
+    rangeTooltip?: (info: { start: string; end: string }) => string;
     /** シングルクリックで開く（既定 true）。 */
     openOnClick?: boolean;
     /** セル右端の目印（既定 '📅'。'' で消す）。 */

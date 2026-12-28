@@ -30,7 +30,7 @@
   <h1>入力検証とエラー表示 <span class="pill">validator / onInvalid / getInvalidCells</span></h1>
   <div class="note" style="margin-top:8px">
   <code>validator</code> が<b>文字列を返すとエラー文</b>に。<code>invalidMode:'keep'</code> で<b>NG値を残して赤く</b>＋<b>ホバーで理由（title）</b>。<br>
-  <b>複数エラーは <code>getInvalidCells()</code> でまとめて取得</b>してパネル表示（下）。確定時の <code>onInvalid(rejections)</code> でもその場のエラーを受け取れます。<code>invalidTitle:false</code> でホバー表示はOFFにも。
+  <b>複数エラーは <code>getInvalidCells()</code> でまとめて取得</b>してパネル表示（下）。確定時の <code>onInvalid({ rejections })</code> でもその場のエラーを受け取れます。<code>invalidTitle:false</code> でホバー表示はOFFにも。
   </div>
 
   <div class="panel">
@@ -55,7 +55,7 @@
         validator: v => v === '' || reEmail.test(v) || 'メール形式が不正' },
       { data: 'dept', title: '部署', width: 120, type: 'dropdown', options: ['営業部', '開発部', '総務部'], allowEmpty: false },
     ],
-    onInvalid: (rejections) => { /* 確定時の即時エラー（ここではパネルにまとめるので何もしない） */ },
+    onInvalid: ({ rejections }) => { /* 確定時の即時エラー（ここではパネルにまとめるので何もしない） */ },
     onAfterChange: () => renderErrors(),
     data: [
       { code: 'A1234', name: '三星 太郎', age: '34', email: 'taro@example.com', dept: '開発部' },

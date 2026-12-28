@@ -21,6 +21,8 @@
  */
 (function (root) {
   'use strict';
+  // 古い書き方などの [TssGrid] のエラーは、投げる前に Console にも出す（呼ぶ側の try/catch に捨てられても気づけるように）。本体の TssGrid._loud と同じ
+  function _tgLoud(msg) { var G = typeof TssGrid !== 'undefined' ? TssGrid : null; if (G && G._loud) return G._loud(msg); try { console.error(msg); } catch (_) {} return new Error(msg); }
 
   // scrollTop から「ヘッダ直下に見えている本体行」index（二分探索）。
   function rowAtTop(g) {
@@ -85,7 +87,7 @@
         grids: grids,
         // 現在位置を基準として取り直す（相対モードで明示的に"今の差"を基準化したい時に）。
         rebase: function () { states.forEach(function (st) { st.v = readV(st.g); st.left = st.g.wrap.scrollLeft; }); },
-        unlink: function () { throw new Error('[TssGrid] unlink() は 0.2.0 で destroy() に変わりました'); },
+        unlink: function () { throw _tgLoud('[TssGrid] unlink() は 0.2.0 で destroy() に変わりました'); },
         destroy: function () { states.forEach(function (st) { st.g.wrap.removeEventListener('scroll', st.onScroll); }); states = []; grids.length = 0; },   // 返した grids も空に（外した後に残らない）
       };
     },

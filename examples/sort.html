@@ -23,35 +23,34 @@
 
 <div class="note">
 コア（TssGrid 本体）に<b>ソート機能は入っていません</b>。並べ替えは <b>外から数行</b>で組めます。<br>
-このページは <b>onHeaderClick フック</b>（ヘッダのクリック検出）＋ <b>sortBy(列, 'asc'|'desc')</b>（状態を保ったままデータを並べ替え）＋ <b>ヘッダ文字に ▲▼ を足すだけ</b>で、HTML も依存も増やさずに「クリックで並べ替え＋インジケータ」を実現しています。<br>
-<b>列ヘッダをクリック</b>してください（同じ列を再クリックで昇順⇄降順）。編集・チェック・行ヘッダ選択はそのまま動きます。
+このページは <b>onBeforeHeaderClick フック</b>（ヘッダのクリック検出）＋ <b>sortBy(列, 'asc'|'desc')</b>（状態を保ったままデータを並べ替え）＋ <b>onHeaderRender で見出しに ▲▼ を足すだけ</b>で、HTML も依存も増やさずに「クリックで並べ替え＋インジケータ」を実現しています。<br>
+<b>列ヘッダをクリック</b>してください（同じ列を再クリックで昇順⇄降順）。編集・チェック・行ヘッダ選択はそのまま動きます。<br>
+今の並べ替えは <b>grid.getSortState()</b> で読みます（本体が覚えている＝<b>Ctrl+Z で並べ替えを戻すと ▲▼ も一緒に戻る</b>）。
 </div>
 
 <h2>デモ</h2>
 <div class="tssgrid-host"><div id="grid"></div></div>
 
 <h2>これだけ（抜粋）</h2>
-<pre>const base = ['品番', '商品名', '数量', '単価', '在庫'];
-let sortCol = -1, dir = 'asc';
-
-const grid = new TssGrid(host, {
-  headers: base.slice(),
+<pre>const grid = new TssGrid(host, {
+  headers: ['品番', '商品名', '数量', '単価', '在庫'],
   columns: [{}, {}, { type:'number', thousands:true }, { type:'number', thousands:true, prefix:'¥' }, { type:'checkbox' }],
   data: rows,
+  // ★ 見出しを描くたびに呼ばれる＝今の並べ替え（grid.getSortState()）を見て ▲▼ を足す
+  onHeaderRender({ th, c, grid }) {   // grid は受け取った物（表を作っている最中にも呼ばれる）
+    const s = grid.getSortState()[0];
+    if (s &amp;&amp; s.col === c) th.append(s.dir === 'asc' ? ' ▲' : ' ▼');   // ★ ▲▼ は文字を足すだけ
+  },
   // ★ ヘッダクリックを横取りして並べ替え（return false で列選択は抑止）
-  onHeaderClick(c) {
-    dir = (sortCol === c &amp;&amp; dir === 'asc') ? 'desc' : 'asc';
-    sortCol = c;
-    grid.headers = base.map((h, i) =&gt; i === c ? h + (dir === 'asc' ? ' ▲' : ' ▼') : h); // ★ ▲▼ は文字を足すだけ
-    grid.sortBy(c, dir);   // ★ 状態を保ったまま並べ替え＋再描画
+  onBeforeHeaderClick({ c }) {
+    const s = grid.getSortState()[0];
+    grid.sortBy(c, (s &amp;&amp; s.col === c &amp;&amp; s.dir === 'asc') ? 'desc' : 'asc');   // ★ 状態を保ったまま並べ替え＋再描画
     return false;
   },
 });</pre>
 
 <script src="../src/tssgrid.js"></script>
 <script>
-  const base = ['品番', '商品名', '数量', '単価', '在庫'];
-  let sortCol = -1, dir = 'asc';
   const rows = [
     ['P-103', 'ワッシャー', '2400', '12', '1'],
     ['P-101', 'ナット M6', '350', '98', ''],
@@ -61,14 +60,17 @@ const grid = new TssGrid(host, {
   ];
   const grid = new TssGrid(document.getElementById('grid'), {
     name: 'sortdemo', showDump: true, width: 620,
-    headers: base.slice(),
+    headers: ['品番', '商品名', '数量', '単価', '在庫'],
     columns: [{}, {}, { type: 'number', thousands: true }, { type: 'number', thousands: true, prefix: '¥' }, { type: 'checkbox' }],
     data: rows,
-    onHeaderClick(c) {
-      dir = (sortCol === c && dir === 'asc') ? 'desc' : 'asc';
-      sortCol = c;
-      grid.headers = base.map((h, i) => i === c ? h + (dir === 'asc' ? ' ▲' : ' ▼') : h);
-      grid.sortBy(c, dir);
+    // 並べ替えの状態は本体が持つ（grid.getSortState()）＝Ctrl+Z で並べ替えを戻すと ▲▼ も戻る
+    onHeaderRender({ th, c, grid }) {   // grid は受け取った物を使う（表を作っている最中にも呼ばれる＝外の const grid はまだ使えない）
+      const s = grid.getSortState()[0];
+      if (s && s.col === c) th.append(s.dir === 'asc' ? ' ▲' : ' ▼');
+    },
+    onBeforeHeaderClick({ c }) {
+      const s = grid.getSortState()[0];
+      grid.sortBy(c, (s && s.col === c && s.dir === 'asc') ? 'desc' : 'asc');   // 同じ列なら昇順⇄降順
       return false;   // 列選択は抑止（クリック＝並べ替えに専念）
     },
   });

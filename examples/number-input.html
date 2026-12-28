@@ -46,7 +46,7 @@
 <h2>差し込み（抜粋）</h2>
 <pre>new TssGrid(host, {
   invalidMode: 'keep',                 // 不正セルを赤く保持（既定は 'revert'）
-  onInvalid: (rej) =&gt; showMessage(rej),// 弾かれた時に呼ばれる（両モード共通）
+  onInvalid: ({ rejections }) =&gt; showMessage(rejections),// 弾かれた時に呼ばれる（両モード共通）
   columns: [
     {},
     { type:'number', thousands:true },             // 全角→半角は既定でON
@@ -63,7 +63,7 @@
   // A: revert（既定）— onInvalid で「戻したよ」を通知（メッセージは任意）
   new TssGrid(document.getElementById('g1'), {
     name: 'num-revert', headers, columns: cols, data: data(), width: 360,
-    onInvalid: (rej) => {
+    onInvalid: ({ rejections: rej }) => {
       document.getElementById('m1').textContent = '⟲ 数値以外なので元に戻しました（' + rej.length + '件）';
       setTimeout(() => { document.getElementById('m1').innerHTML = '&nbsp;'; }, 1800);
     },
@@ -73,7 +73,7 @@
   new TssGrid(document.getElementById('g2'), {
     name: 'num-keep', headers, columns: cols, data: data(), width: 360,
     invalidMode: 'keep',
-    onInvalid: (rej) => {
+    onInvalid: ({ rejections: rej }) => {
       document.getElementById('m2').textContent = '⚠ 数値を入力してください（' + rej.map(x => '行' + (x.r + 1)).join(', ') + '）';
     },
   });

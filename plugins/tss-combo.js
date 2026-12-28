@@ -34,6 +34,8 @@
  */
 (function (root) {
   'use strict';
+  // 古い書き方などの [TssGrid] のエラーは、投げる前に Console にも出す（呼ぶ側の try/catch に捨てられても気づけるように）。本体の TssGrid._loud と同じ
+  function _tgLoud(msg) { var G = typeof TssGrid !== 'undefined' ? TssGrid : null; if (G && G._loud) return G._loud(msg); try { console.error(msg); } catch (_) {} return new Error(msg); }
   // ---- 小窓の置き場所と色（tss-calendar / time / datetime / cascade / combo / autocomplete で同じ中身。直す時は全部。tssTheme は filter / comment にも）----
   // anchor の下（入らなければ上・どちらにも入らなければ広いほう）。見えている範囲（visualViewport＝スマホのキーボードを
   // 除いた所）に収め、ページ/表のスクロール・画面の向き・キーボードの出入り・小窓の大きさの変化に付いていく。
@@ -85,7 +87,7 @@
   }
   // 小窓（body の直下に出す）に、開いた欄の色を写す。表やその親に付けた色・テーマ（data-tg-theme）は body の小窓には
   // 届かないため（html に付けたページ全体のテーマはそのまま届く）。写すのは tssgrid.css の ① 元の色だけ＝② は小窓の側で作る。
-  var TSS_THEME_VARS = ['--tg-cell-bg', '--tg-fg', '--tg-border', '--tg-wrap-border', '--tg-header-bg', '--tg-header-fg', '--tg-accent', '--tg-accent-fg', '--tg-edit-accent', '--tg-invalid-fg'];
+  var TSS_THEME_VARS = ['--tg-cell-bg', '--tg-fg', '--tg-border', '--tg-frame-border', '--tg-header-bg', '--tg-header-fg', '--tg-accent', '--tg-accent-fg', '--tg-edit-accent', '--tg-invalid-fg'];
   function tssTheme(pop, el) {
     if (!pop || !pop.style) return;
     if (pop._tssThemed) { pop.removeAttribute('data-tg-theme'); for (var j = 0; j < TSS_THEME_VARS.length; j++) pop.style.removeProperty(TSS_THEME_VARS[j]); pop._tssThemed = false; }
@@ -112,7 +114,7 @@
   // 0.1.x の { code } は 0.2.0 でやめた（黙って label をコードにするとデータがずれるので、エラーで案内）。
   function normOpt(o) {
     if (o && typeof o === 'object') {
-      if (o.code != null) throw new Error('[TssGrid] TssCombo の選択肢 { code } は 0.2.0 で { value } に変わりました（' + JSON.stringify(o) + '）');
+      if (o.code != null) throw _tgLoud('[TssGrid] TssCombo の選択肢 { code } は 0.2.0 で { value } に変わりました（' + JSON.stringify(o) + '）');
       var code = o.value != null ? o.value : o.label;
       return { code: String(code == null ? '' : code), label: String(o.label != null ? o.label : code) };
     }
@@ -159,7 +161,7 @@
       var rows = list.map(function (o, i) {
         return '<div class="tg-combo-item" data-i="' + i + '" role="option">' + esc(o.label) + '</div>';
       });
-      if (other) rows.push('<div class="tg-combo-sep"></div>' +
+      if (other) rows.push('<div class="tg-combo-separator"></div>' +
         '<div class="tg-combo-item tg-combo-other" data-other="1" role="option">' + esc(other.label) + '…</div>');
       pop.innerHTML = rows.join('');
       items = pop.querySelectorAll('.tg-combo-item');
@@ -187,7 +189,7 @@
 
     // ---- 入力表示（その他モード）----
     function showInput(initial) {
-      pop.innerHTML = '<div class="tg-combo-inputwrap">' +
+      pop.innerHTML = '<div class="tg-combo-input-box">' +
         '<input class="tg-combo-input" type="text" placeholder="' + esc(placeholder) + '">' +
         '<div class="tg-combo-actions"><button type="button" class="tg-combo-ok">確定</button>' +
         '<button type="button" class="tg-combo-back">戻る</button></div></div>';
@@ -249,7 +251,7 @@
   }
 
   // 値 → コードを引く関数を返す（同じ options/other から）。undo/redo・貼付でコードを値に追従させたい時、
-  //   onAfterChange: (chs) => chs.forEach(ch => { if (ch.c === 値列) grid.setValueRaw(ch.r, コード列, codeOf(grid.getValue(ch.r, 値列))); })
+  //   onAfterChange: ({ changes }) => changes.forEach(ch => { if (ch.c === 値列) grid.setValueRaw(ch.r, コード列, codeOf(grid.getValue(ch.r, 値列))); })
   // のように噛ませる（任意）。値が選択肢に無ければ other の code、空なら ''。
   TssCombo.codeOf = function (opts) {
     opts = opts || {};

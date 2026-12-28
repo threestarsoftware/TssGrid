@@ -13,15 +13,17 @@ declare const TssSum: {
 declare namespace TssSum {
   /** 明細の行（`grid.data[r]`＝値の配列）。 */
   type Row = any[];
+  /** when / of の引数（0.3.0 から ctx 1つ）。ctx に無い名前（古い書き方の row[列]）を読むとエラー。 */
+  interface RowCtx { r: number; row: Row; src: any; grid: TssGrid; }
 
   /** 合計行の定義。条件＋対象で集めるか、それまでの行から派生するか。 */
   interface RowSpec {
     /** 表示するラベル（先頭列。TssMerge があれば valueCol の手前まで横につながる）。 */
     label?: string;
     /** 対象にする明細の行（省略＝全行）。 */
-    when?: (row: Row) => boolean;
+    when?: (ctx: RowCtx) => boolean;
     /** 行ごとの値（省略＝sumCol／valueCol の値）。 */
-    of?: (row: Row) => number;
+    of?: (ctx: RowCtx) => number;
     /** 集めた合計に対して最後に1回だけ走る（例 税率ごとに1回だけ四捨五入する消費税）。 */
     after?: (sum: number) => number;
     /** それまでの行の値（配列）から派生（例 小計＋税）。指定すると when/of は使わない。 */
@@ -41,8 +43,8 @@ declare namespace TssSum {
     rowHeight?: number;
     /** 選択の枠を出すか（既定 false＝見せるだけの表）。 */
     cursor?: boolean;
-    /** 再計算のたびに呼ぶ（各行の値の配列）。 */
-    onCompute?: (values: number[]) => void;
+    /** 再計算のたびに呼ぶ。info.values＝各行の値の配列・info.grid＝明細の表・info.sumGrid＝合計の表。 */
+    onCompute?: (info: { values: number[]; grid: TssGrid; sumGrid: TssGrid }) => void;
     /** 合計の表の name（既定 source.name + '-sum'）。 */
     name?: string;
     /** モジュール利用時に TssGrid のコンストラクタを渡す（既定 window.TssGrid）。 */

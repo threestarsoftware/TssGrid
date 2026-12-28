@@ -14,8 +14,8 @@
  *    grid.getPlugin('sort').getState();                                               // { col, dir } または null
  *
  *  opts: columns（対象列の配列・省略=全リーフ列） / initial（{col, dir:'asc'|'desc'}） / iconOnly（既定 false）。
- *  メモ: 単一列ソート（多段は grid.sortByCols を直接）。onHeaderClick / onHeaderRender フックを「連鎖」して使う
- *        （既存の指定があれば保ちつつ上乗せ）。sortBy→再描画→onHeaderRender 再実行で ▲▼ の点灯も自動更新。
+ *  メモ: 単一列ソート（多段は grid.sortByCols を直接）。grid.on('beforeHeaderClick') / grid.on('headerRender') で付ける
+ *        （利用者の onBeforeHeaderClick / onHeaderRender はそのまま）。sortBy→再描画→headerRender 再実行で ▲▼ の点灯も自動更新。
  */
 (function (root) {
   'use strict';
@@ -24,7 +24,8 @@
     opts = opts || {};
     const iconOnly = !!opts.iconOnly;
     return function (grid) {
-      const cur = { col: -1, dir: null };   // dir: 'asc' | 'desc' | null（唯一の状態）
+      // 並べ替えの状態は本体（grid.getSortState()）が持つ＝Undo / Redo・grid.sortBy を直接呼んだ時も ▲▼ が行の順番と合う
+      const cur = () => { const st = grid.getSortState(); return st.length === 1 ? { col: st[0].col, dir: st[0].dir } : { col: -1, dir: null }; };
 
       // 対象列 index の集合（省略時は全リーフ列）
       const targets = (() => {
@@ -37,61 +38,59 @@
 
       // 昇順 → 降順 → 元の順（clearSort）を1列で循環。
       function cycle(c) {
-        if (cur.col !== c) { cur.col = c; cur.dir = 'asc'; grid.sortBy(c, 'asc'); }
-        else if (cur.dir === 'asc') { cur.dir = 'desc'; grid.sortBy(c, 'desc'); }
-        else { cur.col = -1; cur.dir = null; if (!grid.clearSort()) grid.redraw(); }
+        const s = cur();
+        if (s.col !== c) grid.sortBy(c, 'asc');
+        else if (s.dir === 'asc') grid.sortBy(c, 'desc');
+        else if (!grid.clearSort()) grid.redraw();
       }
 
-      // ---- クリック（onHeaderClick を連鎖）----
-      const prevClick = grid.onHeaderClick;
-      grid.onHeaderClick = function (c, e) {
+      // ---- クリック（grid.on('beforeHeaderClick')）。列の選択は今までどおり通す（false を返さない）----
+      const offs = [];
+      offs.push(grid.on('beforeHeaderClick', function (info) {
+        const c = info.c, e = info.event;
         // ソート対象で、漏斗(filter)以外のクリック。iconOnly なら ▲▼ の上だけ。
-        const onFunnel = e && e.target && e.target.closest && e.target.closest('.tg-filter-btn');
-        const onInd = e && e.target && e.target.closest && e.target.closest('.tg-sort-ind');
+        const onFunnel = e && e.target && e.target.closest && e.target.closest('.tg-filter-button');
+        const onInd = e && e.target && e.target.closest && e.target.closest('.tg-sort-indicator');
         if (isTarget(c) && !onFunnel && (!iconOnly || onInd)) cycle(c);
-        // 既存の onHeaderClick を尊重（false なら列選択を抑止）。ソート自身は選択を奪わない。
-        if (prevClick) { let r; try { r = prevClick.call(grid, c, e); } catch (_) {} if (r === false) return false; }
         return undefined;   // 列選択は今までどおり通す
-      };
+      }));
 
-      // ---- ▲▼ インジケータ（onHeaderRender を連鎖。再描画毎に自動で付け直し）----
-      const prevRender = grid.onHeaderRender;
-      grid.onHeaderRender = function (th, c) {
-        if (prevRender) { try { prevRender.call(grid, th, c); } catch (_) {} }
+      // ---- ▲▼ インジケータ（grid.on('headerRender')。再描画毎に自動で付け直し）----
+      offs.push(grid.on('headerRender', function (info) {
+        const th = info.th, c = info.c;
         if (!isTarget(c)) return;
         th.classList.add('tg-sortable');
-        const dir = (c === cur.col) ? cur.dir : null;
+        const hit = grid.getSortState().find(x => x.col === c), dir = hit ? hit.dir : null;   // 多段（sortByCols）なら並べている列全部が点く
         const ind = document.createElement('span');
-        ind.className = 'tg-sort-ind' + (dir ? ' tg-' + dir : '');
-        ind.innerHTML = '<span class="tg-sort-up"></span><span class="tg-sort-dn"></span>';
+        ind.className = 'tg-sort-indicator' + (dir ? ' tg-' + dir : '');
+        ind.innerHTML = '<span class="tg-sort-asc"></span><span class="tg-sort-desc"></span>';
         th.appendChild(ind);
-      };
+      }));
       grid.root.classList.add('tg-has-sort');
-      if (iconOnly) grid.root.classList.add('tg-sort-icononly');
+      if (iconOnly) grid.root.classList.add('tg-sort-icon-only');
 
       // 初期の並び
       if (opts.initial && opts.initial.col != null) {
         const ci = grid._resolveCol ? grid._resolveCol(opts.initial.col) : (typeof opts.initial.col === 'number' ? opts.initial.col : -1);
-        if (ci >= 0 && isTarget(ci)) { cur.col = ci; cur.dir = opts.initial.dir === 'desc' ? 'desc' : 'asc'; grid.sortBy(ci, cur.dir); }
+        if (ci >= 0 && isTarget(ci)) grid.sortBy(ci, opts.initial.dir === 'desc' ? 'desc' : 'asc');
       }
-      grid.buildTable();   // インジケータを反映（onHeaderRender 実行）
+      grid.buildTable();   // インジケータを反映（headerRender 実行）
 
       return {
         name: 'sort',
         // 現在の並び { col:(dataキー or index), dir } または null
-        getState: () => (cur.col >= 0 ? { col: (grid.columns[cur.col] && grid.columns[cur.col].data != null ? grid.columns[cur.col].data : cur.col), dir: cur.dir } : null),
+        getState: () => { const s = cur(); return s.col >= 0 ? { col: (grid.columns[s.col] && grid.columns[s.col].data != null ? grid.columns[s.col].data : s.col), dir: s.dir } : null; },
         // プログラムから並べ替え（UIの点灯も同期）
         sortBy: (c, dir) => {
           const ci = grid._resolveCol ? grid._resolveCol(c) : (typeof c === 'number' ? c : -1);
           if (ci < 0 || !isTarget(ci)) return;
-          cur.col = ci; cur.dir = dir === 'desc' ? 'desc' : 'asc'; grid.sortBy(ci, cur.dir);
+          grid.sortBy(ci, dir === 'desc' ? 'desc' : 'asc');
         },
-        clear: () => { cur.col = -1; cur.dir = null; if (!grid.clearSort()) grid.redraw(); },
+        clear: () => { if (!grid.clearSort()) grid.redraw(); },
         destroy: function () {
-          grid.onHeaderClick = prevClick || null;
-          grid.onHeaderRender = prevRender || null;
-          grid.root.classList.remove('tg-has-sort', 'tg-sort-icononly');
-          if (grid.table) grid.table.querySelectorAll('.tg-sort-ind').forEach(el => el.remove());
+          offs.forEach(off => off()); offs.length = 0;
+          grid.root.classList.remove('tg-has-sort', 'tg-sort-icon-only');
+          if (grid.table) grid.table.querySelectorAll('.tg-sort-indicator').forEach(el => el.remove());
           if (grid.table) grid.table.querySelectorAll('th.tg-sortable').forEach(th => th.classList.remove('tg-sortable'));
           grid.buildTable();
         },

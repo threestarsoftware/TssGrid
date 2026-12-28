@@ -1,17 +1,17 @@
 /* TssAutocomplete — 候補サジェスト ポップアップ。見た目は変数とクラスで自由に。 */
-.tg-ac {
-  position: fixed; z-index: 9999; background: var(--tg-pop-bg, #fff); color: var(--tg-pop-fg);
-  border: 1px solid var(--tg-ac-border, var(--tg-pop-border, #c3ccd6)); border-radius: 6px;
-  box-shadow: 0 6px 24px var(--tg-pop-shadow, rgba(20, 40, 80, .18)); padding: 4px;
+.tg-autocomplete {
+  position: fixed; z-index: 9999; background: var(--tg-popup-bg, #fff); color: var(--tg-popup-fg);
+  border: 1px solid var(--tg-autocomplete-border, var(--tg-popup-border, #c3ccd6)); border-radius: 6px;
+  box-shadow: 0 6px 24px var(--tg-popup-shadow, rgba(20, 40, 80, .18)); padding: 4px;
   font: inherit; box-sizing: border-box;
 }
-.tg-ac-input {
+.tg-autocomplete-input {
   width: 100%; box-sizing: border-box; font: inherit; padding: 4px 6px;
-  border: 1px solid var(--tg-ac-input-border, var(--tg-pop-border, #cfd7e0)); border-radius: 4px; outline: none;
-  background: var(--tg-pop-bg, #fff); color: var(--tg-pop-fg, FieldText);
+  border: 1px solid var(--tg-autocomplete-input-border, var(--tg-popup-border, #cfd7e0)); border-radius: 4px; outline: none;
+  background: var(--tg-popup-bg, #fff); color: var(--tg-popup-fg, FieldText);
 }
-.tg-ac-input:focus { border-color: var(--tg-ac-accent, var(--tg-pop-accent, #0d9488)); }
-.tg-ac-list { max-height: 220px; overflow-y: auto; margin-top: 4px; }
-.tg-ac-item { padding: 5px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
-.tg-ac-item:hover { background: var(--tg-ac-hover, var(--tg-pop-hover, #eef2f6)); }
-.tg-ac-item.tg-hi { background: var(--tg-ac-accent, var(--tg-pop-accent, #0d9488)); color: var(--tg-pop-accent-fg, #fff); }
+.tg-autocomplete-input:focus { border-color: var(--tg-autocomplete-accent, var(--tg-popup-accent, #0d9488)); }
+.tg-autocomplete-list { max-height: 220px; overflow-y: auto; margin-top: 4px; }
+.tg-autocomplete-item { padding: 5px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.tg-autocomplete-item:hover { background: var(--tg-autocomplete-hover-bg, var(--tg-popup-hover-bg, #eef2f6)); }
+.tg-autocomplete-item.tg-active { background: var(--tg-autocomplete-accent, var(--tg-popup-accent, #0d9488)); color: var(--tg-popup-accent-fg, #fff); }

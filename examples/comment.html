@@ -23,7 +23,7 @@
 <div class="note">
 Excel の「コメント/メモ」風。<b>コメントのあるセルは右上に赤い三角</b>、<b>PC はホバー・スマホはタップで吹き出し</b>、<b>右クリック or Shift+F2 で挿入・編集・削除</b>（編集中は Ctrl+Enter で保存／Esc で取消）。
 <br>★<b>他プラグインと干渉しません</b>：セルのフック（<code>cellClass</code>/<code>cellStyle</code>/<code>editor</code>/<code>format</code>）を一切奪わず、自前で <code>&lt;td&gt;</code> にクラスを足すだけ。この表では<b>スコア60未満を赤くする条件付き書式（cellClass）</b>も同時に動いていて、<b>赤いセルにもコメント（三角）が両立</b>します。
-<br>キーは <code>rowId</code>（ここでは <code>row.id</code>）＋列キーで持つので、<b>並べ替えてもコメントは同じデータ行に追従</b>します。保存は <code>onCommentChange</code> で通知するだけ（下のログに出します）。
+<br>キーは <code>rowId</code>（ここでは元のレコードの <code>id</code>＝<code>ctx.src.id</code>）＋列キーで持つので、<b>並べ替えてもコメントは同じデータ行に追従</b>します。保存は <code>onCommentChange</code> で通知するだけ（下のログに出します）。
 </div>
 
 <p>
@@ -72,7 +72,7 @@ Excel の「コメント/メモ」風。<b>コメントのあるセルは右上�
 
   // ★コメント・プラグイン。rowId で安定キー・onCommentChange で永続化を委譲。
   const comment = grid.usePlugin(TssComment.plugin({
-    rowId: (row) => row.id,
+    rowId: ({ src }) => src.id,                // 元のレコードの id（列に出していない項目）
     comments: [
       { id: 101, dataKey: 'score', text: '上期MVP候補。来期は目標上振れ想定。' },
       { id: 102, dataKey: 'score', text: '要フォロー：研修の受講を調整中。' },

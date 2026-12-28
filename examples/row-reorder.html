@@ -65,7 +65,7 @@
       name: 'reorder', width: 480, headers: ['順位', '名前', '部署', '備考'],
       rowReorder: (mode === 'whole') ? 'header' : true,
       rowReorderMark: (mark === 'none') ? false : mark,
-      onAfterRowMove: (from, to, count) => {
+      onRowMove: ({ from, to, count }) => {
         const what = count > 1 ? `${from + 1}〜 の ${count} 行` : `${from + 1} 行目`;
         document.getElementById('log').textContent = `移動: ${what} → ${to + 1} 行目へ`;
       },
@@ -78,7 +78,7 @@
     L.push("  rowReorder: " + (mode === 'whole' ? "'header'," : 'true,') + (mode === 'whole' ? '   // セル全体で移動（クリック=選択/ドラッグ=移動）' : '       // ⠿ アイコンだけ掴める'));
     L.push("  rowReorderMark: " + (mark === 'none' ? 'false' : "'" + mark + "'") + ",   // ⠿ の位置: before/after/false");
     if (!num) L.push("  rowHeaderLabel: false,   // 番号なし");
-    L.push("  onAfterRowMove: (from, to, count) => { ... },");
+    L.push("  onRowMove: ({ from, to, count }) => { ... },");
     L.push("  data: rows,");
     L.push("});");
     L.push("// プログラムからは grid.moveRow(from, to) でも移動可");

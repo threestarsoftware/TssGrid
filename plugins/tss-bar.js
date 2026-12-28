@@ -23,14 +23,15 @@
  */
 (function (root) {
   'use strict';
+  // 古い書き方などの [TssGrid] のエラーは、投げる前に Console にも出す（呼ぶ側の try/catch に捨てられても気づけるように）。本体の TssGrid._loud と同じ
+  function _tgLoud(msg) { var G = typeof TssGrid !== 'undefined' ? TssGrid : null; if (G && G._loud) return G._loud(msg); try { console.error(msg); } catch (_) {} return new Error(msg); }
   function r2(n) { return Math.round(n * 100) / 100; }
   var OLD = ['showValue', 'decimals', 'suffix', 'labelWidth', 'radius'];
-  var warnedFormat = false;
 
   function TssBar(opts) {
     opts = opts || {};
     for (var i = 0; i < OLD.length; i++) if (opts[OLD[i]] != null) {
-      throw new Error('[TssGrid] TssBar の ' + OLD[i] + ' は 0.2.0 でなくなりました（棒は cellStyle で背景に敷く形に。数字の形は列の format、数字の余白は space）');
+      throw _tgLoud('[TssGrid] TssBar の ' + OLD[i] + ' は 0.2.0 でなくなりました（棒は cellStyle で背景に敷く形に。数字の形は列の format、数字の余白は space）');
     }
     var min = (opts.min != null) ? opts.min : 0, max = (opts.max != null) ? opts.max : 100;
     var color = opts.color || 'rgba(13,148,136,.25)', track = opts.track || null;
@@ -41,13 +42,6 @@
     var full = space ? 'calc(100% - ' + space + 'px)' : '100%';
 
     return function (value, cell) {
-      // format として呼ばれた（3つ目に行の配列が来る）＝0.1.x の使い方
-      if (arguments.length >= 3 && Array.isArray(arguments[2])) {
-        // 表は format の中のエラーを握って元の値を出す＝投げるだけでは気づけないので、1回だけ console.error でも知らせる
-        var msg = '[TssGrid] TssBar は 0.2.0 で cellStyle 用に変わりました: { cellStyle: TssBar({…}) }（html:true は不要・数字の形は列の format）';
-        if (!warnedFormat) { warnedFormat = true; try { console.error(msg); } catch (_) {} }
-        throw new Error(msg);
-      }
       var s = String(value == null ? '' : value).trim();
       if (s === '' || !isFinite(Number(s))) return null;
       var v = Number(s);

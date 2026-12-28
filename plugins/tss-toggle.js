@@ -26,7 +26,7 @@
     return function (value) {
       var v = String(value == null ? '' : value);
       return '<span class="tg-toggle">' + opts.map(function (o) {
-        return '<span class="tg-seg' + (o.value === v ? ' tg-active' : '') + '" data-tg-v="' + esc(o.value) + '">' + esc(o.label) + '</span>';
+        return '<span class="tg-toggle-option' + (o.value === v ? ' tg-selected' : '') + '" data-tg-v="' + esc(o.value) + '">' + esc(o.label) + '</span>';
       }).join('') + '</span>';
     };
   }
@@ -59,7 +59,7 @@
       function editable(r, c) { return grid._isReadOnly ? !grid._isReadOnly(r, c) : (!grid.readOnly && !(grid.columns[c] && grid.columns[c].readOnly === true)); }
 
       function onClick(e) {
-        var seg = e.target.closest && e.target.closest('.tg-seg[data-tg-v]'); if (!seg) return;
+        var seg = e.target.closest && e.target.closest('.tg-toggle-option[data-tg-v]'); if (!seg) return;
         var td = seg.closest('td[data-c]'); if (!td) return;
         var c = +td.dataset.c, r = +td.dataset.r;
         if (!valsOf(c) || !editable(r, c)) return;

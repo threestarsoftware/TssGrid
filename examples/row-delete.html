@@ -62,11 +62,11 @@
       name: 'rowdel', width: 480, headers: ['名前', '部署', '休む日'],
       rowDelete: true,
       minRows: min,
-      onStructureChange: (info) => {
+      onAfterStructureChange: (info) => {
         if (info.type === 'deleteRows') document.getElementById('log').textContent =
-          (info.undo ? '元に戻しました（削除を取り消し）' : (info.r0 + 1) + ' 行目を削除しました（Ctrl+Z で復活）');
+          (info.source === 'undo' ? '元に戻しました（削除を取り消し）' : (info.r0 + 1) + ' 行目を削除しました（Ctrl+Z で復活）');
       },
-      onAfterChange: (chs, source) => {
+      onAfterChange: ({ source }) => {
         if (source === 'delete' && grid.rowCount === 1) document.getElementById('log').textContent =
           '最後の1行なので削除せず「中身クリア」しました（行は残る・Ctrl+Z で復活）';
       },

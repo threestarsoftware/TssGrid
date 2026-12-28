@@ -14,11 +14,11 @@
   pre { background: #0b1020; color: #cfe; padding: 12px 14px; border-radius: 8px; font-size: 12.5px; overflow: auto; max-width: 760px; }
   #log { font-size: 13px; color: #1a3a6b; min-height: 20px; margin-top: 8px; }
   /* セル内ボタン */
-  .tg-cellbtn { font: inherit; font-size: 12px; padding: 2px 9px; border: 1px solid #cbd2dc; background: #fff;
+  .ex-cellbtn { font: inherit; font-size: 12px; padding: 2px 9px; border: 1px solid #cbd2dc; background: #fff;
     border-radius: 5px; cursor: pointer; margin: 0 2px; vertical-align: middle; }
-  .tg-cellbtn:hover { background: #eef4ff; border-color: #1573c0; }
-  .tg-cellbtn.mini { padding: 2px 6px; color: #8a94a0; }
-  .tg-cellbtn.mini:hover { color: #d61f2b; border-color: #d61f2b; background: #ffe3e6; }
+  .ex-cellbtn:hover { background: #eef4ff; border-color: #1573c0; }
+  .ex-cellbtn.mini { padding: 2px 6px; color: #8a94a0; }
+  .ex-cellbtn.mini:hover { color: #d61f2b; border-color: #d61f2b; background: #ffe3e6; }
   .file-name { display: inline-block; max-width: 150px; overflow: hidden; text-overflow: ellipsis;
     white-space: nowrap; vertical-align: middle; }
   .file-hint { color: #9aa3af; font-size: 11px; margin-left: 6px; }
@@ -56,12 +56,12 @@
       // ★添付列: format は第1引数にこのセルの値(パス)が来る。値の有無で表示を出し分け。
       { html: true, readOnly: true, width: 320, format: (value, { r }) => {
         const path = value || '';
-        if (!path) return '<button type="button" class="tg-cellbtn" data-act="upload">＋ 追加</button>' +
+        if (!path) return '<button type="button" class="ex-cellbtn" data-act="upload">＋ 追加</button>' +
                           '<span class="file-hint">またはドロップ</span>';
         const name = path.split('/').pop();
         return '<span class="file-name" title="' + esc(path) + '">📎 ' + esc(name) + '</span>' +
-               '<button type="button" class="tg-cellbtn" data-act="reupload">差替</button>' +
-               '<button type="button" class="tg-cellbtn mini" data-act="clear" title="削除">×</button>';
+               '<button type="button" class="ex-cellbtn" data-act="reupload">差替</button>' +
+               '<button type="button" class="ex-cellbtn mini" data-act="clear" title="削除">×</button>';
       } },
     ],
     data: [
@@ -99,7 +99,7 @@
   };
 
   grid.table.addEventListener('click', (e) => {
-    const b = e.target.closest('.tg-cellbtn'); if (!b) return;
+    const b = e.target.closest('.ex-cellbtn'); if (!b) return;
     const tr = b.closest('tr[data-r]'); if (!tr) return;
     const r = +tr.dataset.r, act = b.dataset.act;
     if (act === 'upload' || act === 'reupload') pickFile(r);

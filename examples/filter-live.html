@@ -71,7 +71,7 @@
   document.getElementById('q').oninput = e => {
     const q = e.target.value.trim();
     if (!q) return grid.clearFilter();
-    grid.filter(row => String(row[1]).indexOf(q) >= 0);   // 氏名（col1）部分一致
+    grid.filter(({ row }) => String(row[1]).indexOf(q) >= 0);   // 氏名（col1）部分一致（ctx.row＝その行の値）
   };
   document.getElementById('clear').onclick = () => { document.getElementById('q').value = ''; grid.clearFilter(); };
 </script>

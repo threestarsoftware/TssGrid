@@ -1,21 +1,21 @@
-/* TssSort — ヘッダの並べ替えUI（plugins/tss-sort.js）。▲▼ は小さな三角を縦2段。色は --tg-sort-dim / --tg-sort-hover / --tg-sort-off（見出しの文字色を薄めた色）と --tg-header-accent（点灯中）。
+/* TssSort — ヘッダの並べ替えUI（plugins/tss-sort.js）。▲▼ は小さな三角を縦2段。色は --tg-sort-dim / --tg-sort-hover-fg / --tg-sort-off（見出しの文字色を薄めた色）と --tg-header-accent（点灯中）。
    既定は薄いグレー（常時表示＝出入りのピコピコ無し）、点灯中の向きだけアクセント色。漏斗(filter)の右に並ぶ。 */
-.tssgrid .tg-table thead th .tg-sort-ind {
+.tssgrid .tg-table thead th .tg-sort-indicator {
   display: inline-flex; flex-direction: column; justify-content: center; gap: 2px;
   margin-left: 5px; vertical-align: middle; line-height: 0; user-select: none; cursor: pointer;
 }
-.tssgrid .tg-table thead th .tg-sort-ind .tg-sort-up,
-.tssgrid .tg-table thead th .tg-sort-ind .tg-sort-dn {
+.tssgrid .tg-table thead th .tg-sort-indicator .tg-sort-asc,
+.tssgrid .tg-table thead th .tg-sort-indicator .tg-sort-desc {
   width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent;
 }
-.tssgrid .tg-table thead th .tg-sort-ind .tg-sort-up { border-bottom: 5px solid var(--tg-sort-dim); }
-.tssgrid .tg-table thead th .tg-sort-ind .tg-sort-dn { border-top: 5px solid var(--tg-sort-dim); }
-.tssgrid .tg-table thead th .tg-sort-ind:hover .tg-sort-up { border-bottom-color: var(--tg-sort-hover); }
-.tssgrid .tg-table thead th .tg-sort-ind:hover .tg-sort-dn { border-top-color: var(--tg-sort-hover); }
+.tssgrid .tg-table thead th .tg-sort-indicator .tg-sort-asc { border-bottom: 5px solid var(--tg-sort-dim); }
+.tssgrid .tg-table thead th .tg-sort-indicator .tg-sort-desc { border-top: 5px solid var(--tg-sort-dim); }
+.tssgrid .tg-table thead th .tg-sort-indicator:hover .tg-sort-asc { border-bottom-color: var(--tg-sort-hover-fg); }
+.tssgrid .tg-table thead th .tg-sort-indicator:hover .tg-sort-desc { border-top-color: var(--tg-sort-hover-fg); }
 /* 点灯：確定した向きだけアクセント色、反対側は薄く落とす（--tg-sort-off） */
-.tssgrid .tg-table thead th .tg-sort-ind.tg-asc .tg-sort-up { border-bottom-color: var(--tg-sort-accent, var(--tg-header-accent)); }
-.tssgrid .tg-table thead th .tg-sort-ind.tg-desc .tg-sort-dn { border-top-color: var(--tg-sort-accent, var(--tg-header-accent)); }
-.tssgrid .tg-table thead th .tg-sort-ind.tg-asc .tg-sort-dn { border-top-color: var(--tg-sort-off); }
-.tssgrid .tg-table thead th .tg-sort-ind.tg-desc .tg-sort-up { border-bottom-color: var(--tg-sort-off); }
+.tssgrid .tg-table thead th .tg-sort-indicator.tg-asc .tg-sort-asc { border-bottom-color: var(--tg-sort-accent, var(--tg-header-accent)); }
+.tssgrid .tg-table thead th .tg-sort-indicator.tg-desc .tg-sort-desc { border-top-color: var(--tg-sort-accent, var(--tg-header-accent)); }
+.tssgrid .tg-table thead th .tg-sort-indicator.tg-asc .tg-sort-desc { border-top-color: var(--tg-sort-off); }
+.tssgrid .tg-table thead th .tg-sort-indicator.tg-desc .tg-sort-asc { border-bottom-color: var(--tg-sort-off); }
 /* 本体クリックでも並べ替える既定モードでは見出し全体にカーソルを出す（iconOnly は ▲▼ だけ） */
-.tssgrid:not(.tg-sort-icononly) .tg-table thead th.tg-sortable { cursor: pointer; }
+.tssgrid:not(.tg-sort-icon-only) .tg-table thead th.tg-sortable { cursor: pointer; }

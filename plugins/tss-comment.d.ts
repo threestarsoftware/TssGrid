@@ -1,7 +1,7 @@
 // TssComment — セルの注釈（Excel のコメント/メモ風）。マーカー＋ホバー吹き出し＋編集。
 // ★セルのフック（cellClass/cellStyle/editor/format）を奪わない＝他プラグイン・条件付き書式と共存。
 // 永続化は持たず onCommentChange で通知するだけ（保存/読込はホストが持つ）。
-import { TssGrid } from '../src/tssgrid';
+import { TssGrid, CellCtx, MenuInfo } from '../src/tssgrid';
 
 export = TssComment;
 export as namespace TssComment;
@@ -31,6 +31,19 @@ declare namespace TssComment {
     /** 削除時は ''。 */
     text: string;
     action: 'set' | 'delete';
+    grid: TssGrid;
+  }
+
+  /** rowId の引数（0.3.0 から ctx 1つ）。ctx に無い名前を読むとエラー。 */
+  interface RowIdCtx {
+    r: number;
+    /** 行の値の配列（grid.data[r]）。 */
+    row: any[];
+    /** { dataキー: 値 }（grid.getRows()[r]）。 */
+    values: Record<string, unknown>;
+    /** 元のレコード（オブジェクトのデータの時。配列の時は null）。 */
+    src: any;
+    grid: TssGrid;
   }
 
   interface Labels {
@@ -48,14 +61,13 @@ declare namespace TssComment {
     comments?: CommentRecord[];
     /**
      * 行の安定ID。ソート/フィルタ/行削除/再読込に追従させるため、行を一意に指す値を返す
-     * （例: `(row) => row.detailId`）。省略時は行インデックス（＝並べ替えると位置基準になる）。
-     * `row` は `grid.getRows()[r]`（オブジェクト）。
+     * （例: `({ values }) => values.detailId`）。省略時は行インデックス（＝並べ替えると位置基準になる）。
      */
-    rowId?: (row: Record<string, unknown>, r: number) => string | number;
+    rowId?: (ctx: RowIdCtx) => string | number;
     /** コメントが変わるたびに呼ぶ（永続化はホストへ委譲）。 */
     onCommentChange?: (info: ChangeInfo) => void;
     /** そのセルにコメントして良いか（既定 true）。保存済み行のロック等に。 */
-    canComment?: (r: number, c: number) => boolean;
+    canComment?: (ctx: CellCtx) => boolean;
     /** 閲覧専用（マーカー＋ホバー表示のみ・編集/削除・メニュー・Shift+F2 を出さない）。 */
     readOnly?: boolean;
     /** ボタン/メニューの文言。 */
@@ -66,10 +78,11 @@ declare namespace TssComment {
 
   /** contextMenu に混ぜる項目（挿入/編集・削除）。 */
   interface MenuItem {
-    name: string | ((arg: unknown) => string);
+    name: string | ((info: MenuInfo) => string);
     key: string;
-    disabled?: (arg: unknown) => boolean;
-    callback?: (arg: unknown) => void;
+    hidden?: (info: MenuInfo) => boolean;
+    disabled?: (info: MenuInfo) => boolean;
+    callback?: (info: MenuInfo) => void;
   }
 
   interface Controller {

@@ -111,7 +111,7 @@
   }
   // 小窓（body の直下に出す）に、開いた欄の色を写す。表やその親に付けた色・テーマ（data-tg-theme）は body の小窓には
   // 届かないため（html に付けたページ全体のテーマはそのまま届く）。写すのは tssgrid.css の ① 元の色だけ＝② は小窓の側で作る。
-  var TSS_THEME_VARS = ['--tg-cell-bg', '--tg-fg', '--tg-border', '--tg-wrap-border', '--tg-header-bg', '--tg-header-fg', '--tg-accent', '--tg-accent-fg', '--tg-edit-accent', '--tg-invalid-fg'];
+  var TSS_THEME_VARS = ['--tg-cell-bg', '--tg-fg', '--tg-border', '--tg-frame-border', '--tg-header-bg', '--tg-header-fg', '--tg-accent', '--tg-accent-fg', '--tg-edit-accent', '--tg-invalid-fg'];
   function tssTheme(pop, el) {
     if (!pop || !pop.style) return;
     if (pop._tssThemed) { pop.removeAttribute('data-tg-theme'); for (var j = 0; j < TSS_THEME_VARS.length; j++) pop.style.removeProperty(TSS_THEME_VARS[j]); pop._tssThemed = false; }
@@ -241,16 +241,16 @@
     }
     function itemHTML(n, i) {
       var branch = isBranch(n), other = !!n.other;
-      return '<div class="tg-casc-item' + (branch ? ' branch' : '') + (other ? ' tg-casc-other' : '') + '" data-i="' + i + '" role="menuitem" tabindex="-1">' +
-        '<span class="tg-casc-label">' + esc(n.label) + (other ? '…' : '') + (other && otherText(n) ? '<span class="tg-casc-cur">（' + esc(otherText(n)) + '）</span>' : '') + '</span>' + (branch ? '<span class="tg-casc-arrow">' + (drill ? '›' : '▸') + '</span>' : '') + '</div>';
+      return '<div class="tg-cascade-item' + (branch ? ' branch' : '') + (other ? ' tg-cascade-other' : '') + '" data-i="' + i + '" role="menuitem" tabindex="-1">' +
+        '<span class="tg-cascade-label">' + esc(n.label) + (other ? '…' : '') + (other && otherText(n) ? '<span class="tg-cascade-other-text">（' + esc(otherText(n)) + '）</span>' : '') + '</span>' + (branch ? '<span class="tg-cascade-arrow">' + (drill ? '›' : '▸') + '</span>' : '') + '</div>';
     }
     // 「その他」の入力欄（共通）。wrap に入れて、確定/戻るを結ぶ。
     function buildInput(wrap, n, onBack) {
-      wrap.innerHTML += '<div class="tg-casc-inputwrap">' +
-        '<input class="tg-casc-input" type="text" placeholder="' + esc(placeholder) + '">' +
-        '<div class="tg-casc-actions"><button type="button" class="tg-casc-ok">確定</button>' +
-        '<button type="button" class="tg-casc-back">戻る</button></div></div>';
-      var input = wrap.querySelector('.tg-casc-input');
+      wrap.innerHTML += '<div class="tg-cascade-input-box">' +
+        '<input class="tg-cascade-input" type="text" placeholder="' + esc(placeholder) + '">' +
+        '<div class="tg-cascade-actions"><button type="button" class="tg-cascade-ok">確定</button>' +
+        '<button type="button" class="tg-cascade-back">戻る</button></div></div>';
+      var input = wrap.querySelector('.tg-cascade-input');
       input.value = otherText(n);   // 前に打った文字を入れて開く（少し直すだけで済む）
       input.addEventListener('compositionstart', function () { composing = true; });
       input.addEventListener('compositionend', function () { composing = false; });
@@ -258,15 +258,15 @@
         if (e.key === 'Enter') { if (composing || e.isComposing || e.keyCode === 229) return; e.preventDefault(); commitOther(n, input.value); }
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onBack(); }
       });
-      wrap.querySelector('.tg-casc-ok').addEventListener('mousedown', function (e) { e.preventDefault(); commitOther(n, input.value); });
-      wrap.querySelector('.tg-casc-back').addEventListener('mousedown', function (e) { e.preventDefault(); onBack(); });
+      wrap.querySelector('.tg-cascade-ok').addEventListener('mousedown', function (e) { e.preventDefault(); commitOther(n, input.value); });
+      wrap.querySelector('.tg-cascade-back').addEventListener('mousedown', function (e) { e.preventDefault(); onBack(); });
       setTimeout(function () { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }, 0);
     }
 
     // ---- flyout（PC）: 右へ横に開く ----
     function openInput(n, depth, anchorEl) {
       closeFrom(depth + 1);
-      var pop = newPop('tg-casc-inputpop');
+      var pop = newPop('tg-cascade-input-popup');
       pop._isInput = true; pop._depth = depth + 1;
       panels[depth + 1] = pop;
       buildInput(pop, n, function () { closeFrom(depth + 1); var pp = panels[depth]; if (pp && pp._active != null && pp._items[pp._active]) pp._items[pp._active].focus(); });
@@ -274,7 +274,7 @@
       return pop;
     }
     function bindItems(pop, nodes, depth) {
-      var items = pop.querySelectorAll('.tg-casc-item');
+      var items = pop.querySelectorAll('.tg-cascade-item');
       pop._items = items; pop._active = null; pop._depth = depth;
       pop._activate = function (idx) { Array.prototype.forEach.call(items, function (el, k) { el.classList.toggle('tg-active', k === idx); }); pop._active = idx; if (items[idx] && items[idx].scrollIntoView) items[idx].scrollIntoView({ block: 'nearest' }); };
       return items;
@@ -311,14 +311,14 @@
     // ---- drill（スマホ）: 1枚の中で段を入れ替える。上に「‹ 親」の戻る行 ----
     var dpop = null, dNodes = null, dDepth = 0;
     function drillNodesAt(depth) { var ns = roots; for (var d = 0; d < depth; d++) ns = chosen[d].children; return ns; }
-    function drillBackRow(label) { return '<div class="tg-casc-dback" role="button" tabindex="-1">‹ ' + esc(label) + '</div>'; }
+    function drillBackRow(label) { return '<div class="tg-cascade-drill-back" role="button" tabindex="-1">‹ ' + esc(label) + '</div>'; }
     function drillBack() { if (dDepth > 0) { var from = chosen[dDepth - 1]; drillShow(dDepth - 1, from); } }
     function drillShow(depth, highlightNode) {
       dDepth = depth; chosen.length = depth; dNodes = drillNodesAt(depth);
       dpop._isInput = false;
       dpop.innerHTML = (depth > 0 ? drillBackRow(chosen[depth - 1].label) : '') + dNodes.map(itemHTML).join('');
       var items = bindItems(dpop, dNodes, depth);
-      var back = dpop.querySelector('.tg-casc-dback');
+      var back = dpop.querySelector('.tg-cascade-drill-back');
       if (back) back.addEventListener('click', function (e) { e.stopPropagation(); drillBack(); });
       dpop._enter = function (idx) { var n = dNodes[idx]; if (n && isBranch(n)) { chosen[depth] = n; drillShow(depth + 1); } };
       dpop._choose = function (idx) {
@@ -339,7 +339,7 @@
       dpop._isInput = true;
       dpop.innerHTML = drillBackRow(depth > 0 ? chosen[depth - 1].label : '戻る');
       buildInput(dpop, n, function () { drillShow(depth, n); });   // ↑ innerHTML += するので、戻る行の listener はこの後で付ける
-      dpop.querySelector('.tg-casc-dback').addEventListener('click', function (e) { e.stopPropagation(); drillShow(depth, n); });
+      dpop.querySelector('.tg-cascade-drill-back').addEventListener('click', function (e) { e.stopPropagation(); drillShow(depth, n); });
     }
 
     function handleKey(e) {
@@ -364,7 +364,7 @@
       ctxRef = ctx; done = false; standalone = !!isStandalone; drill = useDrill();
       readCurrent(ctx);
       if (drill) {
-        dpop = newPop('tg-casc-drill'); dpop.setAttribute('role', 'menu');
+        dpop = newPop('tg-cascade-drill'); dpop.setAttribute('role', 'menu');
         panels[0] = dpop;
         var aw = typeof anchor === 'function' ? anchor() : anchor;
         if (aw) dpop.style.minWidth = Math.max(aw.getBoundingClientRect().width, 220) + 'px';

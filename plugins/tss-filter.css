@@ -1,56 +1,56 @@
-/* TssFilter — ヘッダのオートフィルタUI（plugins/tss-filter.js）。色は tssgrid.css の変数（漏斗＝--tg-filter-*、小窓＝テーマ時の --tg-pop-*）。 */
-.tssgrid .tg-table thead th .tg-filter-btn {
+/* TssFilter — ヘッダのオートフィルタUI（plugins/tss-filter.js）。色は tssgrid.css の変数（漏斗＝--tg-filter-*、小窓＝テーマ時の --tg-popup-*）。 */
+.tssgrid .tg-table thead th .tg-filter-button {
   display: inline-flex; align-items: center; margin-left: 4px; line-height: 1; cursor: pointer;
-  color: var(--tg-filter-ico); user-select: none; padding: 1px 2px; border-radius: 3px;
+  color: var(--tg-filter-icon); user-select: none; padding: 1px 2px; border-radius: 3px;
 }
-.tssgrid .tg-table thead th .tg-filter-btn .tg-filter-ico { display: block; }
-.tssgrid .tg-table thead th .tg-filter-btn:hover { color: var(--tg-filter-hover); background: var(--tg-filter-hover-bg); }
-.tssgrid .tg-table thead th .tg-filter-btn.tg-on { color: var(--tg-accent); background: var(--tg-filter-on-bg); }   /* 適用中はロートがアクセント色＋白地で明確 */
+.tssgrid .tg-table thead th .tg-filter-button .tg-filter-icon { display: block; }
+.tssgrid .tg-table thead th .tg-filter-button:hover { color: var(--tg-filter-hover-fg); background: var(--tg-filter-hover-bg); }
+.tssgrid .tg-table thead th .tg-filter-button.tg-filtered { color: var(--tg-accent); background: var(--tg-filtered-bg); }   /* 適用中はロートがアクセント色＋白地で明確 */
 
-.tg-filter-pop {
-  position: fixed; z-index: 1000; width: 220px; background: var(--tg-pop-bg, #fff); color: var(--tg-pop-fg, #1f2733);
-  border: 1px solid var(--tg-pop-border, #c4ccd6); border-radius: 8px; box-shadow: 0 6px 22px var(--tg-pop-shadow, rgba(20,40,80,.22));
+.tg-filter-popup {
+  position: fixed; z-index: 1000; width: 220px; background: var(--tg-popup-bg, #fff); color: var(--tg-popup-fg, #1f2733);
+  border: 1px solid var(--tg-popup-border, #c4ccd6); border-radius: 8px; box-shadow: 0 6px 22px var(--tg-popup-shadow, rgba(20,40,80,.22));
   font: 12.5px "Meiryo UI", "Segoe UI", sans-serif; padding: 8px; box-sizing: border-box;
 }
 /* モード切替（値を選択／部分一致／前方一致）。セグメント風に3分割。 */
-.tg-filter-pop .tg-filter-mode { display: flex; gap: 2px; margin-bottom: 7px; border: 1px solid var(--tg-pop-line, #dbe1ea); border-radius: 6px; padding: 2px; background: var(--tg-pop-soft, #f4f6fa); }
-.tg-filter-pop .tg-filter-mode a {
-  flex: 1; text-align: center; padding: 4px 0; border-radius: 4px; cursor: pointer; color: var(--tg-pop-muted, #5b6470);
+.tg-filter-popup .tg-filter-mode { display: flex; gap: 2px; margin-bottom: 7px; border: 1px solid var(--tg-popup-line, #dbe1ea); border-radius: 6px; padding: 2px; background: var(--tg-popup-button-bg, #f4f6fa); }
+.tg-filter-popup .tg-filter-mode a {
+  flex: 1; text-align: center; padding: 4px 0; border-radius: 4px; cursor: pointer; color: var(--tg-popup-secondary-fg, #5b6470);
   font-size: 11.5px; white-space: nowrap; user-select: none;
 }
-.tg-filter-pop .tg-filter-mode a:hover { background: var(--tg-pop-hover, #e7edf6); }
-.tg-filter-pop .tg-filter-mode a.tg-on { background: var(--tg-pop-accent, #2f6fed); color: var(--tg-pop-accent-fg, #fff); }
+.tg-filter-popup .tg-filter-mode a:hover { background: var(--tg-popup-hover-bg, #e7edf6); }
+.tg-filter-popup .tg-filter-mode a.tg-selected { background: var(--tg-popup-accent, #2f6fed); color: var(--tg-popup-accent-fg, #fff); }
 /* 日付・時間の列: まとめる単位（年／年月／年月日・時／分／時分）。モードの切り替えより控えめ（下線で今の単位） */
-.tg-filter-pop .tg-filter-level { display: flex; gap: 10px; margin: -2px 2px 7px; font-size: 11.5px; color: var(--tg-pop-muted, #5b6470); }
-.tg-filter-pop .tg-filter-level::before { content: '単位'; opacity: .75; }
-.tg-filter-pop .tg-filter-level a { cursor: pointer; user-select: none; padding: 0 1px 1px; border-bottom: 2px solid transparent; }
-.tg-filter-pop .tg-filter-level a:hover { color: var(--tg-pop-fg, FieldText); }
-.tg-filter-pop .tg-filter-level a.tg-on { color: var(--tg-pop-accent, #2f6fed); border-bottom-color: var(--tg-pop-accent, #2f6fed); font-weight: 600; }
-.tg-filter-pop .tg-filter-text input,
-.tg-filter-pop .tg-filter-search input,
-.tg-filter-pop .tg-filter-range input {
-  width: 100%; box-sizing: border-box; padding: 4px 7px; border: 1px solid var(--tg-pop-border, #cbd2dc); border-radius: 5px; font: inherit;
-  background: var(--tg-pop-bg, #fff); color: var(--tg-pop-fg, FieldText);
+.tg-filter-popup .tg-filter-level { display: flex; gap: 10px; margin: -2px 2px 7px; font-size: 11.5px; color: var(--tg-popup-secondary-fg, #5b6470); }
+.tg-filter-popup .tg-filter-level::before { content: '単位'; opacity: .75; }
+.tg-filter-popup .tg-filter-level a { cursor: pointer; user-select: none; padding: 0 1px 1px; border-bottom: 2px solid transparent; }
+.tg-filter-popup .tg-filter-level a:hover { color: var(--tg-popup-fg, FieldText); }
+.tg-filter-popup .tg-filter-level a.tg-selected { color: var(--tg-popup-accent, #2f6fed); border-bottom-color: var(--tg-popup-accent, #2f6fed); font-weight: 600; }
+.tg-filter-popup .tg-filter-text input,
+.tg-filter-popup .tg-filter-search input,
+.tg-filter-popup .tg-filter-range input {
+  width: 100%; box-sizing: border-box; padding: 4px 7px; border: 1px solid var(--tg-popup-border, #cbd2dc); border-radius: 5px; font: inherit;
+  background: var(--tg-popup-bg, #fff); color: var(--tg-popup-fg, FieldText);
 }
-.tg-filter-pop .tg-filter-tools { font-size: 11.5px; color: var(--tg-pop-muted, #6b7280); margin: 6px 2px 4px; }
-.tg-filter-pop .tg-filter-tools a { color: var(--tg-pop-accent, #2f6fed); cursor: pointer; text-decoration: none; }
-.tg-filter-pop .tg-filter-tools a:hover { text-decoration: underline; }
-.tg-filter-pop .tg-filter-list { max-height: 200px; overflow: auto; border: 1px solid var(--tg-pop-line, #eef1f5); border-radius: 5px; padding: 3px; }
-.tg-filter-pop .tg-filter-list label {
+.tg-filter-popup .tg-filter-tools { font-size: 11.5px; color: var(--tg-popup-secondary-fg, #6b7280); margin: 6px 2px 4px; }
+.tg-filter-popup .tg-filter-tools a { color: var(--tg-popup-accent, #2f6fed); cursor: pointer; text-decoration: none; }
+.tg-filter-popup .tg-filter-tools a:hover { text-decoration: underline; }
+.tg-filter-popup .tg-filter-list { max-height: 200px; overflow: auto; border: 1px solid var(--tg-popup-line, #eef1f5); border-radius: 5px; padding: 3px; }
+.tg-filter-popup .tg-filter-list label {
   display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 4px; cursor: pointer; white-space: nowrap;
 }
-.tg-filter-pop .tg-filter-list label:hover { background: var(--tg-pop-hover, #f0f4fb); }
-.tg-filter-pop .tg-filter-list label span { overflow: hidden; text-overflow: ellipsis; }
-.tg-filter-pop .tg-filter-btns { display: flex; gap: 6px; margin-top: 8px; }
-.tg-filter-pop .tg-filter-btns button {
-  flex: 1; padding: 5px 0; border: 1px solid var(--tg-pop-border, #cbd2dc); background: var(--tg-pop-soft, #fff); color: var(--tg-pop-fg, ButtonText); border-radius: 5px; font: inherit; cursor: pointer;
+.tg-filter-popup .tg-filter-list label:hover { background: var(--tg-popup-hover-bg, #f0f4fb); }
+.tg-filter-popup .tg-filter-list label span { overflow: hidden; text-overflow: ellipsis; }
+.tg-filter-popup .tg-filter-buttons { display: flex; gap: 6px; margin-top: 8px; }
+.tg-filter-popup .tg-filter-buttons button {
+  flex: 1; padding: 5px 0; border: 1px solid var(--tg-popup-border, #cbd2dc); background: var(--tg-popup-button-bg, #fff); color: var(--tg-popup-fg, ButtonText); border-radius: 5px; font: inherit; cursor: pointer;
 }
-.tg-filter-pop .tg-filter-btns button[data-act=apply] { background: var(--tg-pop-accent, #2f6fed); border-color: var(--tg-pop-accent, #2f6fed); color: var(--tg-pop-accent-fg, #fff); }
-.tg-filter-pop .tg-filter-btns button:hover { filter: brightness(.97); }
+.tg-filter-popup .tg-filter-buttons button[data-act=apply] { background: var(--tg-popup-accent, #2f6fed); border-color: var(--tg-popup-accent, #2f6fed); color: var(--tg-popup-accent-fg, #fff); }
+.tg-filter-popup .tg-filter-buttons button:hover { filter: brightness(.97); }
 
 /* 範囲のモードがある列（数・日付・時間）はモードが4つ＝少し広く */
-.tg-filter-pop.tg-filter-wide { width: 256px; }
+.tg-filter-popup.tg-filter-wide { width: 256px; }
 /* 範囲（数・日付・時間の列）: 2つの欄を縦に「〜以上」「〜以下」。読めない値は赤枠 */
-.tg-filter-pop .tg-filter-range { display: grid; grid-template-columns: 1fr auto; gap: 5px 6px; align-items: center; margin-bottom: 7px; }
-.tg-filter-pop .tg-filter-range span { font-size: 11.5px; color: var(--tg-pop-muted, #5b6470); }
-.tg-filter-pop .tg-filter-range input.tg-filter-bad, .tg-filter-pop .tg-filter-search input.tg-filter-bad { border-color: var(--tg-invalid-fg, #d93025); box-shadow: 0 0 0 1px var(--tg-invalid-fg, #d93025); }
+.tg-filter-popup .tg-filter-range { display: grid; grid-template-columns: 1fr auto; gap: 5px 6px; align-items: center; margin-bottom: 7px; }
+.tg-filter-popup .tg-filter-range span { font-size: 11.5px; color: var(--tg-popup-secondary-fg, #5b6470); }
+.tg-filter-popup .tg-filter-range input.tg-filter-no-match, .tg-filter-popup .tg-filter-search input.tg-filter-no-match { border-color: var(--tg-invalid-fg, #d93025); box-shadow: 0 0 0 1px var(--tg-invalid-fg, #d93025); }

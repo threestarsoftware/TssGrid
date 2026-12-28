@@ -3,6 +3,120 @@
 TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) 準拠（ゆるめ）。
 数値は特記なき限り**自社調べ**（headless Chrome / Windows 11・環境差あり）。
 
+## [0.3.0] - 2026-12-28
+
+1.0.0 に向けて、**CSS のクラス名と CSS 変数（＝テーマのキー）の名前**と、**コールバック・設定に渡す関数の形**を、決まりを作ってそろえ直しました。決まりは [docs/naming.md](https://github.com/threestarsoftware/TssGrid/blob/main/docs/naming.md) にあります（名前: 略さない・1つの物に1つの名前・プラグインの部品はプラグイン名で始める・1つの言葉に意味は1つ／形: 知らせは `info` 1つ・取り消せる「前」は `onBeforeX`・セルの関数は `(値, ctx)`）。**古い名前・古い形は残していません**（壊す変更）。見た目は 0.2.1 と同じです（全サンプルと小窓で見た目を比べて確認）。
+
+### 変更（コールバックと関数の形・壊す変更）
+- **知らせ（`on〜`）は、引数が `info` 1つになった**。`info.grid` にその表が入る。全部の形は [docs/naming.md](https://github.com/threestarsoftware/TssGrid/blob/main/docs/naming.md) の表にあります。
+  - 値の変更: `onAfterChange(changes, source)` → `onAfterChange({ changes, source })`（`onBeforeChange`・`onInvalid({ rejections, source })`・`onReadOnly({ cells, source })` も同じ）。変更の1件は `{ r, c, key, oldValue, newValue }`（列の data キー `key` を足し、1件ごとの `source` はなくした）。
+  - 貼り付け・コピー・切り取り: `onBeforePaste(data)`・`onAfterPaste(data, { range })` など → `({ data, range })`。切り取りの後は `onAfterCopy` の `cut: true` でなく **`onAfterCut`** を新しく。
+  - 並べて渡していた物: `onViewportChange(start, end)` → `({ start, end })`・`onBefore/AfterAutofill(src, target)` → `({ from, to })`・`onHeaderRender(th, c)` → `({ th, c, key })`・`onColumnWidthsChange(widths)` → `({ widths })`・`onBeforeKeyDown(e)` → `({ event })`。
+- **「前」の知らせで中身を変える時は、`info` の中身を書き換える**（`info.changes[i].newValue`・`info.data`）。配列を返す形はなくした（返すと `console.error` で知らせる）。
+- **名前を「対は `onBeforeX` / `onAfterX`・対の無い物は `onX`」にそろえた**: `onSelectionChange` → `onAfterSelectionChange`・`onStructureChange` → `onAfterStructureChange`・`onAfterRowMove(from, to, count)` → `onRowMove({ from, to, count })`・`onHeaderClick(c, e)` → `onBeforeHeaderClick({ c, key, event })`（`false` で列を選ばない＝取り消せるので「前」）。
+- **`onChange(grid)` をなくし、`onDataChange({ reason })` にした**。`onChange` は値が変わっていない描き直し（列の固定・`redraw` など）でも呼ばれていた。`onDataChange` は値が変わった時だけ、どの経路でも呼ぶ（入力・貼り付け・Undo・`setValue`・行の追加や削除・`setData`・並べ替え・行の移動など。`reason` は値の変更の `source` か、変えたメソッドの名前）。
+- **行・列の変更の取り消し/やり直しの印**: `info.undo: true` → `info.source: 'undo' / 'redo'`（行の移動・値の変更と同じ）。
+- **`source` に `'api'` を足した**: `setValue`・`setCells`・外から呼んだ `setColumnChecked` の変更は `'api'`（今までは利用者の入力と同じ `'edit'` で、見分けられなかった）。
+- **`onDataChange` の `info.changes`**: セルの値が変わった時だけ、変わったセルの一覧（`onAfterChange` と同じ形）を入れる。無い時は行の並び・数・全体が変わった＝全部を見直す。計算し直す物は「`changes` があればそのセル、無ければ全部」と書ける（理由の一覧で選ぶと、理由が増えた時に漏れる）。
+- **`setCells(cells, { force: true })` を足した**（`setValue` の `force` と同じく、読み取り専用のセルも書く）。マスタからの転記などで値を書いた後、自分で `onAfterChange` を呼んで「普通の編集と同じ後の処理」を走らせていた所は、これで書けば知らせは本体が出す（`on()` で付けた合計欄などにも届く・本当に変わったセルだけが入る・Undo できる）。知らせだけを外から流す口は作らない＝知らせと実際の値が食い違わないように。
+- **何本でも付けられる `grid.on('afterChange', fn)` を足した**（戻り値の関数を呼ぶと外れる）。同梱プラグインはこれを使うようにした＝利用者が後から `grid.onAfterChange = …` と書き換えても、プラグインが外れない。
+- **設定に渡す関数は、セルの関数が `(値, ctx)`、行・列の単位の関数が `(ctx)`**。`ctx` には `r`・`c`・`key`・`row`・`src`・`grid` が入る。
+  - 列の `format(value, { r, c }, row)` → `format(value, ctx)`（行は `ctx.row`）。`validator`・`parse`・`readOnly` も `ctx` に `row`・`src` などが入るようになった（今の書き方はそのまま動く）。`filterSplit(value, row)` → `filterSplit(value, ctx)`。
+  - 列の `options(r, row)` → `options(ctx)`・`rowClass(r, row, src)` → `rowClass(ctx)`・`rowHeaderLabel(r)` → `rowHeaderLabel(ctx)`・`filter((row, i, src) => …)` → `filter((ctx) => …)`（`ctx.row`・`ctx.index`・`ctx.src`）・`filter({ 列: fn })` の `fn` は `(値, ctx)`。
+  - 右クリックメニューの項目の `name` / `disabled` / `hidden(range, ctx)`・`callback({ range, key, ctx })` → 全部 `(info)`（`{ item, range, on, r, c, key }`。**`item` が項目の key、`key` は列の data キー**）。
+  - ショートカットの `handler(e, { grid, context })` → `handler({ event, context, grid })`。`nextCell({ r, c, key, shift })` → `nextCell({ r, c, key, by, shift })`（**押したキーは `by` で、値は DOM の `event.key` と同じ `'Enter'` / `'Tab'`〔前の `key` は小文字の `'enter'` / `'tab'`〕。`key` は列の data キー**）。
+  - 例外は `sortRows(cmp)` の比べる関数だけで、JS の並べ替えと同じ `(a, b)`。
+- **古い書き方の知らせ方**:
+  - 古い名前（`onSelectionChange` など）は、オプションに書いても `grid.onX = …` と代入しても `grid.on(…)` でも、エラーで新しい名前を出す。
+  - 引数を2つ以上書いた関数は、作る時（付けた時）にエラーで新しい形を出す。
+  - 引数を1つで書いた古い形は、行番号を数として使う（`rowClass: (r) => r % 2 …`）・`filter` で `row[2]` のように番号で触る、などの所でエラーになる。
+  - **見つけられない物（自分で確かめてください）**: `nextCell` の `a.key`（押したキー → `a.by`）・メニューの `callback` の `arg.key`（項目の key → `info.item`）・`filterSplit(value, row)`（2番目が行の配列 → `ctx`）・行・列の変更の `info.undo`（→ `info.source`）・`source === 'edit'` で `setValue` の変更も拾っていた所（→ `'api'` も見る）・1件ごとの `change.source`（→ `info.source`）。
+
+### 変更（同梱プラグインの関数の形・壊す変更）
+- 同梱プラグインも同じ決まりにそろえた。表とのつなぎは `grid.on(…)` にした（`destroy` で外れる）。
+  - `TssSum`: `when(row)` / `of(row)` → `(ctx)`（`ctx.row`・`ctx.r`・`ctx.src`）・`onCompute(values)` → `onCompute({ values, grid, sumGrid })`。
+  - `TssTotals`: `onTotals(totals)` → `onTotals({ totals, grid })`。
+  - `TssRunningTotal`: `step(prev, row, ctx)` → `step(prev, ctx)`（前の第2引数の `{ dataキー: 値 }` は `ctx.values`）。
+  - `TssComment`: `rowId(row, r)` → `rowId(ctx)`（`ctx.values` が前の `row`）・`canComment(r, c)` → `canComment(ctx)`・メニューの項目は本体と同じ `(info)`。
+  - `TssCalendar`: `monthLabel(year, month)` → `monthLabel({ year, month })`・`rangeValue` / `rangeTooltip(start, end)` → `({ start, end })`。
+  - `TssHyperlink`: 返す `format` と `url` / `label` / `attrs` / `className` の関数は `(value, ctx)`（3つ目の `row` は `ctx.row`）。
+  - `TssAutocomplete`: `match(item, query)` → `match(item, ctx)`（打った文字は `ctx.query`。**小文字にしない、打ったままの文字**）・`source(query, ctx)` の `ctx.row` はその行の値の配列（前は `getRow(r)`）。
+  - `TssFormula`: 列の `formula: (row, { r, c, grid })` → `formula: (ctx)`（行の `{ dataキー: 値 }` は `ctx.values`。例 `({ values: v }) => v.qty * v.price`）。中で起きた例外は黙って空にしていた＝空にしたうえで `console.error` に出す。
+- **`TssFormula` が、列を足す・消すと別の列に書いていた（データが壊れる）**。式の列の位置を作った時に1回だけ調べていた。列を足すと、式の結果で別の列（入力した値）を上書きしたり、関数でない物を呼んでエラーになったりしていた。位置を毎回調べるようにした。
+- `appendRows` で行が増えた後に、その前の並べ替え・行の移動を Undo すると、行が消える・例外になることがあった（覚えた並び順が、足した行の分だけ短かった）。その前の編集で足された末尾の空行を Undo で外す時も、空行でなく足した行を消していた（「末尾から N 行」で外していた）。空行その物を覚えて外すようにした。
+- `TssFormula` が、空の行（末尾の空行など）にも式の結果（`0` など）を書いていた。その行が「空でない」扱いになり、末尾の空行が増えていく・累計がその行を数える・Undo で空行の数が合わない、が起きていた。入力の列が全部空の行は計算せず結果も空にした（`TssFormula.plugin({ skipEmpty: false })` で前の動き）。
+- 仮想スクロールで列を固定した表で、画面の外の行のセルの位置を測ろうとして例外になることがあった（行の移動・固定の変更のやり直しなど）。
+- 末尾の空行（`minSpareRows`）がある表で、`appendRows` が空行の**後ろ**に行を足していた。空行が表の途中に挟まり、最後の行に空行が無くなっていた。読み込んだ行は空行の手前に足すようにした（空行は「次に打ち込む行」としていつも最後）。
+- 計算するプラグイン（`TssFormula`・`TssTotals`・`TssRunningTotal`・`TssSum`）は、`setData` を上書きするのをやめ、`onDataChange` で計算し直すようにした。`TssRunningTotal` と `TssSum` は、並べ替えた時にも計算し直すようになった（前はしていなかった）。
+- 古い書き方は、引数を数えて分かる物は作る時にエラー、引数1つの物は `ctx` の知らない名前に触った所でエラー。**見つけられない物**: `TssAutocomplete` の `match` で打った文字の長さだけを使う書き方・`source` でオブジェクトのデータの行を `ctx.row.キー` で読む書き方（`ctx.row` は配列）。
+- `TssCalendar` の `monthLabel` が、どこにも効いていなかった（渡した時だけ月の選択欄の文字に使うようにした。既定の表示は同じ）。
+
+### 変更（CSS の名前・壊す変更）
+- **CSS の名前は、古いまま書いても何も言わずに効かなくなるだけです。** そこで次の2つで知らせます。
+  - `setTheme({ … })` / `theme: { … }` に古いキー（`selBg`・`'--tg-sel-bg'` など）を渡すとエラーになり、新しい名前が出ます。
+  - 最初の表を作った時に、ページの CSS（同じサイトから読んだ物）に古いクラス名・変数名があれば、`console.error` で一覧を出します。別のサイトから読んだ CSS と、表を作った後に読んだ CSS は見られません。
+- よく書かれる名前: 外枠 `tg-wrap` → `tg-frame`（色 `--tg-wrap-border` → `--tg-frame-border`）・選択中のセル `tg-sel` → `tg-selected`（色 `--tg-sel-bg` → `--tg-selected-bg`）・行番号 `tg-rowhead` → `tg-row-header`・選択中の見出し `tg-selhdr` → `tg-selected-header`・数値のセル `tg-num` → `tg-number`。
+- プラグインの部品はプラグイン名で始まる形にした: `tg-cal-*` → `tg-calendar-*`・`tg-dt-*` → `tg-datetime-*`・`tg-ac-*` → `tg-autocomplete-*`・`tg-casc-*` → `tg-cascade-*`。変数も同じ（`--tg-cal-*` → `--tg-calendar-*`・`--tg-cmt-*` → `--tg-comment-*`・小窓の共通色 `--tg-pop-*` → `--tg-popup-*`）。祝日の種類のクラスは `tg-cal-hol-<type>` → `tg-calendar-holiday-<type>`。
+- 状態のクラスを共通の語に揃えた: 選ばれている＝`tg-selected`（セルの `tg-sel`・一覧の `tg-on`・カレンダーの `tg-cal-sel`・**トグルの選んである側の `tg-active`**）・キーで今いる項目＝`tg-active`（`tg-hi`・`tg-cal-focus`）・絞り込み中＝`tg-filtered`（フィルタのボタンの `tg-on`）。トグルの `tg-active` は名前が残っているので、`.tg-toggle-option.tg-active`（または 0.1 の `.tg-seg.active`）と部品の名前と並べて書いた所だけ、上の `console.error` で見つかります（`.tg-toggle-option.tg-selected` に書き換えてください）。
+- 表全体の設定と列ごとの設定は同じクラスにした: `tg-ellip-cell` → `tg-ellipsis`・`tg-wrap-cell` / `tg-wordwrap` → `tg-word-wrap`・`tg-hide-ro-pick-cell` / `tg-hide-ro-picker` → `tg-hide-picker-on-readonly`（表全体なら `.tssgrid` に、列ならそのセルに付く）。
+- 本体が書き込む見出しの高さ・固定部分の幅と高さ（`--tg-header-height`・`--tg-frozen-width`・`--tg-frozen-height`）は、**読むだけの公開の値**として約束に入れた（スクロールの位置合わせ等に）。選択中の見出しの自動の文字色 `--tg-selected-header-fg-auto` だけは内部の物で、約束の外です。
+
+### 追加
+- **[docs/promise.md](https://github.com/threestarsoftware/TssGrid/blob/main/docs/promise.md)**: 1.0 からの約束（何を壊さないか）。型定義が正本・既定の値も約束・`_` で始まる名前と `@experimental` の物は約束の外・不具合の直しは壊す変更ではない・版の番号の付け方・動くブラウザ。
+- **`batch(fn)`**: 中でした変更（`setValue`・`setCells`・行や列の足し引き・並べ替えなど）を Undo の1段にまとめ、描くのも最後に1回にする。`fn` の戻り値を返す。知らせは中の操作ごとに出る。中で履歴が消える操作（`filter`・`setData` など）をすると、それより前の変更は戻せない。
+- **`getSourceRow(r)`**: 行 r の元のレコード（オブジェクトの `data` の時。関数の `ctx.src` と同じ物）。列に出していない値（行の番号やサーバの版など）を読み書きでき、書いた値は `getRows` の出力にも残る。配列の `data` の表では `null`。
+- **`getSortState()`**: 今の並べ替え `[{ col, key, dir }]`（先頭が第1キー・並べていない時と `sortRows` の時は `[]`）。並べ替えの状態を本体が持つようになり、Undo / Redo で行の順番と一緒に戻る。自前の ▲▼ は `onHeaderRender` の中でこれを読む（自分の変数に持つと、Ctrl+Z で行だけ戻って ▲▼ とずれる）。TssSort もこれを読むようにした（今までは自分で持っていて、Ctrl+Z の後や `grid.sortBy` を直接呼んだ時に ▲▼ が行と合わなかった）。列を足す・消すと並べ替えの列もずれて付いていき、並べ替えている列を消すとその並べ替えは外れる。
+- **Home / End**＝その行の左端 / 右端の列へ。**PageUp / PageDown**＝画面1つ分（見出しと固定の行を除いた高さ）上 / 下の行へ動き、表も同じだけスクロールする（カーソルの画面の中の位置はそのまま・Excel と同じ）。どれも **Shift** を足すと範囲を広げる。隠し列・`skipNav` の列は飛ばす。編集中は今までどおり（入力欄の中のカーソル移動）。今まではこの4つのキーを表が扱わず、ブラウザがそのまま受け取っていた（PageDown でページ全体がスクロールする等）。PageDown と PageUp は同じ行数だけ動く＝行き来すると同じ行に戻る。表の中でスクロールしない表（`height: 'none'` などでページごとスクロールする表）は、1ページ＝ブラウザの画面の高さで、ページも同じだけスクロールする（枠の高さ＝表全体で計ると、1回で画面の外まで飛んでいた）。`addShortcut` で同じキーを登録すればそちらが優先。
+
+### 修正
+- **並べ替えの後に Undo すると、別の行の値が書き換わっていた（データが壊れる）**。Undo の履歴は「何行目」で覚えているのに、並べ替え（`sortBy`・`sortByCols`・`sortRows`・`clearSort`・並べ替えの見出しのクリック）は履歴に入らないまま行の順番だけを変えていた。例: 値を直す → 並べ替える → Undo で、直した行でなく、並べ替えの後にその位置へ来た行が元に戻る。並べ替えを Undo できる1つの操作にした（行の移動と同じ）＝Undo で並べ替えの前の順番に戻り、その前の Undo も正しい行に当たる。**並べ替えの後の Ctrl+Z は、並べ替えを戻すようになった**（Excel と同じ）。
+- **並べ替えてから絞り込む（`filter` / `clearFilter`）と、並べ替えの状態と入力順の記録が消えていた**＝行は並んだままなのに ▲▼ が消え、`clearSort()` でも入力順に戻せなかった（TssSort と TssFilter を一緒に使った時も同じ）。絞り込みをまたいでも両方残るようにした。あわせて、**絞り込み中に並べ替えると見えている行だけが並び、解除すると並びが崩れていた**のを、全部の行を並べ替える形にした（見えている行はその順に並ぶ・`clearSort()` も全部の行を入力順に戻す）。絞り込みの出入りで Undo の履歴が消えるのは今までどおり。
+- 行の順番が変わらない並べ替え（元から昇順の列を昇順に、など）で、見出しが描き直されず `onHeaderRender` も呼ばれなかった（0.3.0 の確認用の版での食い違い。0.2 までは毎回描き直していた）＝自前の ▲▼ が点かなかった。並べ替えの状態が変わった時は、行が動かなくても見出しを描き直し、Undo の1段にする（Ctrl+Z で ▲▼ が戻る・Excel と同じ）。状態も同じなら何もしない。
+- 計算するプラグイン（`TssFormula`・`TssTotals`・`TssRunningTotal`・`TssSum`）が、並べ替えの Undo の後・絞り込みの後に計算し直していなかった（理由の一覧で選んで計算し直していた）。値が変わったら必ず計算し直し、見えている行で計算する物（合計・累計・合計の表）は絞り込みが変わった時も計算し直すようにした。`TssRunningTotal` は、列を足す・消すと足し込む列の位置がずれて、別の列を足していた。
+- `TssMerge` で結合すると、覆われたセルの値が消えるのに `onDataChange` が出ていなかった。
+- 遅延ロード: 読み込み中の行に `setValue` / `setCells` で書くと例外になっていた（何もしないようにした＝未取得のセルは書けない）。`data: []` で作ってから `setRowCount` すると、0行目だけ読み込み中にならず空の行として残っていた（`appendRows` でも空の表の先頭に空の行が残っていた）。0件の時に出す空の行は、誰も触っていなければ仮の行として外すようにした。
+- `appendRows` で行が増えた後に、その前の列の削除を Undo すると例外になっていた。行の固定の数まで `appendRows` で行が増えた時、固定部分の高さ（`--tg-frozen-height`）が古いままだった。
+- 末尾の空行（`minSpareRows`）がある表で、行・列の追加や削除のあとに本体が足し直した空行が、Undo の履歴に入っていなかった。空行を消して Undo すると空行が2つになり、続けて Undo すると行の番号がずれて例外になることがあった（値の変更の時と同じく、同じ Undo に畳むようにした）。
+- 列を足した表に、元の幅のデータを `setData` で入れ直すと、足りない所が空でなく値の無いまま残っていた（配列のデータの短い行は、空の文字で埋めるようにした）。
+- カスタムエディタ（カレンダー・コンボなどの小窓）で確定した時の `onEditEnd` の `oldValue` が、新しい値になっていた（書き換えた後に前の値を読んでいた）。
+- 利用者のコールバックや設定の関数（`format`・`validator` など）の中で起きたエラーを、黙って捨てていた（`validator` が例外を出すと「OK」扱い）。名前つきで `console.error` に出すようにした（表の処理は続ける。設定の関数は同じ関数のエラーを1回だけ）。
+- `--tg-frozen-width` / `--tg-frozen-height`（旧 `--tg-pane-w` / `--tg-pane-h`）は、キーでセルを動かした時にしか書かれていなかった（表を作った直後や列幅を変えた後は古いか空）。表を作った時・列幅・行の高さ・固定・見出しの高さが変わった時にも書くようにした。
+- 整列の値（列の `align` / `valign`、`setAlignment({ h, v })`）を確かめずにセルのクラス名に入れていた。決まった値（`left` / `center` / `right`・`top` / `middle` / `bottom`）以外は無視するようにした（セルの値が使えない時は列の値）。セルの HTML の class 属性に入るので、変な値だと属性の外に抜け出せた。
+- 十字の色（`--tg-crosshair-row-bg` / `--tg-crosshair-col-bg`）・並べ替えの反対の向き（`--tg-sort-off`）・入れる所の背景（`--tg-input-bg`）・カレンダーの土曜（`--tg-popup-saturday-fg`）を `setTheme` で渡すと、効くのに「知らない色の名前」と警告が出ていた。型にも無かった。プラグインの小窓ごとの色（`calendarAccent` など）も型に入れた。
+
+### 下流の方へ
+- **`_` で始まる名前は 1.0 の約束の外です**（[docs/promise.md](https://github.com/threestarsoftware/TssGrid/blob/main/docs/promise.md)）。使っている所は公開の方法に置き換えてください: `_renderCell(r, c)` → `renderCell(r, c)`・`_selRows` / `_headerSel` → `getSelectedRows()`・`_allRows` → `getAllRows()`（絞り込み中も全部の行。形は `getRows` と同じオブジェクト）・`_batchHistory(fn)` → `batch(fn)`・`_src[r]` → `getSourceRow(r)`（書くのもこれで）・`_emit` / `_dataChanged` → `setCells`。
+- **古い書き方のエラーは、投げる前に Console にも `console.error` で出ます**（同じ文は1回だけ）。呼ぶ側の `try/catch` がエラーを捨てていても、Console を見れば気づけます（例: 古い `filter(r => r[0])` を `try` の中で呼んで、何も出ないまま検索が効かなくなっていた）。
+- **値を書き換えて「普通の編集と同じ後の処理」（合計欄・集計・`grid.on()` で付けた物）を走らせたい時は、`setCells(cells)` で書いてください**。本体が `onAfterChange` / `onDataChange` を出し、Undo の1段にもなります。外から知らせだけを出す公開の方法は作りません（値と知らせが食い違う書き方を許すことになるため）。`setValueRaw` は知らせも履歴も出さない「計算した値」用です。
+- **書き換えが要る所は、次の名前で検索すると漏れません**（コールバックと関数の形）:
+  - 名前が変わった物: `onChange`・`onSelectionChange`・`onStructureChange`・`onAfterRowMove`・`onHeaderClick`
+  - 引数が `info` 1つになった物: `on` で始まる全部（特に `onAfterChange`・`onBeforeChange`・`onInvalid`・`onReadOnly`・`onBeforePaste`・`onAfterPaste`・`onBeforeCopy`・`onAfterCopy`・`onHeaderRender`・`onBeforeKeyDown`・`onViewportChange`・`onBefore/AfterAutofill`・`onColumnWidthsChange`）
+  - 列の関数: `format`（3つ目の引数）・`options`・`filterSplit`／行の関数: `rowClass`・`rowHeaderLabel`・`filter(`
+  - その他: `nextCell`（`key` → `by`。値は `'Enter'` / `'Tab'`）・右クリックメニューの `name` / `disabled` / `hidden` / `callback`・ショートカットの `handler`・`source === 'edit'`・`.undo`（行・列の変更の info）
+  - 同梱プラグイン: `when`・`of`・`onCompute`（TssSum）・`onTotals`（TssTotals）・`step`（TssRunningTotal）・`formula`（TssFormula）・`rowId`・`canComment`（TssComment）・`monthLabel`・`rangeValue`・`rangeTooltip`（TssCalendar）・`url`・`label`・`attrs`・`className`（TssHyperlink）・`match`・`source`（TssAutocomplete）
+- 自分で `onAfterChange` などを呼んで「普通の編集と同じ後の処理」を走らせていた所は、値を `setValue` / `setCells(cells, { force: true })` で書き直してください（知らせは本体が出す）。
+- 本体と同梱プラグインの CSS・JS を一緒に差し替えてください（CSS と JS は対で名前が変わっています）。
+- **並べ替えは Undo の1段になりました**。自前の ▲▼ を自分の変数で持っている所は、`onHeaderRender` の中で `grid.getSortState()` を読む形にしてください（Ctrl+Z で行だけ戻って ▲▼ とずれないように）。並べ替えのたびに履歴を消していた所は、消さなくて大丈夫です（Ctrl+Z で並べ替えの前に戻れる＝Excel と同じ）。
+- **「行を足す」ボタンには `insertRow(grid.rowCount - 1, 'below')` を**使ってください。`appendRows` は「読み込んだ行を足す」ための物で、履歴に入らず、0件の表の仮の空の行は読み込んだ行に置き換わります（0件の時に `appendRows([空の行])` を呼ぶと、仮の行が空の行に置き換わるだけで、行が増えないように見える）。`insertRow` は Undo でき、0件の表でも1行増えます。
+- 自分の CSS・`setTheme` に書いた名前を、下の対応表で書き換えてください。表を作って開発者ツールの Console に `[TssGrid] ページの CSS に古い名前（0.1・0.2 の名前）があります` が出なければ、同じサイトの CSS は済んでいます。0.1 の頭に `tg-` の無い名前（`th.rowhead`・`td.sel`・`.tss-ac-*`・`--cal-*` など）も見ます（`.tss-` で始まる名前は、0.1 にあった `.tss-ac*`・`.tss-cal*`・`.tss-dt*`・`.tss-time*`・`.tss-link` だけ＝自分で付けた `.tss-host` などは見ません）。ただし、別のサイトから読んだ CSS（中を読めない）・表を作った後に読み込んだ CSS・`<style>` を JS で後から足した物は見られません。0.1 から上げる時は、下の「0.1 からの直通の対応表」の名前でも検索してください。
+- **JS とテストの中の名前は見つけられません**（`querySelector('.tg-sel')` や、テストで `.tg-cb` を探している所など）。`tg-` と `--tg-` で検索して、対応表で書き換えてください。
+
+### 0.1 から上げる方へ: 直通の対応表（0.1 → 0.3）
+0.2.0 で頭に `tg-` を付け、0.3.0 で語を直しました。0.1 の名前から今の名前へ、1回で引けるようにした表です。**0.1 で既に `tg-` が付いていた名前**（`tg-cb`・`tg-wrap` など）は、下の「対応表: クラス名」「対応表: CSS 変数」がそのまま 0.1 → 0.3 の表です。
+- 表: `td.sel` → `td.tg-selected`・`th.selhdr` → `th.tg-selected-header`・`th.rowhead` → `th.tg-row-header`・`th.corner` → `th.tg-corner`・`.tg-editor.nav` → `.tg-editor.tg-navigating`・`.tg-editor.edit` → `.tg-editor.tg-editing`・`.tg-editor.invalid` → `.tg-editor.tg-invalid`
+- 部品の状態（同じ `.active` でも部品で行き先が違う）: `.tss-ac-item.hi` → `.tg-autocomplete-item.tg-active`・`.tg-casc-item.active` → `.tg-cascade-item.tg-active`・`.tg-combo-item.active` → `.tg-combo-item.tg-active`・`.tg-seg.active` → `.tg-toggle-option.tg-selected`・`.tg-filter-btn.on` → `.tg-filter-button.tg-filtered`・`.tg-filter-mode a.on` → `.tg-filter-mode a.tg-selected`・`.tg-filter-level a.on` → `.tg-filter-level a.tg-selected`・`.tg-comment-btn.danger` → `.tg-comment-button.tg-danger`・`.tg-sort-ind.asc` → `.tg-sort-indicator.tg-asc`・`.tg-sort-ind.desc` → `.tg-sort-indicator.tg-desc`
+- 小窓・プラグインのクラス: `.tss-ac` → `.tg-autocomplete`・`.tss-ac-input` → `.tg-autocomplete-input`・`.tss-ac-item` → `.tg-autocomplete-item`・`.tss-ac-list` → `.tg-autocomplete-list`・`.tss-cal` → `.tg-calendar`・`.tss-cal-day` → `.tg-calendar-day`・`.tss-cal-disabled` → `.tg-calendar-disabled`・`.tss-cal-focus` → `.tg-active`・`.tss-cal-grid` → `.tg-calendar-grid`・`.tss-cal-grid-u` → `.tg-calendar-grid-wide`・`.tss-cal-head` → `.tg-calendar-head`・`.tss-cal-holiday` → `.tg-calendar-holiday`・`.tss-cal-inrange` → `.tg-calendar-in-range`・`.tss-cal-nav` → `.tg-calendar-prev-next`・`.tss-cal-other` → `.tg-calendar-other-month`・`.tss-cal-range-end` → `.tg-calendar-range-end`・`.tss-cal-range-start` → `.tg-calendar-range-start`・`.tss-cal-sat` → `.tg-calendar-saturday`・`.tss-cal-sel` → `.tg-selected`・`.tss-cal-sels` → `.tg-calendar-selects`・`.tss-cal-sun` → `.tg-calendar-sunday`・`.tss-cal-title` → `.tg-calendar-title`・`.tss-cal-today` → `.tg-calendar-today`・`.tss-cal-toggle` → `.tg-calendar-toggle`・`.tss-cal-wl` → `.tg-calendar-weekday`・`.tss-dt` → `.tg-datetime`・`.tss-dt-body` → `.tg-datetime-body`・`.tss-dt-btns` → `.tg-datetime-buttons`・`.tss-dt-clear` → `.tg-datetime-clear`・`.tss-dt-ok` → `.tg-datetime-ok`・`.tss-dt-readout` → `.tg-datetime-readout`・`.tss-dt-ro-empty` → `.tg-datetime-readout-empty`・`.tss-dt-ro-wd` → `.tg-datetime-readout-weekday`・`.tss-dt-spacer` → `.tg-datetime-spacer`・`.tss-dt-time` → `.tg-datetime-time`・`.tss-dt-time-lbl` → `.tg-datetime-time-label`・`.tss-link` → `.tg-link`・`.tss-time` → `.tg-time`・`.tss-time-ap` → `.tg-time-ampm`・`.tss-time-btns` → `.tg-time-buttons`・`.tss-time-h` → `.tg-time-hour`・`.tss-time-m` → `.tg-time-minute`・`.tss-time-ok` → `.tg-time-ok`・`.tss-time-row` → `.tg-time-row`・`.tss-time-sep` → `.tg-time-separator`・`.tss-cal-hol-〜` → `.tg-calendar-holiday-〜`
+- CSS 変数: `--ac-accent` → `--tg-autocomplete-accent`・`--ac-border` → `--tg-autocomplete-border`・`--ac-hover` → `--tg-autocomplete-hover-bg`・`--ac-input-border` → `--tg-autocomplete-input-border`・`--cal-accent` → `--tg-calendar-accent`・`--cal-accent-fg` → `--tg-calendar-accent-fg`・`--cal-bg` → `--tg-calendar-bg`・`--cal-border` → `--tg-calendar-border`・`--cal-fg` → `--tg-calendar-fg`・`--cal-font` → `--tg-calendar-font`・`--cal-holiday-bg` → `--tg-calendar-holiday-bg`・`--cal-hover` → `--tg-calendar-hover-bg`・`--cal-muted` → `--tg-calendar-faint-fg`・`--cal-radius` → `--tg-calendar-radius`・`--cal-sat` → `--tg-calendar-saturday-fg`・`--cal-sun` → `--tg-calendar-sunday-fg`・`--cal-weekday` → `--tg-calendar-weekday-fg`・`--cmt-accent` → `--tg-comment-accent`・`--cmt-bg` → `--tg-comment-bg`・`--cmt-border` → `--tg-comment-border`・`--cmt-bubble-bg` → `--tg-comment-bubble-bg`・`--cmt-bubble-border` → `--tg-comment-bubble-border`・`--cmt-bubble-fg` → `--tg-comment-bubble-fg`・`--cmt-danger` → `--tg-comment-danger`・`--cmt-danger-bg` → `--tg-comment-danger-bg`・`--cmt-fg` → `--tg-comment-fg`・`--cmt-hover` → `--tg-comment-hover-bg`・`--cmt-mark` → `--tg-comment-mark`・`--cmt-soft` → `--tg-comment-button-bg`・`--dt-accent` → `--tg-datetime-accent`・`--dt-accent-fg` → `--tg-datetime-accent-fg`・`--dt-bg` → `--tg-datetime-bg`・`--dt-border` → `--tg-datetime-border`・`--dt-danger` → `--tg-datetime-danger`・`--dt-fg` → `--tg-datetime-fg`・`--dt-font` → `--tg-datetime-font`・`--dt-hover` → `--tg-datetime-hover-bg`・`--dt-muted` → `--tg-datetime-secondary-fg`・`--dt-radius` → `--tg-datetime-radius`・`--time-accent` → `--tg-time-accent`・`--time-accent-fg` → `--tg-time-accent-fg`・`--time-bg` → `--tg-time-bg`・`--time-border` → `--tg-time-border`・`--time-fg` → `--tg-time-fg`・`--time-font` → `--tg-time-font`・`--time-hover` → `--tg-time-hover-bg`・`--time-radius` → `--tg-time-radius`
+
+### 対応表: CSS 変数（テーマのキーは、これをキャメルケースにした物。例 `selBg` → `selectedBg`）
+- 表: `--tg-blur-sel` → `--tg-selection-blur`・`--tg-colheader-bg` → `--tg-col-header-bg`・`--tg-copy` → `--tg-copy-box-color`・`--tg-cross-col-bg` → `--tg-crosshair-col-bg`・`--tg-cross-row-bg` → `--tg-crosshair-row-bg`・`--tg-editor-fg` → `--tg-edit-fg`・`--tg-editor-invalid` → `--tg-edit-invalid`・`--tg-editor-invalid-bg` → `--tg-edit-invalid-bg`・`--tg-fill-preview` → `--tg-fill-preview-color`・`--tg-frozen-edge` → `--tg-frozen-edge-color`・`--tg-invalid-sel-bg` → `--tg-invalid-selected-bg`・`--tg-menu-sep` → `--tg-menu-separator`・`--tg-ml-mark` → `--tg-multiline-mark`・`--tg-muted` → `--tg-disabled-fg`・`--tg-pending-a` → `--tg-loading-bg`・`--tg-pending-b` → `--tg-loading-shine`・`--tg-readonly-sel-bg` → `--tg-readonly-selected-bg`・`--tg-resize` → `--tg-resize-guide-color`・`--tg-rowdel-bg` → `--tg-row-delete-bg`・`--tg-rowhead-bg` → `--tg-row-header-bg`・`--tg-rowhead-fg` → `--tg-row-header-fg`・`--tg-sel-bg` → `--tg-selected-bg`・`--tg-selhdr-bg` → `--tg-selected-header-bg`・`--tg-selhdr-fg` → `--tg-selected-header-fg`・`--tg-wrap-bg` → `--tg-frame-bg`・`--tg-wrap-border` → `--tg-frame-border`
+- 小窓・プラグイン: `--tg-ac-accent` → `--tg-autocomplete-accent`・`--tg-ac-border` → `--tg-autocomplete-border`・`--tg-ac-hover` → `--tg-autocomplete-hover-bg`・`--tg-ac-input-border` → `--tg-autocomplete-input-border`・`--tg-cal-accent` → `--tg-calendar-accent`・`--tg-cal-accent-fg` → `--tg-calendar-accent-fg`・`--tg-cal-bg` → `--tg-calendar-bg`・`--tg-cal-border` → `--tg-calendar-border`・`--tg-cal-fg` → `--tg-calendar-fg`・`--tg-cal-font` → `--tg-calendar-font`・`--tg-cal-holiday-bg` → `--tg-calendar-holiday-bg`・`--tg-cal-hover` → `--tg-calendar-hover-bg`・`--tg-cal-muted` → `--tg-calendar-faint-fg`・`--tg-cal-radius` → `--tg-calendar-radius`・`--tg-cal-sat` → `--tg-calendar-saturday-fg`・`--tg-cal-sun` → `--tg-calendar-sunday-fg`・`--tg-cal-weekday` → `--tg-calendar-weekday-fg`・`--tg-cmt-accent` → `--tg-comment-accent`・`--tg-cmt-bg` → `--tg-comment-bg`・`--tg-cmt-border` → `--tg-comment-border`・`--tg-cmt-bubble-bg` → `--tg-comment-bubble-bg`・`--tg-cmt-bubble-border` → `--tg-comment-bubble-border`・`--tg-cmt-bubble-fg` → `--tg-comment-bubble-fg`・`--tg-cmt-danger` → `--tg-comment-danger`・`--tg-cmt-danger-bg` → `--tg-comment-danger-bg`・`--tg-cmt-fg` → `--tg-comment-fg`・`--tg-cmt-hover` → `--tg-comment-hover-bg`・`--tg-cmt-mark` → `--tg-comment-mark`・`--tg-cmt-soft` → `--tg-comment-button-bg`・`--tg-dt-accent` → `--tg-datetime-accent`・`--tg-dt-accent-fg` → `--tg-datetime-accent-fg`・`--tg-dt-bg` → `--tg-datetime-bg`・`--tg-dt-border` → `--tg-datetime-border`・`--tg-dt-danger` → `--tg-datetime-danger`・`--tg-dt-fg` → `--tg-datetime-fg`・`--tg-dt-font` → `--tg-datetime-font`・`--tg-dt-hover` → `--tg-datetime-hover-bg`・`--tg-dt-muted` → `--tg-datetime-secondary-fg`・`--tg-dt-radius` → `--tg-datetime-radius`・`--tg-filter-hover` → `--tg-filter-hover-fg`・`--tg-filter-ico` → `--tg-filter-icon`・`--tg-filter-on-bg` → `--tg-filtered-bg`・`--tg-pop-accent` → `--tg-popup-accent`・`--tg-pop-accent-fg` → `--tg-popup-accent-fg`・`--tg-pop-bg` → `--tg-popup-bg`・`--tg-pop-border` → `--tg-popup-border`・`--tg-pop-danger` → `--tg-popup-danger`・`--tg-pop-danger-bg` → `--tg-popup-danger-bg`・`--tg-pop-faint` → `--tg-popup-faint-fg`・`--tg-pop-fg` → `--tg-popup-fg`・`--tg-pop-holiday-bg` → `--tg-popup-holiday-bg`・`--tg-pop-hover` → `--tg-popup-hover-bg`・`--tg-pop-line` → `--tg-popup-line`・`--tg-pop-muted` → `--tg-popup-secondary-fg`・`--tg-pop-pick` → `--tg-popup-edit-accent`・`--tg-pop-sat` → `--tg-popup-saturday-fg`・`--tg-pop-shadow` → `--tg-popup-shadow`・`--tg-pop-soft` → `--tg-popup-button-bg`・`--tg-sort-hover` → `--tg-sort-hover-fg`・`--tg-time-hover` → `--tg-time-hover-bg`・`--tg-toggle-hover` → `--tg-toggle-hover-bg`
+- 本体が書き込む値: `--tg-pane-h` → `--tg-frozen-height`・`--tg-pane-w` → `--tg-frozen-width`・`--tg-selhdr-fg-auto` → `--tg-selected-header-fg-auto`・`--tg-thead-h` → `--tg-header-height`
+
+### 対応表: クラス名
+- 表: `tg-cb` → `tg-checkbox`・`tg-colgrip` → `tg-col-grip`・`tg-copybox` → `tg-copy-box`・`tg-cross-col` → `tg-crosshair-col`・`tg-cross-row` → `tg-crosshair-row`・`tg-ddl-empty` → `tg-dropdown-empty`・`tg-ddl-item` → `tg-dropdown-item`・`tg-ddlist` → `tg-dropdown-list`・`tg-edit` → `tg-editing`・`tg-editor-multi` → `tg-editor-multiline`・`tg-ellip-cell` → `tg-ellipsis`・`tg-fillhandle` → `tg-fill-handle`・`tg-fillpreview` → `tg-fill-preview`・`tg-grouphdr` → `tg-group-header`・`tg-h-center` → `tg-align-center`・`tg-h-left` → `tg-align-left`・`tg-h-right` → `tg-align-right`・`tg-has-sub` → `tg-has-submenu`・`tg-haspicker` → `tg-has-picker`・`tg-head-cb` → `tg-header-checkbox`・`tg-head-cb-solo` → `tg-header-checkbox-only`・`tg-head-wrap` → `tg-header-wrap`・`tg-hi` → `tg-active`・`tg-hide-ro-pick-cell` → `tg-hide-picker-on-readonly`・`tg-hide-ro-picker` → `tg-hide-picker-on-readonly`・`tg-lastvis` → `tg-last-visible`・`tg-mark-after` → `tg-row-move-mark-after`・`tg-mark-only` → `tg-row-move-mark-only`・`tg-mi` → `tg-menu-item`・`tg-mi-ico` → `tg-menu-item-icon`・`tg-mi-label` → `tg-menu-item-label`・`tg-ml-clip` → `tg-multiline-clip`・`tg-multiline-cell` → `tg-multiline`・`tg-nav` → `tg-navigating`・`tg-navsent` → `tg-focus-sentinel`・`tg-navsent-next` → `tg-focus-sentinel-next`・`tg-navsent-prev` → `tg-focus-sentinel-prev`・`tg-no-ml-mark` → `tg-no-multiline-mark`・`tg-num` → `tg-number`・`tg-on` → `tg-selected`・`tg-pending-cell` → `tg-loading-cell`・`tg-pending-dots` → `tg-loading-dots`・`tg-pending-row` → `tg-loading-row`・`tg-pending-shimmer` → `tg-loading-shimmer`・`tg-resizeguide` → `tg-resize-guide`・`tg-rowdel` → `tg-row-delete`・`tg-rowdel-cell` → `tg-row-delete-cell`・`tg-rowdel-col` → `tg-row-delete-col`・`tg-rowdel-hdr` → `tg-row-delete-header`・`tg-rowgrip` → `tg-row-grip`・`tg-rowhead` → `tg-row-header`・`tg-rowmove` → `tg-row-move`・`tg-rowmove-cell` → `tg-row-move-cell`・`tg-sel` → `tg-selected`・`tg-selbox` → `tg-selection-box`・`tg-select` → `tg-native-select`・`tg-selh` → `tg-selection-handle`・`tg-selh-br` → `tg-selection-handle-end`・`tg-selh-tl` → `tg-selection-handle-start`・`tg-selhdr` → `tg-selected-header`・`tg-selrange` → `tg-selection-fill`・`tg-sep` → `tg-menu-separator`・`tg-v-bottom` → `tg-align-bottom`・`tg-v-middle` → `tg-align-middle`・`tg-v-top` → `tg-align-top`・`tg-view` → `tg-view-only`・`tg-vspace` → `tg-virtual-spacer`・`tg-wordwrap` → `tg-word-wrap`・`tg-wrap` → `tg-frame`・`tg-wrap-cell` → `tg-word-wrap`
+- プラグイン: `tg-ac` → `tg-autocomplete`・`tg-ac-input` → `tg-autocomplete-input`・`tg-ac-item` → `tg-autocomplete-item`・`tg-ac-list` → `tg-autocomplete-list`・`tg-cal` → `tg-calendar`・`tg-cal-day` → `tg-calendar-day`・`tg-cal-disabled` → `tg-calendar-disabled`・`tg-cal-focus` → `tg-active`・`tg-cal-grid` → `tg-calendar-grid`・`tg-cal-grid-u` → `tg-calendar-grid-wide`・`tg-cal-head` → `tg-calendar-head`・`tg-cal-hol-` → `tg-calendar-holiday-`・`tg-cal-holiday` → `tg-calendar-holiday`・`tg-cal-inrange` → `tg-calendar-in-range`・`tg-cal-mon` → `tg-calendar-month`・`tg-cal-nav` → `tg-calendar-prev-next`・`tg-cal-other` → `tg-calendar-other-month`・`tg-cal-range` → `tg-calendar-range`・`tg-cal-range-cb` → `tg-calendar-range-checkbox`・`tg-cal-range-end` → `tg-calendar-range-end`・`tg-cal-range-start` → `tg-calendar-range-start`・`tg-cal-sat` → `tg-calendar-saturday`・`tg-cal-sel` → `tg-selected`・`tg-cal-sel-mon` → `tg-calendar-month-select`・`tg-cal-sel-yr` → `tg-calendar-year-select`・`tg-cal-sels` → `tg-calendar-selects`・`tg-cal-sun` → `tg-calendar-sunday`・`tg-cal-title` → `tg-calendar-title`・`tg-cal-today` → `tg-calendar-today`・`tg-cal-toggle` → `tg-calendar-toggle`・`tg-cal-wl` → `tg-calendar-weekday`・`tg-cal-yr` → `tg-calendar-year`・`tg-casc-actions` → `tg-cascade-actions`・`tg-casc-arrow` → `tg-cascade-arrow`・`tg-casc-back` → `tg-cascade-back`・`tg-casc-cur` → `tg-cascade-other-text`・`tg-casc-dback` → `tg-cascade-drill-back`・`tg-casc-drill` → `tg-cascade-drill`・`tg-casc-input` → `tg-cascade-input`・`tg-casc-inputpop` → `tg-cascade-input-popup`・`tg-casc-inputwrap` → `tg-cascade-input-box`・`tg-casc-item` → `tg-cascade-item`・`tg-casc-label` → `tg-cascade-label`・`tg-casc-ok` → `tg-cascade-ok`・`tg-casc-other` → `tg-cascade-other`・`tg-combo-inputwrap` → `tg-combo-input-box`・`tg-combo-sep` → `tg-combo-separator`・`tg-comment-btn` → `tg-comment-button`・`tg-comment-btns` → `tg-comment-buttons`・`tg-comment-ta` → `tg-comment-textarea`・`tg-dt` → `tg-datetime`・`tg-dt-body` → `tg-datetime-body`・`tg-dt-btns` → `tg-datetime-buttons`・`tg-dt-cal` → `tg-datetime-calendar`・`tg-dt-clear` → `tg-datetime-clear`・`tg-dt-now` → `tg-datetime-now`・`tg-dt-ok` → `tg-datetime-ok`・`tg-dt-readout` → `tg-datetime-readout`・`tg-dt-ro-empty` → `tg-datetime-readout-empty`・`tg-dt-ro-wd` → `tg-datetime-readout-weekday`・`tg-dt-spacer` → `tg-datetime-spacer`・`tg-dt-time` → `tg-datetime-time`・`tg-dt-time-lbl` → `tg-datetime-time-label`・`tg-filter-bad` → `tg-filter-no-match`・`tg-filter-btn` → `tg-filter-button`・`tg-filter-btns` → `tg-filter-buttons`・`tg-filter-ico` → `tg-filter-icon`・`tg-filter-pop` → `tg-filter-popup`・`tg-seg` → `tg-toggle-option`・`tg-sort-dn` → `tg-sort-desc`・`tg-sort-icononly` → `tg-sort-icon-only`・`tg-sort-ind` → `tg-sort-indicator`・`tg-sort-up` → `tg-sort-asc`・`tg-time-ap` → `tg-time-ampm`・`tg-time-btns` → `tg-time-buttons`・`tg-time-h` → `tg-time-hour`・`tg-time-m` → `tg-time-minute`・`tg-time-sep` → `tg-time-separator`
+
 ## [0.2.1] - 2026-12-26
 
 ### 修正
@@ -93,7 +207,7 @@ TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Chang
 - Ctrl+A で全選択（Excel と同じ。セルを選んでいる時だけ＝入力中の Ctrl+A は今までどおり文字の全選択）。
 
 ### 修正
-- `cursor: false`（選択枠を出さない表示専用の表）で、Shift+クリック・ドラッグ・見出しのクリックで選んだ範囲が、その時は見えずにスクロールした時だけ出ていた（スクロールの描き直しが表示専用の判定を通っていなかった）。表示専用の表では **2セル以上の範囲を見せる**（Excel と同じ操作感：見出しで列・行を丸ごと／左上の角・Ctrl+A で全選択／先に押したセルから Shift+クリック）。1セルを押しただけなら今までどおり何も出さない（カーソルの枠は出ない）。Ctrl+C でコピーされる所が見える。見出しを押すと選べるので、見出しのカーソルは指の形のまま（jimu の報告「押しても何も起きないのに指の形」は、押すと選べるようになって解消）。
+- `cursor: false`（選択枠を出さない表示専用の表）で、Shift+クリック・ドラッグ・見出しのクリックで選んだ範囲が、その時は見えずにスクロールした時だけ出ていた（スクロールの描き直しが表示専用の判定を通っていなかった）。表示専用の表では **2セル以上の範囲を見せる**（Excel と同じ操作感：見出しで列・行を丸ごと／左上の角・Ctrl+A で全選択／先に押したセルから Shift+クリック）。1セルを押しただけなら今までどおり何も出さない（カーソルの枠は出ない）。Ctrl+C でコピーされる所が見える。見出しを押すと選べるので、見出しのカーソルは指の形のまま（利用者の報告「押しても何も起きないのに指の形」は、押すと選べるようになって解消）。
 - Ctrl+C の点線の枠が、列幅・行の高さを変えた後も元の位置に残っていた。コピーした範囲に付いていく（スクロール・表の描き直しの後も）。表示専用（`cursor: false`）の表では、選択が変わったら（セルを押す・矢印で動く）点線の枠を消す＝貼り付け先を選ぶ表ではないので Esc まで残さない。普通の表は今までどおり Excel と同じく Esc・入力まで残る。
 
 ## [0.1.69] - 2026-12-08
@@ -105,7 +219,7 @@ TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Chang
 ## [0.1.68] - 2026-12-08
 
 ### 追加
-- オプション `pickMoves`：プルダウン・部品（TssCascade・TssCombo・TssCalendar・TssTime の「決定」など、`commit` を呼ぶ部品の全部）の一覧を**クリックで選んだ時も** `enterMoves` の向きへ進む（既定 `false`＝今までどおりそのセルに残る）。Esc・外側を押して閉じた時は動かない。jimu の相談。
+- オプション `pickMoves`：プルダウン・部品（TssCascade・TssCombo・TssCalendar・TssTime の「決定」など、`commit` を呼ぶ部品の全部）の一覧を**クリックで選んだ時も** `enterMoves` の向きへ進む（既定 `false`＝今までどおりそのセルに残る）。Esc・外側を押して閉じた時は動かない。利用者の相談。
 
 ### 修正
 - TssCascade で選んだあと、フォーカスが表から外れていた（小窓ごと消えて body に落ちる）＝カーソルが灰色になり、矢印キー・打鍵・コピペが効かなかった。部品の確定のあとは表へフォーカスを戻す。
@@ -115,7 +229,7 @@ TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Chang
 ## [0.1.67] - 2026-12-07
 
 ### 追加
-- オプション `crosshair`：カーソルのある行と列に薄い背景（`true`＝行と列／`'row'`／`'col'`・既定 `false`）。長い表（勤怠・交通費の1か月分など）で今の行・列を見失わない用。キー・クリック・`setActive` のどれでも追従し、範囲選択中も active の行・列だけ。色は CSS 変数 `--tg-cross-row-bg` / `--tg-cross-col-bg`（既定はごく薄い青・テーマ時はアクセント色から）。`cellClass`・`rowClass`・読み取り専用・選択・検証NG の色より下に重ねる。縦の移動は `<tr>` 2つの付け替えだけ（500行で移動の重さは変わらない）。jimu の相談。
+- オプション `crosshair`：カーソルのある行と列に薄い背景（`true`＝行と列／`'row'`／`'col'`・既定 `false`）。長い表（勤怠・交通費の1か月分など）で今の行・列を見失わない用。キー・クリック・`setActive` のどれでも追従し、範囲選択中も active の行・列だけ。色は CSS 変数 `--tg-cross-row-bg` / `--tg-cross-col-bg`（既定はごく薄い青・テーマ時はアクセント色から）。`cellClass`・`rowClass`・読み取り専用・選択・検証NG の色より下に重ねる。縦の移動は `<tr>` 2つの付け替えだけ（500行で移動の重さは変わらない）。利用者の相談。
 
 ## [0.1.66] - 2026-12-07
 
@@ -129,7 +243,7 @@ TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Chang
 ## [0.1.65] - 2026-12-05
 
 ### 修正
-- 0.1.64 の「選ぶ列をクリックした直後の Ctrl+V」が、Chrome（実機）ではまだ貼れなかったのを直した。Chrome は文字を打てない要素（`<select>`・ボタン）にフォーカスがある時、paste を `<select>` でなく body に送るため、`<select>` に付けた受け口が呼ばれていなかった。今は document で受けて、`<select>` が出ていてフォーカスを持つ時だけ表へ貼る。TssCombo・TssCascade は 0.1.64 から document で受けているので、フォーカスが小窓のボタン等にあっても貼れる。jimu の報告。
+- 0.1.64 の「選ぶ列をクリックした直後の Ctrl+V」が、Chrome（実機）ではまだ貼れなかったのを直した。Chrome は文字を打てない要素（`<select>`・ボタン）にフォーカスがある時、paste を `<select>` でなく body に送るため、`<select>` に付けた受け口が呼ばれていなかった。今は document で受けて、`<select>` が出ていてフォーカスを持つ時だけ表へ貼る。TssCombo・TssCascade は 0.1.64 から document で受けているので、フォーカスが小窓のボタン等にあっても貼れる。利用者の報告。
 
 ## [0.1.64] - 2026-12-05
 
@@ -138,35 +252,35 @@ TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Chang
 - 絞り込みの例（examples/filter-ui.html）に日付・時間の列を足した（単位の切り替え・範囲・`setValues(…, { level })`・`setRange` のボタン）。
 
 ### 修正
-- 選ぶ列（`type:'dropdown'`）のセルをクリックした直後（一覧を開いて選ぶ前）に、**右クリックで表のメニューが出ない／Ctrl+V で貼れない** のを直した。クリックで重なる `<select>` がフォーカスを持ち、右クリックと貼り付けを受けて表まで届いていなかった。今は文字の列のセルと同じく、右クリック＝表のメニュー、Ctrl+V＝表へ貼り付け（何行でも・`pasteAutoGrow` も効く）。値は開く前のまま。jimu の報告。
+- 選ぶ列（`type:'dropdown'`）のセルをクリックした直後（一覧を開いて選ぶ前）に、**右クリックで表のメニューが出ない／Ctrl+V で貼れない** のを直した。クリックで重なる `<select>` がフォーカスを持ち、右クリックと貼り付けを受けて表まで届いていなかった。今は文字の列のセルと同じく、右クリック＝表のメニュー、Ctrl+V＝表へ貼り付け（何行でも・`pasteAutoGrow` も効く）。値は開く前のまま。利用者の報告。
 - 同じ形で、ポップアップ型のカスタムエディタ（`TssCombo`・`TssCascade` など）を開いた直後の **Ctrl+V** も表へ貼るようにした（今までは何も起きなかった）。小窓の中の文字欄（「その他」の自由入力など）への貼り付けはそのまま。
 
 ## [0.1.63] - 2026-12-03
 
 ### 追加
-- 絞り込み（TssFilter）の「値を選択」で、日付の列を **年／年月／年月日** でまとめて絞れる（切り替え式）。最初は列の `unit`（年月の列は 年／年月・年の列は切り替え無し）。一覧は古い順で、列の単位の時は列の `format` で見せる（今までは保存の形 `2026-01-15` のまま出ていた）。`setValues(列, 値, { level })` でも指定できる。jimu の相談。
+- 絞り込み（TssFilter）の「値を選択」で、日付の列を **年／年月／年月日** でまとめて絞れる（切り替え式）。最初は列の `unit`（年月の列は 年／年月・年の列は切り替え無し）。一覧は古い順で、列の単位の時は列の `format` で見せる（今までは保存の形 `2026-01-15` のまま出ていた）。`setValues(列, 値, { level })` でも指定できる。利用者の相談。
 - 絞り込みの「値を選択」で、時間の列（`type:'time'`）を **時／分／時分** でまとめて絞れる（9時台だけ・毎時0分だけ）。
 - 絞り込みに **範囲** のモード（数・日付・時間の列）。〜以上・〜以下（片方だけ可）で、打った文字は表のセルと同じ読み方。日付は打った細かさで比べる（`2026/01`〜`2026/03`＝1月1日〜3月31日）。空のセルは外す。API は `setRange(列, { min, max })`。
 
 ### 変更
-- 絞り込んでも、`minSpareRows` の末尾の空の入力行を残す（今までは条件に合わず消え、絞り込み中は新しい行を打てなかった）。打てば次の空の行が足され（外した時の並びでも最後）、打った行・`pasteAutoGrow` で貼って増えた行はその場では消さない（次に絞り込み直した時に条件で振り分け）。途中の空の行は今までどおり。jimu の相談。
+- 絞り込んでも、`minSpareRows` の末尾の空の入力行を残す（今までは条件に合わず消え、絞り込み中は新しい行を打てなかった）。打てば次の空の行が足され（外した時の並びでも最後）、打った行・`pasteAutoGrow` で貼って増えた行はその場では消さない（次に絞り込み直した時に条件で振り分け）。途中の空の行は今までどおり。利用者の相談。
 
 ## [0.1.62] - 2026-12-03
 
 ### 修正
-- 読み取り専用のセル（列の `readOnly`・表全体の `readOnly`）とチェックのセルで、IME がオンのまま文字を打つと変換の候補が出て、打てる様に見えていた。パソコンでは、こうしたセルにいる間だけ、キーを受ける隠れた入力欄を readonly にする（打てるセルに移る・編集を始めると外す）。カーソル・範囲の選択・矢印の移動・Ctrl+C／Ctrl+X／Ctrl+V・チェックの Space は今までどおり。`onReadOnly` の知らせ（打とうとした）は、readonly の入力欄では文字が入らないので、印字できるキーの keydown で出す（今までの知らせと同じく1回）。タッチ端末は今までどおり `inputmode="none"`（キーボードを出さない）。jimu の報告。
+- 読み取り専用のセル（列の `readOnly`・表全体の `readOnly`）とチェックのセルで、IME がオンのまま文字を打つと変換の候補が出て、打てる様に見えていた。パソコンでは、こうしたセルにいる間だけ、キーを受ける隠れた入力欄を readonly にする（打てるセルに移る・編集を始めると外す）。カーソル・範囲の選択・矢印の移動・Ctrl+C／Ctrl+X／Ctrl+V・チェックの Space は今までどおり。`onReadOnly` の知らせ（打とうとした）は、readonly の入力欄では文字が入らないので、印字できるキーの keydown で出す（今までの知らせと同じく1回）。タッチ端末は今までどおり `inputmode="none"`（キーボードを出さない）。利用者の報告。
 
 ## [0.1.61] - 2026-11-28
 
 ### 追加
-- 列の `headerClass`＝その列の見出し（th）にクラスを付ける（jimu の相談: 必須の列の見出しに印を付けたい）。見出しの文字は変えない（CSV の見出し等に混ざらない）。印の見た目は使う側の CSS で（例 `.tss-required::after { content: ' *' }`）。
+- 列の `headerClass`＝その列の見出し（th）にクラスを付ける（利用者の相談: 必須の列の見出しに印を付けたい）。見出しの文字は変えない（CSV の見出し等に混ざらない）。印の見た目は使う側の CSS で（例 `.tss-required::after { content: ' *' }`）。
 
 ### 修正
-- クリックで開く列（TssAutocomplete・TssCalendar など `inline` のエディタ）で、切り取り→貼り付け先をクリック→右クリック→貼り付けとすると、元のセルが消えなかった（コピーの動きになっていた）。jimu の報告。
+- クリックで開く列（TssAutocomplete・TssCalendar など `inline` のエディタ）で、切り取り→貼り付け先をクリック→右クリック→貼り付けとすると、元のセルが消えなかった（コピーの動きになっていた）。利用者の報告。
   - クリックしただけでは切り取りの点線と切り取りを取り消さない（Excel と同じ）。打ち始めた時に取り消す。
   - クリックで開いて、まだ打っていない入力欄の右クリックは、ほかの列と同じ表のメニューを出す（今まではブラウザのメニューで、貼り付けが入力欄に入っていた）。打ち始めた後はブラウザのメニューのまま。
   - その状態でブラウザの貼り付け（Ctrl+V など）が来た時も、切り取りの途中なら表に貼る（元のセルが消える）。
-- 切り取って貼った時、貼り付け先で受け付けられなかった値まで元のセルから消えていた（日付の列に `a` を貼る・読み取り専用の列に貼る・validator が断る等＝値が黙って消えた）。**貼れたセルの元だけ消す**。jimu の報告。同じ仕組みで次の2つも直った:
+- 切り取って貼った時、貼り付け先で受け付けられなかった値まで元のセルから消えていた（日付の列に `a` を貼る・読み取り専用の列に貼る・validator が断る等＝値が黙って消えた）。**貼れたセルの元だけ消す**。利用者の報告。同じ仕組みで次の2つも直った:
   - 重なる移動（A1:A2 を切り取って A2 に貼る）で、入れたばかりの値を消していた。
   - 切り取りの範囲に隠し列があると、コピーされない隠し列の値まで消していた。
   - `invalidMode: 'keep'` の表は合わない値も先に残る（赤）ので、元は今までどおり消える。
@@ -174,7 +288,7 @@ TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Chang
 ## [0.1.60] - 2026-11-27
 
 ### 追加
-- **年月・年・年度の列（`type:'date'` の `unit`・`fiscalStart`）と、TssCalendar の月の一覧・年の一覧**（jimu の相談: スキルシートの案件の開始・終了と資格の取得年月を、ほかの日付の欄と同じ見た目・操作に）。
+- **年月・年・年度の列（`type:'date'` の `unit`・`fiscalStart`）と、TssCalendar の月の一覧・年の一覧**（利用者の相談: 期間の開始・終了や取得年月の欄を、ほかの日付の欄と同じ見た目・操作に）。
   - `unit: 'month'`＝値 `'YYYY-MM'`（`2026/01`・`2026/1`・`202601`・`2026年1月` を受ける・日付を貼っても年月に）／`unit: 'year'`＝値 `'YYYY'`（`2026`・`2026年`・`2026年度`）。全角も可。既定 `'day'`＝今までどおり。
   - 表示は `format`（`'yyyy/mm'`・`'yyyy年m月'`・`'yyyy年度'`）。Ctrl+; は今月・今年。`editor`・`format` の無い年月の列は `<input type="month">`。
   - `fiscalStart`（1〜12）＝年度の始まりの月。年の列は Ctrl+; とカレンダーの「今年」が年度（4月始まりなら 2027年2月＝`2026`）、年月の列はカレンダーが「2026年度」の 4月〜3月で並ぶ。値の形は変わらない。年度は始まりの年で数える。
@@ -187,7 +301,7 @@ TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Chang
 ## [0.1.59] - 2026-11-27
 
 ### 追加
-- **オプション `emptyRow`＝データが0件の時に空の行を出すか**（jimu の相談: 見るだけの一覧で、0件の時に中身の無い行が1行出て見た目が悪い）。既定 `true`＝今までどおり1行出す。`false`＝見出しだけにして行を出さない（`setData([])` で0件にした時も同じ・`getData()`/`getRows()` は `[]`）。`minRows`/`minSpareRows` を指定した時はそちらが効く（`false` でもその行数は出す）。0件から `setData`/`appendRows` で行が来れば普通に描く（オブジェクトを `appendRows` した時は隠しフィールドも持つ）。
+- **オプション `emptyRow`＝データが0件の時に空の行を出すか**（利用者の相談: 見るだけの一覧で、0件の時に中身の無い行が1行出て見た目が悪い）。既定 `true`＝今までどおり1行出す。`false`＝見出しだけにして行を出さない（`setData([])` で0件にした時も同じ・`getData()`/`getRows()` は `[]`）。`minRows`/`minSpareRows` を指定した時はそちらが効く（`false` でもその行数は出す）。0件から `setData`/`appendRows` で行が来れば普通に描く（オブジェクトを `appendRows` した時は隠しフィールドも持つ）。
 
 ### 修正
 - **行が0件の表で Delete・Ctrl+C・見出しのクリックをすると例外が出た**（フィルタで全部隠れた時など・`emptyRow: false` で見つかった）。0件の時は選択の行の範囲を空として扱い、選択の枠は見出しの中に収め、フィル■は出さない。
@@ -195,30 +309,30 @@ TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Chang
 ## [0.1.58] - 2026-11-26
 
 ### 修正
-- **表を `overflow: auto` の箱で包んだ画面で、右下のセルを選ぶと外側の箱にスクロールバーが出た**（jimu の出欠のダイアログ・0.1.56 から）。0.1.56 でフィル■と選択の丸を枠の外の層に移し、表の端では角の外へはみ出して描くようにしたが、その数 px のはみ出しを外側の箱が「中身が大きい」と数えていた。つまみの層に `contain: layout` を付け、はみ出しを見た目だけの扱いにした（■と丸の見た目・位置・はみ出した所を掴めるのは今までどおり）。
+- **表を `overflow: auto` の箱で包んだ画面で、右下のセルを選ぶと外側の箱にスクロールバーが出た**（0.1.56 から）。0.1.56 でフィル■と選択の丸を枠の外の層に移し、表の端では角の外へはみ出して描くようにしたが、その数 px のはみ出しを外側の箱が「中身が大きい」と数えていた。つまみの層に `contain: layout` を付け、はみ出しを見た目だけの扱いにした（■と丸の見た目・位置・はみ出した所を掴めるのは今までどおり）。
 
 ## [0.1.57] - 2026-11-25
 
 ### 追加
-- **CSS 変数 `--tg-input-bg`＝入れる所（読み取り専用でないセル）の背景**（jimu の相談: 「クリーム色＝ここに入れる」を全部の表で揃えたい）。既定は未指定＝`--tg-cell-bg` で見た目は変わらない。テーマか `:root` に `--tg-input-bg: #fff3cd` の1行で効く。
+- **CSS 変数 `--tg-input-bg`＝入れる所（読み取り専用でないセル）の背景**（利用者の相談: 「クリーム色＝ここに入れる」を全部の表で揃えたい）。既定は未指定＝`--tg-cell-bg` で見た目は変わらない。テーマか `:root` に `--tg-input-bg: #fff3cd` の1行で効く。
   - セルの背景の指定を変数にしただけでセレクタは足していない＝選択中（`.sel`）・編集中・読み取り専用・検証 NG・`cellClass`/`rowClass`/`cellStyle` の色は今までどおりこれより優先。選んだセルは今の選択の色（白から作る青み）になる。
   - チェック・ラジオの列（行を選ぶ列）は既定で塗らない。列ごとに **`columns[c].inputBg`**（`false`＝塗らない／`true`＝チェックの列でも塗る）。
   - カーソルの無い表（`cursor: false`・見せるだけの表も）は塗らない（打てない表が「入れる所」に見えないように）。
 
 ### 修正
-- **`flex` の列と `stretchH` を一緒に使った表で、`flex` の列が `maxWidth` に当たると右に余りが空いた**（jimu の休暇申請: 置き場 380px に表 366px）。`flex` の列がある表では `stretchH` を見ていなかったため、余った幅を受け取る列が無かった。余りは `stretchH` に従って `flex` でない列に回す（`'last'`＝最後の見えている列・`'all'`＝均等）。置き場が狭くて `flex` の列が縮む時は今までどおり。
+- **`flex` の列と `stretchH` を一緒に使った表で、`flex` の列が `maxWidth` に当たると右に余りが空いた**（利用者の相談: 置き場 380px に表 366px）。`flex` の列がある表では `stretchH` を見ていなかったため、余った幅を受け取る列が無かった。余りは `stretchH` に従って `flex` でない列に回す（`'last'`＝最後の見えている列・`'all'`＝均等）。置き場が狭くて `flex` の列が縮む時は今までどおり。
 
 ## [0.1.56] - 2026-11-24
 
 ### 追加
-- **iPhone のキーボードの ＜ ＞ で、表の中の隣のセルへ動く**（jimu の相談）。入力中に ＞ で右のセル（行の終わりは次の行の頭）、＜ で左のセルへ動き、そのまま入力を続ける（キーボードは閉じない）。読み取り専用・チェック・プルダウンなど打てないセルは飛ばし、表の端ではその場に留まる。入力欄の前後に見えない番兵の入力欄を置き、＜ ＞ でそこへフォーカスが来たら隣のセルへ読み替える仕組み（外から Tab で入って来た時は動かない）。
+- **iPhone のキーボードの ＜ ＞ で、表の中の隣のセルへ動く**（利用者の相談）。入力中に ＞ で右のセル（行の終わりは次の行の頭）、＜ で左のセルへ動き、そのまま入力を続ける（キーボードは閉じない）。読み取り専用・チェック・プルダウンなど打てないセルは飛ばし、表の端ではその場に留まる。入力欄の前後に見えない番兵の入力欄を置き、＜ ＞ でそこへフォーカスが来たら隣のセルへ読み替える仕組み（外から Tab で入って来た時は動かない）。
 - **`columns[c].touchSelect: false`**: スマホ・タブレットで、選んだセルが全部その列の時は選択の丸を出さない（丸のメニュー・フィル■も出ない）。勤怠表の計算した列のように、触ると邪魔な列向け。タップで選ぶ・長押しメニューはそのまま。ほかの列にまたがる選択では出す。PC には影響しない。読み取り専用で自動に隠すのではなく列ごとに選ぶ形にした（読み取り専用でも範囲で選んでコピーしたい列があるため）。
 - **メニューにアイコン**（`contextMenuIcons`・既定 ON）。右クリックのメニューは左に 16px のアイコン、タッチの選択の丸のバーはアイコンを上・文字を下に積む（Excel のスマホ版と同じ・5項目で約 290px）。絵は自前の線画 SVG（色は文字色＝テーマに追従）で `TssGrid.MENU_ICONS` から差し替えられる。自分で足した項目にも `icon`（SVG の文字列か1文字）。`contextMenuIcons: false` で今までの文字だけ。
 
 ### 修正
 - **スマホのキーボードの Enter を、いつも Enter として扱うように明示した**（入力欄に `enterkeyhint="enter"`）。Android の Chrome は、後ろに入力欄があると Enter を「次の入力欄へ（→）」に変えることがあり、iPhone の ＜ ＞ 用の番兵がその対象になり得るため。Enter は確定して `enterMoves` の向きへ動く（PC と同じ）。
 - **スマホで読み取り専用のセル（勤怠表の日・曜など）をタップすると、キーボードが出た**。選んだだけのセルでも隠れた入力欄にフォーカスするため。読み取り専用・チェックのセルでは入力欄に `inputmode="none"` を付けてキーボードを出さないようにした（フォーカスは外さない＝iPad の外付けキーボードの矢印でセルを動ける）。打てるセルに移ると今までどおり出る（列の `inputMode` も効く）。
-- **iPhone のキーボードの ＜ ＞ で、選べない表（`cursor: false`）の隠れた入力欄に止まった**（jimu の勤怠表の下の合計の表で報告）。`cursor: false` の表は、隠れた入力欄を Tab の順から外し（`tabindex=-1`）、タッチでは編集していない間 `disabled` にした。PC ではクリックで選んでコピーするのは今までどおり。
+- **iPhone のキーボードの ＜ ＞ で、選べない表（`cursor: false`）の隠れた入力欄に止まった**（利用者の報告: 下に合計の表を置いた画面）。`cursor: false` の表は、隠れた入力欄を Tab の順から外し（`tabindex=-1`）、タッチでは編集していない間 `disabled` にした。PC ではクリックで選んでコピーするのは今までどおり。
 
 ### 変更
 - **スマホ・タブレットの範囲選択の丸を、選択の四辺の真ん中（4つ）から、左上と右下の角（2つ）に変えた**（Excel のスマホ版と同じ）。四辺の丸は隣のセルの真ん中あたりに来て、普通に入力する時にタップを奪っていた。
@@ -231,35 +345,35 @@ TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Chang
 ## [0.1.55] - 2026-11-23
 
 ### 修正
-- **フィルタ（漏斗）で表示する行が0件になると、枠に縦スクロールバーが出た**（jimu の貸出状況で報告）。キー入力用の隠し入力欄が、1行目があった位置（見出しの下）に残っていた。0件の時は見出しの中に置くようにした。
+- **フィルタ（漏斗）で表示する行が0件になると、枠に縦スクロールバーが出た**（利用者の報告）。キー入力用の隠し入力欄が、1行目があった位置（見出しの下）に残っていた。0件の時は見出しの中に置くようにした。
 - **0件の表で文字を打つと入力モードに入り、Enter でエラーになった**。行が無い時は編集に入らないようにした（`onReadOnly` も呼ばない）。
 
 ## [0.1.54] - 2026-11-22
 
 ### 追加
-- **Ctrl+矢印でデータの端へ**（Excel と同じ・tssgrid-kintone の起票）。値のある塊の中なら塊の端、塊の端・空のセルからは次の値のあるセル、無ければ表の端（10万行の表でも Ctrl+↓ で最終行へ）。**Ctrl+Shift+矢印**で同じ行き先まで範囲を広げる。**Ctrl+Home / Ctrl+End**＝先頭のセル / 値のある最後の行×最後の列のセル。隠し列・`skipNav` の列は飛ばし、フィルタ中は見えている行だけ。編集中は今までどおり（入力欄の中のカーソル移動）。`addShortcut` で同じキーを登録すればそちらが優先。
+- **Ctrl+矢印でデータの端へ**（Excel と同じ・利用者の相談）。値のある塊の中なら塊の端、塊の端・空のセルからは次の値のあるセル、無ければ表の端（10万行の表でも Ctrl+↓ で最終行へ）。**Ctrl+Shift+矢印**で同じ行き先まで範囲を広げる。**Ctrl+Home / Ctrl+End**＝先頭のセル / 値のある最後の行×最後の列のセル。隠し列・`skipNav` の列は飛ばし、フィルタ中は見えている行だけ。編集中は今までどおり（入力欄の中のカーソル移動）。`addShortcut` で同じキーを登録すればそちらが優先。
 
 ### 修正
-- **行番号が5桁（1万行）を越えると切れて読めた（「10000」が「1000」に見えた）**（tssgrid-kintone の起票）。`rowHeaderWidth` を指定しない時は、番号の桁に合わせて行番号の列を広げるようにした（4桁までは今までどおり 40px）。`appendRows`・`setRowCount`・行の挿入で後から桁が上がった時も追従する。幅は行番号のフォントで測る。`rowHeaderWidth` を指定した時はその幅のまま。合計の表（tss-sum）も追従し、`onColumnWidthsChange` も呼ぶ。
+- **行番号が5桁（1万行）を越えると切れて読めた（「10000」が「1000」に見えた）**（利用者の相談）。`rowHeaderWidth` を指定しない時は、番号の桁に合わせて行番号の列を広げるようにした（4桁までは今までどおり 40px）。`appendRows`・`setRowCount`・行の挿入で後から桁が上がった時も追従する。幅は行番号のフォントで測る。`rowHeaderWidth` を指定した時はその幅のまま。合計の表（tss-sum）も追従し、`onColumnWidthsChange` も呼ぶ。
 
 ## [0.1.53] - 2026-11-22
 
 ### 修正
-- **クリックで開くエディタ（`openOnClick` の inline＝同梱の TssCalendar / TssDatetime / TssTime / TssAutocomplete など）のセルで Excel の複数行を Ctrl+V すると、表に貼られず入力欄に1行につながって入った**（tssgrid-kintone が報告）。クリックで開いた直後でまだ1文字も打っていない時に、タブか改行を含む文字（複数セル）を貼ったら、編集を取り消して表へ貼るようにした。1セル分の文字（末尾の改行だけは1セル）・打ち始めた後・F2/キーで始めた編集は今までどおり入力欄へ。
+- **クリックで開くエディタ（`openOnClick` の inline＝同梱の TssCalendar / TssDatetime / TssTime / TssAutocomplete など）のセルで Excel の複数行を Ctrl+V すると、表に貼られず入力欄に1行につながって入った**（利用者の報告）。クリックで開いた直後でまだ1文字も打っていない時に、タブか改行を含む文字（複数セル）を貼ったら、編集を取り消して表へ貼るようにした。1セル分の文字（末尾の改行だけは1セル）・打ち始めた後・F2/キーで始めた編集は今までどおり入力欄へ。
 
 ## [0.1.52] - 2026-11-22
 
 ### 追加
-- **`columns[c].skipNav`**: 矢印（←→）・Tab・Enter の左右の移動でその列を飛ばす（クリックでは選べる）。勤怠表の「日・曜」のような、左に固定した見出しの列向け（jimu の相談）。先が全部 `skipNav` の列なら動かない。`autoWrapRow` / `autoWrapCol` の折り返し先も飛ばす。Shift+矢印の範囲選択は今までどおり。
-- **選んだ範囲が全部読み取り専用の時は、フィルハンドル（■）を出さない**（引いても書き込めないので紛らわしかった・jimu の相談）。
+- **`columns[c].skipNav`**: 矢印（←→）・Tab・Enter の左右の移動でその列を飛ばす（クリックでは選べる）。勤怠表の「日・曜」のような、左に固定した見出しの列向け（利用者の相談）。先が全部 `skipNav` の列なら動かない。`autoWrapRow` / `autoWrapCol` の折り返し先も飛ばす。Shift+矢印の範囲選択は今までどおり。
+- **選んだ範囲が全部読み取り専用の時は、フィルハンドル（■）を出さない**（引いても書き込めないので紛らわしかった・利用者の相談）。
 
 ### 修正
-- **固定列（frozenCols）の右隣の列へ ← で戻ると、その列が固定の列の下に隠れたままだった**（jimu が勤怠表のスマホ表示で報告）。キー移動の横スクロールが、固定の列の下も「見えている」と数えて戻しきらなかった。行番号だけの表（固定列なし）でも行番号の幅ぶん、固定行（frozenRows）で ↑ で戻る時も同じだった。固定でないセルに、その時の固定の幅・高さぶんの余白（scroll-margin）を付けて直した。
+- **固定列（frozenCols）の右隣の列へ ← で戻ると、その列が固定の列の下に隠れたままだった**（利用者の報告: スマホの表示で）。キー移動の横スクロールが、固定の列の下も「見えている」と数えて戻しきらなかった。行番号だけの表（固定列なし）でも行番号の幅ぶん、固定行（frozenRows）で ↑ で戻る時も同じだった。固定でないセルに、その時の固定の幅・高さぶんの余白（scroll-margin）を付けて直した。
 
 ## [0.1.51] - 2026-11-21
 
 ### 追加
-- **列の設定 `allowChars`＝打てる文字を絞る**（jimu の口座・名義の欄から）。`{ allowChars:/[0-9]/ }` で、編集中は合わない文字を入れない（日本語入力は確定した時に落とす）・貼り付け・`setValue` も落とす。`validator` はそのまま効く。全角は1文字ずつ見る（そのまま合えば残す → 半角にして合えば半角で → 合わなければ落とす＝カナの列の「ー」は化けない）。正規表現の `g` は気にしなくてよい・関数 `(ch) => boolean` も可。
+- **列の設定 `allowChars`＝打てる文字を絞る**（利用者の相談）。`{ allowChars:/[0-9]/ }` で、編集中は合わない文字を入れない（日本語入力は確定した時に落とす）・貼り付け・`setValue` も落とす。`validator` はそのまま効く。全角は1文字ずつ見る（そのまま合えば残す → 半角にして合えば半角で → 合わなければ落とす＝カナの列の「ー」は化けない）。正規表現の `g` は気にしなくてよい・関数 `(ch) => boolean` も可。
 - **`TssGrid.allowCharsFilter(列の定義, text)`**：表の外の欄（スマホのカード・ダイアログ）で同じ規則を使う。セルの編集・貼り付け・`setValue` も中でこれを通る（規則は1か所）。
 - **列の設定 `inputMode`**：セルの編集欄の `inputmode`（`'numeric'` でスマホに数字のキーボード）。
 - **checkbox 列の `radio: true`＝1行しか選べない一覧をラジオに**（`{ data:'pick', type:'checkbox', radio:true }`）。丸いラジオで描き、見出しの全選択・右クリックの「すべてチェック」は出さない。行に入れるとほかの行は外れる（クリック・Space・貼り付け・`setValue` のどれでも・Undo 一発で戻る）。入っている行をもう一度押しても外れない。外すのは `setValue(r, c, '')` か `setColumnChecked(c, false)`。フィルタで隠れている行のチェックも外れる。
@@ -273,7 +387,7 @@ TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Chang
 - **表の外に開く小窓も同じ色**（tss-calendar / time / datetime / cascade / combo / autocomplete / filter / comment）。小窓は body の直下に出るので、開いた欄の色・テーマを写す。表ごとにテーマが違ってもその表の色。
 
 ### 追加（tss-filter）
-- **列定義 `filterSplit`＝1つのセルに複数の値がある列**（「Java, Python, Vue」）。jimu のスキルシート一覧からの要望。`{ data:'skills', filterSplit:',' }` で「値を選択」の一覧が分けた値（Java／Python／Vue …）を重複なしで並べ、チェックした値のどれかを含む行を残す（OR）。部分一致・前方一致は今までどおりセルの文字全体に対して。文字列・正規表現で分ける（分けた値の前後の空白は取る＝「Java,Python」「Java, Python」どちらも同じ値）か、`(値, 行) => 配列` の関数。値が1つも無い行は「(空白)」。`initial` / `setValues` も同じ意味（どれかを含む）。
+- **列定義 `filterSplit`＝1つのセルに複数の値がある列**（「Java, Python, Vue」）。利用者の相談。`{ data:'skills', filterSplit:',' }` で「値を選択」の一覧が分けた値（Java／Python／Vue …）を重複なしで並べ、チェックした値のどれかを含む行を残す（OR）。部分一致・前方一致は今までどおりセルの文字全体に対して。文字列・正規表現で分ける（分けた値の前後の空白は取る＝「Java,Python」「Java, Python」どちらも同じ値）か、`(値, 行) => 配列` の関数。値が1つも無い行は「(空白)」。`initial` / `setValues` も同じ意味（どれかを含む）。
 
 ### 改善
 - コアと同梱プラグインの CSS に直書きしていた色を変数へ（コア約50か所・プラグイン約130か所）。プラグインごとに別々だった変数（`--cal-*` `--time-*` `--dt-*` `--ac-*` `--cmt-*`）は残したまま、テーマの時は共通の色を見る。
@@ -281,8 +395,8 @@ TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Chang
 - **選択中ヘッダ・ヘッダの文字色の自動は、実際のコントラスト比で選ぶ**（濃紺で 4.5:1 取れればそのまま＝既定は不変、取れなければ白・黒の読みやすいほう）。従来は明るさ 0.55 を境に白/濃紺の2択で、中間の色（グレー・くすんだ青など）では読みにくかった。同梱テーマはすべて選択中ヘッダ・行番号とも 5.3:1 以上（実測）。テーマを切り替えた時は表示中の表も描き直す。
 
 ### 修正
-- **テーマの色が、後から読み込まれた tssgrid.css に負けていた**（0.1.50-rc.2 で jimu が報告。画面ごとに tssgrid.css を import する作りで `setTheme({ selhdrBg })` が効かない／テーマのファイルを tssgrid.css より先に読むとテーマ全体が効かない）。どちらも詳細度 0 で読み込み順で決まっていた。色の変数を CSS の層（`@layer tssgrid-base, tssgrid-auto, tssgrid-theme, tssgrid-set`）に入れ、読み込み順に関係なく後ろの層が勝つように。業務側の層に入れていない CSS はどの層よりも勝つ（従来の「書いたものが勝つ」を順番に関係なく）。
-- **テーマを付けると、右端の削除列（🗑・rowDelete）が見えにくかった**（0.1.50-rc.3 で jimu が報告）。列の地が行番号と同じ濃いヘッダ色になり、🗑（絵文字＝色を変えられない）が埋もれていた。テーマの時は行の側の淡い色に（見出しのセルはヘッダ色のまま）。変数 `--tg-rowdel-bg`（テーマ無しは今までどおり行番号の色）。
+- **テーマの色が、後から読み込まれた tssgrid.css に負けていた**（0.1.50-rc.2 で利用者が報告。画面ごとに tssgrid.css を import する作りで `setTheme({ selhdrBg })` が効かない／テーマのファイルを tssgrid.css より先に読むとテーマ全体が効かない）。どちらも詳細度 0 で読み込み順で決まっていた。色の変数を CSS の層（`@layer tssgrid-base, tssgrid-auto, tssgrid-theme, tssgrid-set`）に入れ、読み込み順に関係なく後ろの層が勝つように。業務側の層に入れていない CSS はどの層よりも勝つ（従来の「書いたものが勝つ」を順番に関係なく）。
+- **テーマを付けると、右端の削除列（🗑・rowDelete）が見えにくかった**（0.1.50-rc.3 で利用者が報告）。列の地が行番号と同じ濃いヘッダ色になり、🗑（絵文字＝色を変えられない）が埋もれていた。テーマの時は行の側の淡い色に（見出しのセルはヘッダ色のまま）。変数 `--tg-rowdel-bg`（テーマ無しは今までどおり行番号の色）。
 - **コメント（tss-comment）の印があるプルダウンのセルで、▾ がずれて印が欠けていた**。印と ▾（📅 等のアイコン・複数行の印も）がセルの同じ描画場所（::after）を取り合っていた＝印を ::before に移した。
 - コメントのある**固定列のセル**が横スクロールで固定から外れていた（コメントの CSS の `position: relative` が固定列の `sticky` を上書き）。
 - tss-filter の `initial` で**列を番号で書くと効かなかった**（`{ 1: [...] }` のキーは文字列 `'1'` で届き、列が見つからなかった）。
@@ -441,7 +555,7 @@ TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Chang
   - **生成時 `TssFilter.plugin({ columns:['status'], initial:{ status:['承認待ち','取消依頼'] } })`** — 最初から「値を選択」モードで絞った状態で開く。
   - **実行時 `grid.getPlugin('filter').setValues(列, [値,...])`** — あとから条件を差し込む。`setValues(列, null)` でその列を解除。
   - 挙動は**手で「値を選択」したのと完全に同じ扱い**（完全一致・他列とは AND・漏斗マークも「絞り込み中」に点灯・ポップアップを開くと渡した値にチェック済で手で足し引き可）。列は **data キー or index** で指定。**データに無い値を渡してもエラーにしない（無視）**。`clearAll()` は全解除（初期に戻すのではない）。
-  - **`setData` で行を入れ替えても条件は残り、新しい行に効く**（`setData` はコア仕様でフィルタを落とすため、プラグインが直後に現条件を再適用）。承認・差戻しのたびに一覧を読み直す用途（jimu 承認一覧）向け。
+  - **`setData` で行を入れ替えても条件は残り、新しい行に効く**（`setData` はコア仕様でフィルタを落とすため、プラグインが直後に現条件を再適用）。承認・差戻しのたびに一覧を読み直す用途（利用者の相談）向け。
 
 ## [0.1.43] - 2026-11-13
 
@@ -455,7 +569,7 @@ TssGrid の各リリースの変更点。日付は JST。形式は [Keep a Chang
 
 ### 修正／追加
 - **読取専用セルのピッカー▾ の既定を「出す」に統一（標準化）＋消すオプションを追加**。
-  - これまで、読取専用セルの ▾ を消す CSS（`td.tg-readonly.tg-haspicker::after { display:none }`）が、▾ 描画側 `td.tg-haspicker[data-ico="▾"]::after`（`[data-ico]` のぶん詳細度が高く後ろにある）に**読み込み順で負けて効かず**、読取専用セルにも ▾ が出ていた（jimu 勤怠表の申請中セル等）。この打ち消し CSS を**削除**し、「読取専用でも淡色（グレー）のまま ▾/アイコンは出す（＝『押せない』は色で、『選ぶ欄』の情報は ▾ で残す）」を正式な標準挙動にした。
+  - これまで、読取専用セルの ▾ を消す CSS（`td.tg-readonly.tg-haspicker::after { display:none }`）が、▾ 描画側 `td.tg-haspicker[data-ico="▾"]::after`（`[data-ico]` のぶん詳細度が高く後ろにある）に**読み込み順で負けて効かず**、読取専用セルにも ▾ が出ていた（読み取り専用のセルなど）。この打ち消し CSS を**削除**し、「読取専用でも淡色（グレー）のまま ▾/アイコンは出す（＝『押せない』は色で、『選ぶ欄』の情報は ▾ で残す）」を正式な標準挙動にした。
   - **オプション `hidePickerOnReadOnly`（表全体）／`columns[c].hidePickerOnReadOnly`（列単位）**で、読取専用セルの ▾/アイコンを**消せる**（`ellipsis` と同じ形）。消す CSS は ▾ 描画ルール（詳細度 0,4,2）より**強い複合セレクタ（0,5,2）**で当てるので、**読み込み順に依存せず**（vite でも本番の結合ビルドでも）確実に効く。`[data-ico="▾"]` でも 📅 等でも同様。
   - ネイティブ `dropdown`（`type:'dropdown'`）の読取専用 ▾ は従来どおり非表示（挙動不変）。
 
@@ -508,7 +622,7 @@ inline ピッカー3兄弟（**tss-time / tss-calendar / tss-datetime**）に共
 - **`tss-sort`（見出しクリックで並べ替えUI）を追加**。`tss-filter` と同じ形のプラグインで、各リーフ見出しに **▲▼** を出し、押すたび **昇順 ▲ → 降順 ▼ → 元の順（`clearSort`）** を1列で循環。中身はコアの `sortBy` / `clearSort` を呼ぶだけ（多段は従来どおり `sortByCols` を直接）。`onHeaderClick` / `onHeaderRender` を**連鎖**（既存指定を保ちつつ上乗せ）。`columns`（対象列限定・既定=全リーフ列）／`initial:{col,dir}`（初期の並び）／`iconOnly`（▲▼ の所だけで並べ替え・本体クリックは純粋に列選択）。**本体クリックの列選択は従来どおり**活き、**空行（`minSpareRows`）はコア仕様どおり常に最下部**。`tss-filter` と併用しても ▲▼（ソート）と漏斗（フィルタ）は並ぶだけで**ぶつからない**。API: `getPlugin('sort').getState()`／`.sortBy(col,dir)`／`.clear()`。例 `examples/sort-plugin.html`。従来の手組み例（`examples/sort.html`・`multisort.html`・`sort-filter.html`）はそのまま有効。
 
 ### 修正（プラグイン）
-- **`tss-toggle` が関数の `readOnly` を見ていなかった不具合を修正**。列の `readOnly` が関数（`(val,{r})=>boolean`）だと、読取専用のセルでもセグメントを押せて値が変わってしまっていた（`cfg.readOnly === true` だけを見ていたため）。本体と同じ **`_isReadOnly(r, c)`** で判定するようにし、**関数 `readOnly`・セル単位RO・結合の従属・`grid.readOnly`** をすべて尊重。jimu で「直せないときはプラグインを付けない」でしのいでいた回避が不要に。
+- **`tss-toggle` が関数の `readOnly` を見ていなかった不具合を修正**。列の `readOnly` が関数（`(val,{r})=>boolean`）だと、読取専用のセルでもセグメントを押せて値が変わってしまっていた（`cfg.readOnly === true` だけを見ていたため）。本体と同じ **`_isReadOnly(r, c)`** で判定するようにし、**関数 `readOnly`・セル単位RO・結合の従属・`grid.readOnly`** をすべて尊重。利用者の所で「直せないときはプラグインを付けない」でしのいでいた回避が不要に。
 
 ## [0.1.34] - 2026-11-05
 
@@ -723,7 +837,7 @@ inline ピッカー3兄弟（**tss-time / tss-calendar / tss-datetime**）に共
 ## [0.1.3] - 2026-07-17
 
 ### 追加
-- **`tss-sum` の行 spec に `after(sum)`＝集計後フック**（プラグイン）— `of` で集めた合計に対して**最後に1回だけ**走る（行ごとではない）。**適格請求書の消費税は「一の適格請求書につき税率ごとに1回だけ」端数処理する**のが要件だが、従来の `tss-sum` は `of(row)` を各行に適用して合計するため **`of` の中で丸める＝明細行ごと**の形しか書けず、「**集めてから1回丸める**」を宣言で表現する口が無かった（`105円×2行@10%`: 正しくは `端数処理(210×0.10)=¥21` / 行ごとだと `floor(10.5)×2=¥20` で**1円ずれる**）。`when` で税率ごとに行が分かれるので `after` は**その税率の合計**に対して走る（請求書全体で1回ではない）。`after` の結果は後続の `total(vals)` にも渡る＝**合計（税込）が丸め後の税額を見る**。`after` を書かない既存 spec は影響を受けない。tssgrid-kintone 側で先行実装・実機運用されていたものを本体へ回収（＝フォーク解消）。
+- **`tss-sum` の行 spec に `after(sum)`＝集計後フック**（プラグイン）— `of` で集めた合計に対して**最後に1回だけ**走る（行ごとではない）。**適格請求書の消費税は「一の適格請求書につき税率ごとに1回だけ」端数処理する**のが要件だが、従来の `tss-sum` は `of(row)` を各行に適用して合計するため **`of` の中で丸める＝明細行ごと**の形しか書けず、「**集めてから1回丸める**」を宣言で表現する口が無かった（`105円×2行@10%`: 正しくは `端数処理(210×0.10)=¥21` / 行ごとだと `floor(10.5)×2=¥20` で**1円ずれる**）。`when` で税率ごとに行が分かれるので `after` は**その税率の合計**に対して走る（請求書全体で1回ではない）。`after` の結果は後続の `total(vals)` にも渡る＝**合計（税込）が丸め後の税額を見る**。`after` を書かない既存 spec は影響を受けない。利用者の側で先に作って使っていた物を本体へ取り込んだ（＝フォーク解消）。
 
 ### 修正
 - **請求書/見積サンプルの消費税を「税率ごとに1回」の端数処理に修正**（examples）— `examples/invoice.html` は**明細行ごとに丸めた上で「適格請求書＝インボイス方式」と説明**しており、**要件を満たさない請求書の作り方を教えていた**（但し書きも「各明細行ごとに算出し」）。上記 `after` で税率ごと1回に修正し、説明と但し書きも訂正。`examples/quote.html`（見積書）も同じ形だったため揃えた（見積自体は適格請求書ではないが、そのまま請求書にした時に数字が食い違うため）。
@@ -751,16 +865,16 @@ inline ピッカー3兄弟（**tss-time / tss-calendar / tss-datetime**）に共
 
 ### 追加
 - **`TssAutocomplete({ inline: true })`＝「セルに打ちながら候補を絞る」サジェスト**（プラグイン）— 上記 `editor.inline` に載せた版。従来の同プラグインは**自前 input を持つポップアップ**（クリック/F2 で開き、その中に打つ）だったため、**セルに直接打ち始める／IME 直打ちで始める**経路が使えなかった（サンプルは「開いてから打つ」ので症状が見えていなかった）。`inline: true` を付けると自前 input を作らずフォーカスも奪わず、**打鍵の1文字目も IME 直打ちも素のテキスト列と同じ**に効き、候補リストだけを出す。**IME 変換中の ↑↓/Enter は奪わない**（変換確定が最優先＝従来からの流儀を維持）。確定は本体 `commit()`＝関所を通る。`examples/autocomplete.html` を inline 版に更新。**`inline` 無しは従来どおり（挙動不変・opt-in）**。
-- **`editor.inline`＝打鍵の1文字目・IME 直打ちを殺さないカスタムエディタ**（コア）— 従来 `columns[c].editor` を付けた列は**クリック/F2 でしか編集を開始できず**、打鍵は `preventDefault` されて1文字目が捨てられ、IME 直打ち（`compositionstart`）は素通りで編集にすら入れなかった（＝TssGrid の看板である IME 堅牢な直打ちがカスタムエディタ列だけ効かない）。`editor.inline = true` を宣言すると **入力は本体の共有 input のまま**＝**打鍵も IME も素のテキスト列と完全に同じ**になり、エディタは候補表示に徹する型になる（「セルに打ちながら候補を絞るサジェスト/ルックアップ」がこれで作れる）。エディタ側の口: `open(ctx)`（ctx に **`input`**＝共有input / **`setValue(v)`** / `inline:true` を追加）・**`onKeyDown(e, ctx)`**（本体より先に受ける。**IME 変換中も呼ばれる**＝変換中の↑↓を奪わない実装が書ける。`false` で本体既定を止める）・**`onInput(value, ctx)`**（候補の絞り込み用）・`close()`。`icon`/`openOnClick` は inline でもそのまま使える。確定は本体 `commit()`＝関所を通るので validator/parse/format/readOnly/Undo はそのまま。対象は text/number 系（dropdown/checkbox/ネイティブ日付は従来どおり対象外）。**完全 opt-in＝`inline` を書かない既存エディタ（TssCalendar 等）の挙動は一切変わらない**。tssgrid-kintone のルックアップ実装で必要になり起票。
+- **`editor.inline`＝打鍵の1文字目・IME 直打ちを殺さないカスタムエディタ**（コア）— 従来 `columns[c].editor` を付けた列は**クリック/F2 でしか編集を開始できず**、打鍵は `preventDefault` されて1文字目が捨てられ、IME 直打ち（`compositionstart`）は素通りで編集にすら入れなかった（＝TssGrid の看板である IME 堅牢な直打ちがカスタムエディタ列だけ効かない）。`editor.inline = true` を宣言すると **入力は本体の共有 input のまま**＝**打鍵も IME も素のテキスト列と完全に同じ**になり、エディタは候補表示に徹する型になる（「セルに打ちながら候補を絞るサジェスト/ルックアップ」がこれで作れる）。エディタ側の口: `open(ctx)`（ctx に **`input`**＝共有input / **`setValue(v)`** / `inline:true` を追加）・**`onKeyDown(e, ctx)`**（本体より先に受ける。**IME 変換中も呼ばれる**＝変換中の↑↓を奪わない実装が書ける。`false` で本体既定を止める）・**`onInput(value, ctx)`**（候補の絞り込み用）・`close()`。`icon`/`openOnClick` は inline でもそのまま使える。確定は本体 `commit()`＝関所を通るので validator/parse/format/readOnly/Undo はそのまま。対象は text/number 系（dropdown/checkbox/ネイティブ日付は従来どおり対象外）。**完全 opt-in＝`inline` を書かない既存エディタ（TssCalendar 等）の挙動は一切変わらない**。利用者の相談で足した。
 
 ### 修正
-- **非仮想グリッドで↑キー等で先頭行へ移動すると、その行が sticky な列ヘッダの下に潜って読めなくなる不具合を修正**（コアCSS＋JS）— キーボード移動の可視化に使う `scrollIntoView({block:'nearest'})` が、枠内に浮く sticky ヘッダ（≈29px）を考慮せず「一部でも見えていれば再スクロールしない」ため、先頭行がヘッダ下に潜ったまま止まっていた。`buildTable` でヘッダ高を CSS 変数 `--tg-thead-h` にセットし、`td { scroll-margin-top: var(--tg-thead-h) }` でヘッダ高ぶんの余白を確保（`scrollIntoView` がヘッダ下に潜らなくなる。ヘッダ高の変化にも追従・ヘッダ無しは0px）。tssgrid-kintone 実機(Chrome)で発覚・実測。
+- **非仮想グリッドで↑キー等で先頭行へ移動すると、その行が sticky な列ヘッダの下に潜って読めなくなる不具合を修正**（コアCSS＋JS）— キーボード移動の可視化に使う `scrollIntoView({block:'nearest'})` が、枠内に浮く sticky ヘッダ（≈29px）を考慮せず「一部でも見えていれば再スクロールしない」ため、先頭行がヘッダ下に潜ったまま止まっていた。`buildTable` でヘッダ高を CSS 変数 `--tg-thead-h` にセットし、`td { scroll-margin-top: var(--tg-thead-h) }` でヘッダ高ぶんの余白を確保（`scrollIntoView` がヘッダ下に潜らなくなる。ヘッダ高の変化にも追従・ヘッダ無しは0px）。利用者の実機(Chrome)で発覚・実測。
 - **`filter({ 0: '営業' })` のように「列 index を数値キー」にした絞り込みが効かなかったのを修正**（コア）— `Object.keys` が数値キーを文字列化する（`{0:…}`→`'0'`）ため `_resolveCol('0')` が列 index に解決できず、条件が空＝全行 true（絞り込まれない）になっていた。数値文字列キーは列 index として解決するフォールバックを追加（data キー/見出し名が優先＝未解決の時だけ index 扱い）。関数述語・data キー・見出し名・関数値・AND は従来どおり。tss-filter の漏斗UI経由は元々無影響。
 
 ## [0.0.10] - 2026-07-15
 
 ### 修正
-- **固定列(`frozenCols`)＋dropdown/日付ピッカー/複数行セルで、そのセルが右にずれる不具合を修正**（コアCSS）— 2番目以降の固定列が `dropdown`（または `tg-haspicker`/`tg-multiline-cell`）だと、これら型の `position:relative` が固定列の `position:sticky` と**同じ詳細度で後勝ち**し、`sticky` が潰れて `_applyFrozen` の inline `left` が相対オフセットとして効き、body セルだけが固定ペイン幅ぶん右にずれていた（表示のみ・データは無影響だが実用不可）。複合セレクタ `td.tg-frozen.tg-dropdown` 等（詳細度を1段上げる）で `sticky` を維持するよう修正。行固定(`tr.tg-frozen-row > td`)は子結合子で詳細度が既に高く影響なし。tssgrid-kintone の実機で発覚→ヘッドレス最小再現。
+- **固定列(`frozenCols`)＋dropdown/日付ピッカー/複数行セルで、そのセルが右にずれる不具合を修正**（コアCSS）— 2番目以降の固定列が `dropdown`（または `tg-haspicker`/`tg-multiline-cell`）だと、これら型の `position:relative` が固定列の `position:sticky` と**同じ詳細度で後勝ち**し、`sticky` が潰れて `_applyFrozen` の inline `left` が相対オフセットとして効き、body セルだけが固定ペイン幅ぶん右にずれていた（表示のみ・データは無影響だが実用不可）。複合セレクタ `td.tg-frozen.tg-dropdown` 等（詳細度を1段上げる）で `sticky` を維持するよう修正。行固定(`tr.tg-frozen-row > td`)は子結合子で詳細度が既に高く影響なし。利用者の実機で発覚→ヘッドレス最小再現。
 - **開発用の幾何自己検査 `_geomDelta()` が仮想スクロール時に throw していたのを修正**（内部ヘルパ）— 窓外の未描画セルを `if(!cellEl)continue` でスキップし、仮想でも幾何検査を回せるようにした（実害は無いが回帰テストで使える）。
 
 ## [0.0.9] - 2026-07-13

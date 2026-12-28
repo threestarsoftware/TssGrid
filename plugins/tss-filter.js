@@ -16,7 +16,7 @@
  *        initial（{ 列: [値,...] }・最初から「値を選択」で絞った状態で開く）。
  *  列定義: filterSplit（1つのセルに複数の値がある列。例 columns:[{ data:'skills', filterSplit:',' }]）＝
  *        「値を選択」の一覧は分けた値を重複なしで並べ、チェックした値のどれかを含む行を残す（OR）。部分/前方一致はセルの文字全体に対して。
- *        文字列/正規表現で分ける（分けた値の前後の空白は取る）か、(値, 行) => 配列 の関数。
+ *        文字列/正規表現で分ける（分けた値の前後の空白は取る）か、(値, ctx) => 配列 の関数（行の値は ctx.row）。
  *  日付の列（type:'date'）: 「値を選択」に 年／年月／年月日 の切り替え（まとめる単位）。最初は列の unit（年月の列は 年／年月・年の列は切り替え無し）。
  *        チェックした年（年月）に入る行を残す。一覧は古い順・(空白) は最後。列の単位の時は列の format（文字のパターン）で見せる。
  *  時間の列（type:'time'）: 同じく 時／分／時分（9時台・毎時0分・09:30）。
@@ -27,9 +27,11 @@
  */
 (function (root) {
   'use strict';
+  // 古い書き方などの [TssGrid] のエラーは、投げる前に Console にも出す（呼ぶ側の try/catch に捨てられても気づけるように）。本体の TssGrid._loud と同じ
+  function _tgLoud(msg) { var G = typeof TssGrid !== 'undefined' ? TssGrid : null; if (G && G._loud) return G._loud(msg); try { console.error(msg); } catch (_) {} return new Error(msg); }
   // （tss-calendar 等の tssPlace と同じ中身）小窓（body の直下に出す）に、開いた欄の色を写す。表やその親に付けた色・テーマ（data-tg-theme）は body の小窓には
   // 届かないため（html に付けたページ全体のテーマはそのまま届く）。写すのは tssgrid.css の ① 元の色だけ＝② は小窓の側で作る。
-  var TSS_THEME_VARS = ['--tg-cell-bg', '--tg-fg', '--tg-border', '--tg-wrap-border', '--tg-header-bg', '--tg-header-fg', '--tg-accent', '--tg-accent-fg', '--tg-edit-accent', '--tg-invalid-fg'];
+  var TSS_THEME_VARS = ['--tg-cell-bg', '--tg-fg', '--tg-border', '--tg-frame-border', '--tg-header-bg', '--tg-header-fg', '--tg-accent', '--tg-accent-fg', '--tg-edit-accent', '--tg-invalid-fg'];
   function tssTheme(pop, el) {
     if (!pop || !pop.style) return;
     if (pop._tssThemed) { pop.removeAttribute('data-tg-theme'); for (var j = 0; j < TSS_THEME_VARS.length; j++) pop.style.removeProperty(TSS_THEME_VARS[j]); pop._tssThemed = false; }
@@ -43,7 +45,7 @@
   }
   function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
   // ロート（漏斗＝filter）アイコン。currentColor で .on の色替えに追従。ソートの▼と区別。
-  const FUNNEL = '<svg class="tg-filter-ico" viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M1.5 3h13l-5 6v4.2l-3-1.6V9z" fill="currentColor"/></svg>';
+  const FUNNEL = '<svg class="tg-filter-icon" viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M1.5 3h13l-5 6v4.2l-3-1.6V9z" fill="currentColor"/></svg>';
 
   function plugin(opts) {
     opts = opts || {};
@@ -63,14 +65,20 @@
       })();
       const isTarget = c => !targets || targets.has(c);
 
-      // 列定義の filterSplit（1つのセルに複数の値＝「Java, Python, Vue」）。文字列/正規表現で分ける or (値, 行) => 配列。
+      // 列定義の filterSplit（1つのセルに複数の値＝「Java, Python, Vue」）。文字列/正規表現で分ける or (値, ctx) => 配列。
+      // ctx = { r: null（全部の行が相手＝表に出ていない行もある）, index（全部の行の中の番号）, c, key, row, src, grid }。
       // 分けた値は前後の空白を取り、空は捨てる（「Java,Python」「Java, Python」のどちらでも同じ値になる）。値が1つも無い行は (空白)。
       // 未指定の列は null（今までどおりセル全体で1つの値）。
-      function parts(c, row) {
-        const sp = grid.colCfg ? grid.getColumnDef(c).filterSplit : null;
+      function parts(c, row, index, src) {
+        const sp = grid.getColumnDef(c).filterSplit;
         if (sp == null || sp === '') return null;
         const v = row[c];
-        let arr = typeof sp === 'function' ? sp(v, row) : (v == null ? '' : String(v)).split(sp);
+        let arr;
+        if (typeof sp === 'function') {
+          const k = grid.getColumnDef(c).data;
+          try { arr = sp(v, { r: null, index: index, c: c, key: k == null ? null : k, row: row, src: src == null ? null : src, grid: grid }); }
+          catch (e) { if (grid.constructor._fnError) grid.constructor._fnError('filterSplit', sp, e); arr = [v]; }
+        } else arr = (v == null ? '' : String(v)).split(sp);
         arr = Array.isArray(arr) ? arr : (arr == null ? [] : [arr]);
         const out = [];
         for (const x of arr) { const s = x == null ? '' : String(x).trim(); if (s !== '') out.push(s); }
@@ -139,7 +147,8 @@
       function distinctValues(c, level) {
         const rows = grid._allRows || grid.data, seen = new Set(), out = [];
         const add = v => { if (!seen.has(v)) { seen.add(v); out.push(v); } };
-        for (const row of rows) { const ps = parts(c, row); if (ps) ps.forEach(add); else add(level ? dkey(row[c], level) : String(row[c])); }
+        const srcs = grid._allRows ? grid._allSrc : grid._src;
+        rows.forEach((row, i) => { const ps = parts(c, row, i, srcs ? srcs[i] : null); if (ps) ps.forEach(add); else add(level ? dkey(row[c], level) : String(row[c])); });
         if (level || colT(c) === 'date' || colT(c) === 'time') out.sort((a, b) => (a === '') - (b === '') || (a < b ? -1 : a > b ? 1 : 0));   // 日付の列（年の列も）は古い順
         return out;
       }
@@ -150,10 +159,10 @@
         if (!cols.length) return null;
         const cs = !!opts.caseSensitive;
         const norm = s => cs ? String(s) : String(s).toLowerCase();
-        return row => cols.every(c => {
-          const a = active[c], v = String(row[c]);
+        return ctx => cols.every(c => {   // grid.filter の pred は 0.3.0 から ctx 1つ（{ row, index, src, grid }）
+          const row = ctx.row, a = active[c], v = String(row[c]);
           if (a instanceof Set) {                                            // 値を選択（大小区別の完全一致）
-            const ps = parts(c, row);
+            const ps = parts(c, row, ctx.index, ctx.src);
             if (a.level) return a.has(dkey(row[c], a.level));                 // 日付・時間の列を単位でまとめた＝その年（年月・時・分）に入る行
             return ps ? ps.some(p => a.has(p)) : a.has(v);                   // filterSplit の列＝チェックした値のどれかを含む行（OR）
           }
@@ -204,11 +213,11 @@
         const ths = grid.table ? grid.table.querySelectorAll('thead th[data-c]') : [];
         ths.forEach(th => {
           const c = +th.dataset.c;
-          let btn = th.querySelector('.tg-filter-btn');
+          let btn = th.querySelector('.tg-filter-button');
           if (!isTarget(c)) { if (btn) btn.remove(); return; }
-          if (!btn) { btn = document.createElement('span'); btn.className = 'tg-filter-btn'; btn.innerHTML = FUNNEL; th.appendChild(btn); }
+          if (!btn) { btn = document.createElement('span'); btn.className = 'tg-filter-button'; btn.innerHTML = FUNNEL; th.appendChild(btn); }
           btn.dataset.fc = c;
-          btn.classList.toggle('tg-on', !!active[c]);
+          btn.classList.toggle('tg-filtered', !!active[c]);
         });
       }
       const origBuild = grid.buildTable.bind(grid);
@@ -237,7 +246,7 @@
           return vals.map(v => '<label><input type="checkbox" value="' + esc(v) + '"' + (allowed.has(v) ? ' checked' : '') + '><span>' + (v === '' ? '(空白)' : esc(levelLabel(c, v, level))) + '</span></label>').join('');
         };
         pop = document.createElement('div');
-        pop.className = 'tg-filter-pop' + (canRange(c) ? ' tg-filter-wide' : '');
+        pop.className = 'tg-filter-popup' + (canRange(c) ? ' tg-filter-wide' : '');
         pop.innerHTML =
           '<div class="tg-filter-mode"><a data-mode="set">値を選択</a>' + (canRange(c) ? '<a data-mode="range">範囲</a>' : '') + '<a data-mode="contains">部分一致</a><a data-mode="prefix">前方一致</a></div>' +
           (levels ? '<div class="tg-filter-level">' + levels.map(l => '<a data-level="' + l + '">' + LEVEL_LABEL[l] + '</a>').join('') + '</div>' : '') +
@@ -246,7 +255,7 @@
           '<div class="tg-filter-search"><input type="text" placeholder="値を検索…"></div>' +
           '<div class="tg-filter-tools"><a data-act="all">すべて</a> / <a data-act="none">解除</a></div>' +
           '<div class="tg-filter-list">' + listHTML() + '</div>' +
-          '<div class="tg-filter-btns"><button data-act="apply">適用</button><button data-act="clear">クリア</button></div>';
+          '<div class="tg-filter-buttons"><button data-act="apply">適用</button><button data-act="clear">クリア</button></div>';
         document.body.appendChild(pop);
         tssTheme(pop, grid.root);   // 表の色・テーマを小窓へ
         // 位置（アンカーの下・はみ出しは画面内へ）
@@ -268,7 +277,7 @@
         let mode = curMode;
         function showMode(m) {
           mode = m;
-          pop.querySelectorAll('.tg-filter-mode a').forEach(a => a.classList.toggle('tg-on', a.dataset.mode === m));
+          pop.querySelectorAll('.tg-filter-mode a').forEach(a => a.classList.toggle('tg-selected', a.dataset.mode === m));
           const isSet = m === 'set', isRange = m === 'range';
           textBox.style.display = (isSet || isRange) ? 'none' : '';
           if (rangeBox) rangeBox.style.display = isRange ? '' : 'none';
@@ -281,11 +290,11 @@
         // 日付の列: 単位（年／年月／年月日）を変えたら一覧を作り直す（前の単位のチェックは引き継がない＝全部チェック）
         function showLevel(l) {
           level = l; vals = distinctValues(c, level);
-          pop.querySelectorAll('.tg-filter-level a').forEach(a => a.classList.toggle('tg-on', a.dataset.level === l));
+          pop.querySelectorAll('.tg-filter-level a').forEach(a => a.classList.toggle('tg-selected', a.dataset.level === l));
           list.innerHTML = listHTML(); search.value = '';
         }
         pop.querySelectorAll('.tg-filter-level a').forEach(a => a.onclick = () => showLevel(a.dataset.level));
-        if (levels) pop.querySelectorAll('.tg-filter-level a').forEach(a => a.classList.toggle('tg-on', a.dataset.level === level));
+        if (levels) pop.querySelectorAll('.tg-filter-level a').forEach(a => a.classList.toggle('tg-selected', a.dataset.level === level));
         pop.querySelectorAll('.tg-filter-mode a').forEach(a => a.onclick = () => showMode(a.dataset.mode));
         if (curMode === 'range') { rangeMin.value = cur.rawMin || ''; rangeMax.value = cur.rawMax || ''; }
         else if (curMode !== 'set') textInput.value = cur.q;
@@ -302,14 +311,14 @@
             // 検索欄に文字がある時は「見えている（検索に合う）チェック」だけ＝Excel と同じ。隠れた行のチェックは数えない
             const q = search.value.trim();
             const shown = !q || [...list.querySelectorAll('label')].some(l => l.style.display !== 'none');
-            search.classList.toggle('tg-filter-bad', !shown);
+            search.classList.toggle('tg-filter-no-match', !shown);
             if (!shown) return;                                           // 検索に合う値が無い＝赤くして閉じない（全部の行を隠さない）
             const checked = [...list.querySelectorAll('label')].filter(l => !q || l.style.display !== 'none').map(l => l.querySelector('input')).filter(cb => cb && cb.checked).map(cb => cb.value);
             if (checked.length === vals.length) delete active[c];        // 全選択＝この列は無条件
             else { const s = new Set(checked); if (level) s.level = level; active[c] = s; }
           } else if (mode === 'range') {
             const mn = parseBound(c, rangeMin.value), mx = parseBound(c, rangeMax.value);
-            rangeMin.classList.toggle('tg-filter-bad', mn === undefined); rangeMax.classList.toggle('tg-filter-bad', mx === undefined);
+            rangeMin.classList.toggle('tg-filter-no-match', mn === undefined); rangeMax.classList.toggle('tg-filter-no-match', mx === undefined);
             if (mn === undefined || mx === undefined) return;               // 読めない＝赤くして閉じない
             if (mn == null && mx == null) delete active[c];                 // 両方空＝無条件
             else active[c] = { mode: 'range', min: mn, max: mx, rawMin: rangeMin.value.trim(), rawMax: rangeMax.value.trim() };
@@ -327,17 +336,17 @@
       }
 
       function onHeadClick(e) {
-        const btn = e.target.closest && e.target.closest('.tg-filter-btn');
+        const btn = e.target.closest && e.target.closest('.tg-filter-button');
         if (!btn) return;
         e.stopPropagation(); e.preventDefault();
         const c = +btn.dataset.fc;
         if (pop && popCol === c) { closePop(); return; }   // トグル
         openPop(c, btn);
       }
-      function onDocDown(e) { if (pop && !pop.contains(e.target) && !(e.target.closest && e.target.closest('.tg-filter-btn'))) closePop(); }
+      function onDocDown(e) { if (pop && !pop.contains(e.target) && !(e.target.closest && e.target.closest('.tg-filter-button'))) closePop(); }
 
       // setData は _allRows を落としてフィルタを解除する（コア仕様）。
-      // 行を入れ替えても条件は残したいので、直後に現 active を再適用する（jimu は承認/差戻しのたびに読み直す）。
+      // 行を入れ替えても条件は残したいので、直後に現 active を再適用する（操作のたびにデータを読み直す画面がある）。
       const origSetData = grid.setData.bind(grid);
       grid.setData = function (rows, opts) { origSetData(rows, opts); if (Object.keys(active).some(c => active[c])) apply(); };
 
@@ -358,7 +367,7 @@
       return {
         name: 'filter',
         clear: () => grid.clearAllFilters(),
-        clearAll: function () { throw new Error('[TssGrid] clearAll() は 0.2.0 で clear() に変わりました'); },
+        clearAll: function () { throw _tgLoud('[TssGrid] clearAll() は 0.2.0 で clear() に変わりました'); },
         setValues: setValues,
         setRange: setRange,
         destroy: function () {
@@ -370,7 +379,7 @@
           delete grid.clearAllFilters;
           for (const k in active) delete active[k];
           if (grid.isFiltered && grid.isFiltered()) grid.clearFilter();
-          if (grid.table) grid.table.querySelectorAll('.tg-filter-btn').forEach(b => b.remove());
+          if (grid.table) grid.table.querySelectorAll('.tg-filter-button').forEach(b => b.remove());
         },
       };
     };

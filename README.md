@@ -90,7 +90,7 @@ import '@threestarsoftware/tssgrid/tssgrid.css';
 function Grid({ columns, data, locked }) {
   const ref = useRef(null);   // ref.current = grid 本体（命令API）
   return <TssGridReact columns={columns} data={data} readOnly={locked} maxRows={50}
-    onAfterChange={(ch, src) => console.log(ch, src)} ref={ref} />;
+    onAfterChange={({ changes, source }) => console.log(changes, source)} ref={ref} />;
   // 例: ref.current.sortBy('age','desc') / ref.current.getRows()
 }
 ```
@@ -106,7 +106,7 @@ const locked = ref(false);   // 変えると setReadOnly で即反映
 </script>
 <template>
   <TssGridVue :columns="columns" :data="data" :read-only="locked" :max-rows="50"
-    @after-change="(ch, src) => console.log(ch, src)" ref="g" />
+    @after-change="({ changes, source }) => console.log(changes, source)" ref="g" />
 </template>
 ```
 
@@ -264,7 +264,7 @@ let sortCol = -1, dir = 'asc';
 const base = ['品番', '数量', '単価'];
 new TssGrid(el, {
   headers: base.slice(),
-  onHeaderClick(c) {                                  // ヘッダクリックを横取り
+  onBeforeHeaderClick({ c }) {                        // ヘッダクリックを横取り（false で列選択をしない）
     dir = (sortCol === c && dir === 'asc') ? 'desc' : 'asc'; sortCol = c;
     grid.headers = base.map((h, i) => i === c ? h + (dir === 'asc' ? ' ▲' : ' ▼') : h);  // ▲▼ は文字を足すだけ
     grid.sortBy(c, dir);
@@ -280,7 +280,7 @@ new TssGrid(el, {
 ```js
 new TssGrid(el, {
   rowReorder: true,                              // 行ヘッダにつまみを表示
-  onAfterRowMove: (from, to, count) => { /* … */ },// 確定後（from=元の先頭, to=新しい先頭, count=行数）。Undo/Redo で戻した・やり直した時も呼ぶ
+  onRowMove: ({ from, to, count, source }) => { /* … */ },// 確定後（from=元の先頭, to=新しい先頭, count=行数）。Undo/Redo で戻した・やり直した時も呼ぶ（source='undo'/'redo'）
 });
 grid.moveRow(from, to);                           // 1行（to は 0..rowCount の挿入境界）
 grid.moveRows(r0, r1, to);                        // 連続する複数行をまとめて移動
@@ -318,27 +318,27 @@ new TssGrid(el, { suppressAutofill: true });   // 既定 false
 
 ### 依存ドロップダウン（`options` を関数に＝行ごとにリスト差替え）
 
-`columns[c].options` は配列（列共通）のほか、**関数 `(r, row) => [...]`** を渡せます。すると**行ごとに違う候補**になり、「A 列で選んだ値に応じて B 列のリストが変わる」**依存ドロップダウン**（都道府県→市区町村 等）が作れます。`row` はその行の値配列（`grid.data[r]`）。開くたびに `options` を読み直すので、**列共有の静的配列では両立できない「行ごとに別リスト」が同時に成立**します（→ 動く例: [`examples/dependent-dropdown.html`](https://tssgrid.threestarsoftware.co.jp/examples/dependent-dropdown.html)）。
+`columns[c].options` は配列（列共通）のほか、**関数 `(ctx) => [...]`** を渡せます。すると**行ごとに違う候補**になり、「A 列で選んだ値に応じて B 列のリストが変わる」**依存ドロップダウン**（都道府県→市区町村 等）が作れます。`ctx.row` はその行の値配列（`grid.data[r]`）・`ctx.r` は行番号。開くたびに `options` を読み直すので、**列共有の静的配列では両立できない「行ごとに別リスト」が同時に成立**します（→ 動く例: [`examples/dependent-dropdown.html`](https://tssgrid.threestarsoftware.co.jp/examples/dependent-dropdown.html)）。
 
 ```js
 const CITY = { 東京都:['渋谷区','新宿区'], 大阪府:['大阪市','堺市'] };
 columns: [
   { type:'dropdown', options: Object.keys(CITY) },          // 親（静的）
-  { type:'dropdown', options: (r, row) => CITY[row[0]] || [] }, // 子（行依存）
+  { type:'dropdown', options: ({ row }) => CITY[row[0]] || [] }, // 子（行依存）
 ]
 // 親が変わったら子をクリア（古い値が残らないように）
-onAfterChange: (chs) => chs.forEach(ch => { if (ch.c === 0 && ch.oldValue !== ch.newValue) grid.setValue(ch.r, 1, ''); });
+onAfterChange: ({ changes }) => changes.forEach(ch => { if (ch.c === 0 && ch.oldValue !== ch.newValue) grid.setValue(ch.r, 1, ''); });
 ```
 - 行依存でも**表示ラベル・検証（保存値が候補にあるか）はその行の候補で解決**します。静的配列は従来どおり（後方互換）。
 
 ### セル内ボタン（`html:true` ＋ クリック委譲）
 
-専用のボタン列 API はありません。**`columns[c].html:true` ＋ `format` が返す HTML** でセルにボタンを描き、**`grid.table` に click 委譲**して `data-*` で拾うのが定石です。**行の状態でボタンを出し分け**たいときは、状態を**列に持たせて** `format` の**第3引数 `row`（その行の値配列）**から読みます（→ 動く例: [`examples/cell-button.html`](https://tssgrid.threestarsoftware.co.jp/examples/cell-button.html)＝未申請/申請中/編集中でボタン切替）。
+専用のボタン列 API はありません。**`columns[c].html:true` ＋ `format` が返す HTML** でセルにボタンを描き、**`grid.table` に click 委譲**して `data-*` で拾うのが定石です。**行の状態でボタンを出し分け**たいときは、状態を**列に持たせて** `format` の**第2引数 `ctx` の `row`（その行の値配列）**から読みます（→ 動く例: [`examples/cell-button.html`](https://tssgrid.threestarsoftware.co.jp/examples/cell-button.html)＝未申請/申請中/編集中でボタン切替）。
 
 ```js
-// format の引数は (value, { r, c }, row)。row = その行の値配列（grid.data[r]）
+// format の引数は (value, ctx)。ctx = { r, c, key, row, src, grid }・row = その行の値配列（grid.data[r]）
 columns: [ /* …, 状態列(index 2), … */,
-  { html:true, readOnly:true, format: (_v, _cell, row) => {
+  { html:true, readOnly:true, format: (_v, { row }) => {
     const st = row[2];                       // 状態を「行の値配列」から読む（grid は参照しない）
     if (st === '編集中') return '<button class="mybtn" data-act="save">保存</button>';
     if (st === '申請中') return '<button class="mybtn" data-act="edit">編集</button>';
@@ -352,7 +352,7 @@ grid.table.addEventListener('click', e => {
 });
 ```
 - ボタン列は `readOnly:true` にして編集モードに入らないように。行番号は `closest('tr[data-r]')` から。空セルでも `format` は走ります（飾り列を全行に描ける）。
-- **⚠️ 初回描画は `new TssGrid(...)` の構築中に走る**ので、`format` の中で **`grid` 変数を参照しない**（まだ未代入＝TDZ で例外）。状態は**第3引数 `row`** から読むのが安全（`grid.getValue` を使いたくなるが初回で落ちる）。状態を変えたら **`grid.redraw()`** で `format` を再実行してボタンを更新します。
+- **⚠️ 初回描画は `new TssGrid(...)` の構築中に走る**ので、`format` の中で **`grid` 変数を参照しない**（まだ未代入＝TDZ で例外）。状態は**`ctx.row`** から読むのが安全（`grid.getValue` を使いたくなるが初回で落ちる）。状態を変えたら **`grid.redraw()`** で `format` を再実行してボタンを更新します。
 - **`html:true` はエスケープを外す**ので、ラベルにユーザー入力を入れる時は自分でエスケープを（XSS 責任は HTML 提供側）。
 
 ### 非破壊フィルタ（`filter` / `clearFilter`）
@@ -361,7 +361,7 @@ grid.table.addEventListener('click', e => {
 なお**全件をそのままスクロール表示**したい大量行は、仮想スクロール `virtual: true` を使います（下記）。
 
 ```js
-grid.filter(row => row[2] >= 100);     // 述語: (row, masterIndex, src) => bool
+grid.filter(({ row }) => row[2] >= 100);   // 述語: (ctx) => bool。ctx = { row, index（全部の行の中の番号）, src, grid }
 grid.filter({ 部署: '営業' });          // 簡易形: {列キー or 見出し名: 値|関数}（AND）
 grid.clearFilter();                    // 解除＝全行へ（フィルタ中の編集も残る＝非破壊）
 grid.isFiltered();                     // 真偽
@@ -400,7 +400,7 @@ async function load() {
 // 前/次/ページ番号は <button> で外に置き、go(p) → load() を呼ぶ
 ```
 - **`total` が返るサーバ**: 「全何件・何ページ」まで出せる（上の例）。**`total` が無い（cursor のみ）**: ページ番号は出せないので **`appendRows` で「もっと読む」＝無限スクロール型**に。
-- **1本の長いスクロールで必要分だけ取得**したいなら、ページ送りでなく `setRowCount(total)` ＋ `onViewportChange(start,end)` ＋ `fillRows(start, rows)`（AG Grid の Infinite Row Model 相当・`virtual:true` 前提／未取得行は「読込中」表示）。動く例: [`examples/lazy-load.html`](https://tssgrid.threestarsoftware.co.jp/examples/lazy-load.html)（10万件を見える範囲だけ取得）。
+- **1本の長いスクロールで必要分だけ取得**したいなら、ページ送りでなく `setRowCount(total)` ＋ `onViewportChange({ start, end })` ＋ `fillRows(start, rows)`（AG Grid の Infinite Row Model 相当・`virtual:true` 前提／未取得行は「読込中」表示）。動く例: [`examples/lazy-load.html`](https://tssgrid.threestarsoftware.co.jp/examples/lazy-load.html)（10万件を見える範囲だけ取得）。
 - sort/filter をサーバ側でやる場合も同じ＝**操作 → 再 fetch → `setData`**（遅延スクロール型なら `onSortFilterChange` で委譲）。
 
 ### 同梱プラグイン: ヘッダ オートフィルタ（filter UI）
@@ -421,7 +421,7 @@ grid.getPlugin('filter').clear();            // 全条件クリア
 grid.getPlugin('filter').setRange('h', { min: 10, max: 40 });          // 範囲（数・日付・時間の列）
 grid.getPlugin('filter').setValues('d', ['2026-01'], { level: 'month' }); // 日付を年月でまとめて
 // 1つのセルに複数の値がある列（「Java, Python, Vue」）＝列定義に区切りを書く
-columns: [ { data:'skills', title:'技術', filterSplit:',' } ]          // 文字列・正規表現（/[,、]/）・(値, 行) => 配列
+columns: [ { data:'skills', title:'技術', filterSplit:',' } ]          // 文字列・正規表現（/[,、]/）・(値, ctx) => 配列
 ```
 - 値候補は**マスタ全行から集計**（絞り込み中でも全値が出る）。フィルタ済み列に印。値は HTML エスケープ。
 - **`filterSplit`**（列定義）: 「値を選択」の一覧は分けた値（Java／Python／Vue …）を重複なしで並べ、**チェックした値のどれかを含む行**を残す（OR）。分けた値の前後の空白は取る（「Java,Python」も「Java, Python」も同じ値）。部分一致・前方一致はセルの文字全体に対して。`initial` / `setValues` も同じ意味。
@@ -446,7 +446,7 @@ plugins: [ TssSort.plugin({ iconOnly:true }) ]                 // ▲▼ の所�
 grid.getPlugin('sort').getState();   // { col, dir } または null
 grid.getPlugin('sort').clear();      // 入力順へ戻す
 ```
-- 単一列ソート（多段は `grid.sortByCols(specs)` を直接）。`onHeaderClick` / `onHeaderRender` フックを**連鎖**して使う（既存指定を保ちつつ上乗せ）。`sortBy`→再描画→`onHeaderRender` 再実行で ▲▼ の点灯も自動更新。
+- 単一列ソート（多段は `grid.sortByCols(specs)` を直接）。`onBeforeHeaderClick` / `onHeaderRender` に `grid.on()` で付ける（あなたが書いた物と両方動く）。`sortBy`→再描画→`onHeaderRender` 再実行で ▲▼ の点灯も自動更新。
 
 ### 同梱プラグイン: 共有マスタ（複数グリッドで1データ）
 
@@ -474,7 +474,7 @@ shared.getMaster();                         // マスタ全行（getRows 形式�
 ```js
 new TssGrid(el, {
   shortcuts: [
-    { keys: 'Alt+D', name: 'dup', context: 'grid', handler: (e, { grid }) => grid.insertRow(grid.active.r, 'below') },
+    { keys: 'Alt+D', name: 'dup', context: 'grid', handler: ({ grid }) => grid.insertRow(grid.active.r, 'below') },   // info = { event, context, grid }
     { keys: ['Ctrl+S', 'Ctrl+Shift+S'], handler: () => save() },   // 複数キー可
   ],
 });
@@ -482,7 +482,7 @@ grid.addShortcut({ keys: 'Ctrl+K', handler: () => {} });   // 実行時に追加
 grid.removeShortcut('dup');
 ```
 - マッチすると既定動作を抑止します（`handler` が `true` を返すと既定も続行）。`cmd`/`meta` は `Ctrl` 扱い。
-- 全キーをまとめて捌きたいなら **`onBeforeKeyDown(e)`**（`false` / `preventDefault()` でグリッド既定を止める）。
+- 全キーをまとめて捌きたいなら **`onBeforeKeyDown({ event })`**（`false` / `event.preventDefault()` でグリッド既定を止める）。
 
 **組込ショートカット（Excel 互換・既定 ON）**: 業務入力でよく使うキーを最初から用意（すべて未バインドキー＝追加的）。
 
@@ -502,9 +502,9 @@ grid.removeShortcut('dup');
 
 ```js
 const autoSavePlugin = (grid) => {
-  const prev = grid.onAfterChange;
-  grid.onAfterChange = (ch, src) => { prev && prev(ch, src); localStorage.setItem('grid', JSON.stringify(grid.getData())); };
-  return { name: 'autosave', destroy() { grid.onAfterChange = prev; } };
+  // grid.on() は何本でも付けられる＝利用者の onAfterChange を上書きしない。戻り値を呼ぶと外れる
+  const off = grid.on('afterChange', () => localStorage.setItem('grid', JSON.stringify(grid.getData())));
+  return { name: 'autosave', destroy() { off(); } };
 };
 new TssGrid(el, { plugins: [autoSavePlugin] });
 grid.usePlugin(autoSavePlugin);                 // 実行時に追加
@@ -593,7 +593,7 @@ new TssGrid(el, { columns: [{ type: 'date', editor: cal, format: 'yyyy/mm/dd' }]
 - セル右端に **📅** が出て**シングルクリックで開閉**（再クリックで閉じる＝トグル）、開いている間も**フィルハンドルで下へコピー可**（ドロップダウンと同じ操作感）。**年・月はプルダウン**で直接ジャンプ。祝日は赤＋**名称ツールチップ**、土日は色分け。保存値は ISO のまま。
 - **打つ人はそのまま打てます**（既定 `inline`）: セルに `6/20` と打ち始めればそのまま編集開始（**1文字目も落ちない・IME 直打ちも効く**）、カレンダーは打った日へ追従。確定は Enter か日をクリック。**矢印はセル移動のまま**（カレンダーは奪いません）。
   - 矢印/PageUp・Down でカレンダー内を移動する旧型が要るなら `inline: false`（→ [`editor.inline`](#editorinline-打鍵ime-直打ちを殺さないエディタサジェスト向け)）。**セルに直接打ち始める操作は失われます**。
-- 見た目は CSS 変数（`--tg-cal-accent` など）と `tg-cal-*` クラスで自由に（依存ゼロ）。グリッド外でも `cal.openAt(anchorEl, isoValue, onPick, onCancel?)` で単体利用可（→「表の外で同じ部品を使う」）。
+- 見た目は CSS 変数（`--tg-calendar-accent` など）と `tg-calendar-*` クラスで自由に（依存ゼロ）。グリッド外でも `cal.openAt(anchorEl, isoValue, onPick, onCancel?)` で単体利用可（→「表の外で同じ部品を使う」）。
 - `opts`: `icon`(既定 `'📅'`, `''` で消す) / `openOnClick`(既定 true) / `yearMin`・`yearMax`(年プルダウンの範囲) も。
 - **選べる範囲と、空の時に開く所**: `TssCalendar({ min: '2015-04', max: '2027-03', defaultView: '2015-07' })`。`min` / `max` の外は灰色で選べません（ピッカーの上だけ＝打った値・貼った値まで止めたい時は列の `validator` で）。`defaultView` は値が空のセルで開いた時に見せる年月（値は入れない・`'YYYY-MM-DD'`／`'YYYY-MM'`／`'YYYY'`）で、`defaultView: ctx => ctx.grid.getRow(ctx.r).start` の様に行ごとにも。書かなければ今日で開き、今日が `min` / `max` の外なら近い端で開きます。
 - 仕組み: カスタムエディタが **`icon` / `openOnClick` を申告**すると、グリッドが右端アイコン表示＋シングルクリック起動を行います（自作エディタでも同様に使えます）。
@@ -631,15 +631,15 @@ new TssGrid(el, { columns: [{ type: 'time', editor: t }] });
 const menu = [];                                   // contextMenu は参照渡し（下で項目を足す）
 const grid = new TssGrid(el, { data, columns, contextMenu: menu });
 const cmt = grid.usePlugin(TssComment.plugin({     // 作る時なら plugins: [TssComment.plugin({…})]＋grid.getPlugin('comment')
-  rowId: (row) => row.id,                          // 安定キー（ソート/フィルタ/再読込に追従）。既定は行index
+  rowId: ({ src }) => src.id,                      // 安定キー（ソート/フィルタ/再読込に追従）。既定は行index。ctx = { r, row, values, src, grid }
   comments: [{ id: 101, dataKey: 'score', text: '要確認' }],   // 初期（保存済み）
   onCommentChange: ({ id, dataKey, text, action }) => save(id, dataKey, text, action),  // 永続化はホストへ
 }));
 menu.push(...cmt.menuItems());                     // 右クリックに「挿入/編集・削除」を追加
 ```
-- キーは **`rowId(row)` ＋ 列 `data` キー**で持つ（r/c では持たない＝ソート/フィルタ/行削除でズレない）。永続化は持たず `onCommentChange` で通知するだけ（保存はホストが担当）。
-- `opts`: `rowId` / `comments` / `onCommentChange` / `canComment(r,c)` / `readOnly`(閲覧専用) / `labels` / `className`。API: `set/get/remove/open/getAll/menuItems/refresh/destroy`。
-- グリッドを作り直すホストは、作り直すたびに `plugins: [TssComment.plugin({ comments: cmt.getAll(), … })]` で貼り直す。見た目は `--tg-cmt-*` 変数と `tg-comment-*` クラスで自由に。
+- キーは **`rowId(ctx)` ＋ 列 `data` キー**で持つ（r/c では持たない＝ソート/フィルタ/行削除でズレない）。永続化は持たず `onCommentChange` で通知するだけ（保存はホストが担当）。
+- `opts`: `rowId` / `comments` / `onCommentChange` / `canComment(ctx)` / `readOnly`(閲覧専用) / `labels` / `className`。API: `set/get/remove/open/getAll/menuItems/refresh/destroy`。
+- グリッドを作り直すホストは、作り直すたびに `plugins: [TssComment.plugin({ comments: cmt.getAll(), … })]` で貼り直す。見た目は `--tg-comment-*` 変数と `tg-comment-*` クラスで自由に。
 
 ### 同梱プラグイン: 派生列（formula / computed column）
 
@@ -653,13 +653,13 @@ new TssGrid(el, {
   columns: [
     { data: 'quantity', type: 'number' },
     { data: 'price',    type: 'number' },
-    { data: 'amount',  type: 'number', formula: (row) => row.quantity * row.price },          // ← 派生列
-    { data: 'withTax', type: 'number', formula: (row) => Math.round(row.amount * 1.1) },       // ← 前の formula 結果も使える
+    { data: 'amount',  type: 'number', formula: ({ values: v }) => v.quantity * v.price },     // ← 派生列
+    { data: 'withTax', type: 'number', formula: ({ values: v }) => Math.round(v.amount * 1.1) },  // ← 前の formula 結果も使える
   ],
   plugins: [TssFormula.plugin()],   // これだけ。作った後なら grid.usePlugin(TssFormula.plugin())
 });
 ```
-- `formula` は**行スコープの純粋関数** `(row, {r,c,grid}) => value`（`row`=その行の `{dataキー:値}`）。文字列ではなく**関数**で渡す（`eval` 不要・CSP安全）。
+- `formula` は**行スコープの純粋関数** `(ctx) => value`（`ctx.values`=その行の `{dataキー:値}`、ほかに `r`・`c`・`key`・`row`〔値の配列〕・`src`・`grid`）。文字列ではなく**関数**で渡す（`eval` 不要・CSP安全）。
 - formula 列は**自動 readOnly** / **同じ行が変わると自動再計算**（編集・フィル・貼付・Undo/Redo すべて追従）/ 書き込みは履歴に積まない（派生値が独立 Undo 段にならない）/ **columns 定義順に評価**＝後ろの formula は前の結果を使える。
 - 値は内部文字列なので算術は JS が数値強制（`'120' * '18' = 2160`）。`+` の連結を避けたいときは `Number(row.x)` を。
 - **列方向の集計（縦の SUM・合計行）は formula の範囲外**＝下の `TssTotals` で。
@@ -677,7 +677,7 @@ new TssGrid(el, {
   plugins: [ TssFormula.plugin(), TssTotals.plugin({
     columns: { quantity: 'sum', amount: 'sum', price: 'avg' },   // dataキー → 集計種別
     skipEmpty: true,                                              // 全列空の行を除外（既定true）
-    onTotals: (t) => { footerEl.textContent = '合計 ' + t.amount; },  // 再計算のたびに呼ばれる
+    onTotals: ({ totals }) => { footerEl.textContent = '合計 ' + totals.amount; },  // 再計算のたびに呼ばれる
   }) ],
 });
 // 取得は handle 経由でも: grid.getPlugin('totals').getTotals()  // → { quantity:…, amount:… }
@@ -697,19 +697,19 @@ new TssGrid(el, {
 const sum = TssSum.attach(grid, document.getElementById('sumgrid'), {
   format: v => '¥' + Number(v).toLocaleString('ja-JP'),
   rows: [
-    { label: '小計（税抜）',  of: r => (+r[2]||0)*(+r[3]||0) },                                  // 全データ行の合計
+    { label: '小計（税抜）',  of: ({ row }) => (+row[2]||0)*(+row[3]||0) },                      // 全データ行の合計
     // 条件付き＋集計後フック: of で税抜を集めて、after でその合計に 1 回だけ端数処理
-    { label: '消費税（10%）', when: r => r[4]==='10%', of: r => (+r[2]||0)*(+r[3]||0), after: s => Math.round(s*0.10) },
-    { label: '消費税（8%）',  when: r => r[4]==='8%',  of: r => (+r[2]||0)*(+r[3]||0), after: s => Math.round(s*0.08) },
+    { label: '消費税（10%）', when: ({ row }) => row[4]==='10%', of: ({ row }) => (+row[2]||0)*(+row[3]||0), after: s => Math.round(s*0.10) },
+    { label: '消費税（8%）',  when: ({ row }) => row[4]==='8%',  of: ({ row }) => (+row[2]||0)*(+row[3]||0), after: s => Math.round(s*0.08) },
     { label: '合計（税込）',  total: v => v[0]+v[1]+v[2] },                                      // 既出行から派生
   ],
-  onCompute: vals => { /* 上部の総額表示など */ },
+  onCompute: ({ values }) => { /* 上部の総額表示など */ },
 });
 // sum.refresh() 手動再計算 / sum.destroy() フック解除＋集計グリッド破棄
 ```
-- 行は **`{label, when?, of, after?}`**（`when` 一致行で `of(row)` を合計＝SUMIF）または **`{label, total}`**（既出行の値から派生）。`row` は内部配列（列index）で受ける。
+- 行は **`{label, when?, of, after?}`**（`when` 一致行で `of(ctx)` を合計＝SUMIF。`ctx = { r, row, src, grid }`）または **`{label, total}`**（既出行の値から派生）。`ctx.row` は内部配列（列index）。
 - **`after(sum)`＝集めた合計に対して最後に1回だけ**走る（行ごとではない）。**適格請求書の消費税は「税率ごとに1回だけ」端数処理する**のが要件で、`of` の中で丸めると**明細行ごと**になってしまうため（`105円×2行@10%`: `after`＝`端数処理(210×0.10)=¥21` / 行ごと＝`floor(10.5)×2=¥20` で**1円ずれる**）。`when` で税率ごとに行が分かれるので、`after` は**その税率の合計**に対して走る（請求書全体で1回ではない）。`after` の結果は後続の `total(vals)` にも渡る＝**合計（税込）が丸め後の税額を見る**。
-- ソースの **`onAfterChange`/`onStructureChange`/`onAfterRowMove`/`setData` を自動で包んで再計算**＝編集・行追加削除・行の移動・データの差し替え（Vue の `:data`・React の `data`）・Undo すべてに追従。
+- ソースの **`afterChange`/`afterStructureChange`/`rowMove`/`dataChange` に `grid.on()` で付いて再計算**＝編集・行追加削除・行の移動・データの差し替え（Vue の `:data`・React の `data`）・Undo すべてに追従。
 - 集計グリッドは**表示専用**（選択の枠も出さない・`cursor:true` で出す）。明細の**列幅・行ヘッダ（表示/幅/`rowHeaderLabel`）・右端の🗑列の幅**を写すので、`金額` 列が縦にそろう。列幅は**実際に描かれている幅**（`stretchH`/`flex` の配分込み）で、後から変わっても（ドラッグ・`setColumnWidth`・置き場の幅・列の表示切替）追いかける。明細が横にスクロールすると合計の表も一緒に動く。
 - **import（Vite など）で使う時**は `window` に載らないので、`TssGrid`・`TssMerge` を opts で渡す（型の定義も同梱）。
   ```js
@@ -731,7 +731,7 @@ new TssGrid(el, {
   columns: [ /* …deposit, withdraw, balance… */ ],
   plugins: [ TssRunningTotal.plugin({
     column: 'balance', initial: 10000,                                       // 残高列（自動readOnly）／前残
-    step: (prev, row) => prev + Number(row.deposit||0) - Number(row.withdraw||0),
+    step: (prev, { values }) => prev + Number(values.deposit||0) - Number(values.withdraw||0),   // values＝その行の { dataキー: 値 }
   }) ],
   // 単純累計なら step の代わりに delta: 'amount'（running += Number(row.amount)）
 });
@@ -740,7 +740,7 @@ new TssGrid(el, {
 - `column`(残高列) / `initial`(前残) / `delta` か `step` / `skipEmpty`(全列空の行は連鎖を進めず空表示、既定true)。
 - **行の移動（rowReorder・`moveRows`）とその Undo/Redo にも自動で追従**（順序が変わると累計が変わるため）。
 
-> 「**行＝formula／列＝totals／縦＝running**」の3点が揃う。いずれも `setValueRaw`＋`onAfterChange` ラップで動く**プラグイン**。
+> 「**行＝formula／列＝totals／縦＝running**」の3点が揃う。いずれも `setValueRaw`＋`grid.on()` で動く**プラグイン**。
 
 ### 同梱プラグイン: 氏名→フリガナ 自動入力（furigana・辞書不要）
 
@@ -791,7 +791,7 @@ columns: [
 // 動的候補: source: (query, {row,r,c,grid}) => string[]
 ```
 - ↑↓で候補移動・Enter確定・Esc取消・クリック選択。`source`(配列 or 関数) / `strict`(候補のみ) / `minChars` / `max` / `match`(`includes`/`startsWith`/関数) / `openOnClick`。
-- カスタムエディタ契約（`editor.open/close`）に乗るだけ。見た目は `tg-ac-*` クラスと `--tg-ac-*` 変数で。
+- カスタムエディタ契約（`editor.open/close`）に乗るだけ。見た目は `tg-autocomplete-*` クラスと `--tg-autocomplete-*` 変数で。
 
 ### 同梱プラグイン: コード付きプルダウン＋その他自由入力（tss-combo）
 
@@ -882,7 +882,7 @@ pay.openAt(payEl, { value: rec.payName, code: rec.payCode }, r => { rec.payName 
 
 // formula で月次列から数列を組み立てると、月を編集→グラフがライブ更新
 { data:'trend', html:true, readOnly:true, format: TssSparkline(),
-  formula: (row) => ['m4','m5','m6','m7','m8','m9'].map(k=>row[k]).filter(v=>v!=='').join(',') }
+  formula: ({ values }) => ['m4','m5','m6','m7','m8','m9'].map(k=>values[k]).filter(v=>v!=='').join(',') }
 ```
 - `type`('line'/'bar') / `width` / `height` / `color` / `strokeWidth` / `fill`(折れ線下の塗り) / `min`・`max`(既定は自動)。
 - **`fill` を指定すると折れ線の下が塗られて「面グラフ（area）」**になります（＝推移＋量感）。`fill` 無し＝ただの線（line）。別プラグイン不要で line/area を使い分け。
@@ -903,7 +903,7 @@ columns: [
 ```
 - **★安全URL**: `http`/`https`/`mailto`/`tel` のみリンク化。**`javascript:`・`data:` 等は素のテキストに落とす**（XSS 無効化）。スキーム無しは `https://` 補完、表示テキスト・href は HTML エスケープ、`target=_blank` に `rel="noopener noreferrer"` を付与。
 - `separator`(既定 `'|'`) / `target`(既定 `'_blank'`) / `className`(既定 `'tg-link'`)。`TssHyperlink.safeUrl(u)` で URL 安全化だけ単体利用も可（許可外は `null`）。
-- **モードB（値＝文字だけ・URL はシステムが付与）**: `url` オプション（文字列 or `(value,ctx,row)=>string`）を渡すと値は表示テキストだけになり、**入力・コピー・編集も文字だけ**（Tabulator の `link` フォーマッタ同様）。安全な URL を返せば `<a>`、`null`/`''`/不正なら `<span>`（href 無し＝**SPA クリックをホストが拾う**用）、`false` で素テキスト。`className` は関数化（行ごとに出し分け）、`attrs`(`data-*`/`aria-*`/`title`/`id`/`role` のみ・値はエスケープ・`null` は出さない)で `data-id` 等を安全付与。`label` で表示差し替え。サイト内相対パス（`/x`・`./`・`../`・`#`・`?`）は許可、`//host` は拒否。例: `format: TssHyperlink({ url:(v,{r},row)=>'/members/'+row.id })`。
+- **モードB（値＝文字だけ・URL はシステムが付与）**: `url` オプション（文字列 or `(value,ctx)=>string`。行の値は `ctx.row`）を渡すと値は表示テキストだけになり、**入力・コピー・編集も文字だけ**（Tabulator の `link` フォーマッタ同様）。安全な URL を返せば `<a>`、`null`/`''`/不正なら `<span>`（href 無し＝**SPA クリックをホストが拾う**用）、`false` で素テキスト。`className` は関数化（行ごとに出し分け）、`attrs`(`data-*`/`aria-*`/`title`/`id`/`role` のみ・値はエスケープ・`null` は出さない)で `data-id` 等を安全付与。`label` で表示差し替え。サイト内相対パス（`/x`・`./`・`../`・`#`・`?`）は許可、`//host` は拒否。例: `format: TssHyperlink({ url:(v,{r},row)=>'/members/'+row.id })`。
 - 数値しか SVG に入れない＝安全。`formula`/`html-cells` と同じ仕組みで、**有料グリッドの "セル内グラフ" を無料で**。
 
 ### 同梱プラグイン: セル内 横棒グラフ（bar・データバー）
@@ -1018,7 +1018,7 @@ TssGrid 1本（＋カレンダープラグイン）で組んだ**業務画面の
 **計算列**は、読み取り専用セルへ `setValue(r, c, val, /*force*/ true)` で書き込みます（プログラムからの確定的な書き込みは readOnly を貫通＝ユーザー編集だけ保護）。
 
 ```js
-onAfterChange: (changes) => {
+onAfterChange: ({ changes }) => {
   for (const ch of changes) if (ch.c === 数量 || ch.c === 単価) {
     const amt = String((+grid.getValue(ch.r, 数量) || 0) * (+grid.getValue(ch.r, 単価) || 0));
     grid.setValueRaw(ch.r, 金額, amt);   // ★ 計算列は setValueRaw（履歴に積まない派生値・readOnly貫通）
@@ -1038,12 +1038,14 @@ onAfterChange: (changes) => {
 
 ## テーマ / 見た目のカスタマイズ
 
+> クラス名・CSS 変数・テーマのキーの名前は、決まりに沿って付けています（略さない・プラグインの部品はプラグイン名で始める など）。決まりと、1.0 で変えないと約束する名前の範囲は [docs/naming.md](https://github.com/threestarsoftware/TssGrid/blob/main/docs/naming.md) にあります。
+
 色は **3段**で決まります。テーマが決めるのは ① だけで、② は自動で作られます。どの段も業務側で直接書けばそれが勝ちます。
 
 | 段 | 中身 | 例 |
 |---|---|---|
 | ① 元の色 | 背景・文字・罫線・ヘッダ・アクセントなど十数色 | `--tg-cell-bg` `--tg-fg` `--tg-header-bg` `--tg-header-fg` `--tg-accent` … |
-| ② 作る色 | 選択中・hover・アイコン・読み取り専用の灰色・**表の外に開く小窓**（カレンダー・プルダウン・フィルタ等） | `--tg-selhdr-bg` `--tg-sel-bg` `--tg-header-accent` `--tg-pop-bg` … |
+| ② 作る色 | 選択中・hover・アイコン・読み取り専用の灰色・**表の外に開く小窓**（カレンダー・プルダウン・フィルタ等） | `--tg-selected-header-bg` `--tg-selected-bg` `--tg-header-accent` `--tg-popup-bg` … |
 | ③ 部品 | 表本体と同梱プラグイン。② の変数だけを見る（固定の色を持たない） | |
 
 **入れる所に色を付ける**: `--tg-input-bg` を指定すると、読み取り専用でないセルの背景がその色になります（既定は未指定＝`--tg-cell-bg`）。「クリーム色＝ここに入れる」を全部の表で揃える時に、テーマか `:root` に1行。
@@ -1071,7 +1073,7 @@ TssGrid.setTheme(null);                                       // 外す
 ```
 
 - キーは CSS 変数の `--tg-` を取って camelCase（`--tg-header-bg` → `headerBg`）。`'--tg-xxx'` のまま書いても可。知らない名前は console に警告・TypeScript では型エラー。
-- **② も1つずつ決められます**: `TssGrid.setTheme({ headerBg: '#1f3a5f', selhdrBg: '#ffd54f' })`、CSS なら `.tssgrid { --tg-selhdr-bg: #ffd54f; }`。
+- **② も1つずつ決められます**: `TssGrid.setTheme({ headerBg: '#1f3a5f', selectedHeaderBg: '#ffd54f' })`、CSS なら `.tssgrid { --tg-selected-header-bg: #ffd54f; }`。
 - **表の外に開く小窓も同じ色**になります（小窓は body の直下に出ますが、開いた欄の色・テーマを写します）。表ごとにテーマが違っても、その表から開いた小窓はその表の色。
 - **テーマを付けない時は今までと同じ見た目**です（② は今までの色のまま）。テーマ無しで `--tg-header-bg` 等を変えるのも従来どおり使えますが、② は追従しないので、濃いヘッダにする時はテーマ（`TssGrid.setTheme({ headerBg })` か `data-tg-theme`）を使うと選択中・アイコンまで揃います。
 - **読み込み順は問いません**。色の変数は CSS の層（`@layer`）の中に置いてあり、「既定 ＜ テーマから自動で作る色 ＜ テーマのファイル ＜ `setTheme`」の順で勝ちます（画面ごとに tssgrid.css を後から読み込む作りでも、テーマが負けない）。業務側の CSS は層に入れずに書けば、どれよりも勝ちます。業務側も `@layer` を使っている場合（Tailwind v4 等）は、その層の中で書いた `--tg-…` は層の順番で決まるので、`@layer tssgrid-base, tssgrid-auto, tssgrid-theme, tssgrid-set, app;` のように TssGrid の層を先に宣言してください。
@@ -1121,7 +1123,7 @@ new TssGrid(el, { columns: [{ data: 'id', hidden: true }, …] });   // 列定�
 | `tabMoves` | `'down'\|'up'\|'right'\|'left'\|'none'` | `'right'` | Tab 確定後の移動方向 |
 | `pickMoves` | `boolean` | `false` | プルダウン・部品（TssCascade・TssCombo・TssCalendar・TssTime の「決定」など）の一覧を**クリックで選んだ時も** `enterMoves` の向きへ進む。部品の中で Enter・Tab で決めた時は、これに関わらず進む。Esc・外側を押して閉じた時は動かない |
 | `initialCell` | `[r,c]` or `{r,c}` | `[0,0]` | 初期カーソル位置。`c` は index か `data` キー（例 `{r:0, c:'start_hours'}`） |
-| `nextCell` | `({r,c,key,shift})=>{r,c}\|null` | — | **入力フロー制御**: Enter/Tab の移動先を上書き（`null` で既定方向）。**入力セルだけを論理順で巡回**でき、readonly 列を飛ばせる（業務フォーム向け）|
+| `nextCell` | `({r,c,key,by,shift})=>{r,c}\|null` | — | **入力フロー制御**: Enter/Tab の移動先を上書き（`null` で既定方向）。**入力セルだけを論理順で巡回**でき、readonly 列を飛ばせる（業務フォーム向け）。`by`＝押したキー（`Enter`/`Tab`）・`key`＝その列の data キー |
 | `columns` | `ColumnDef[]` | `[]` | 列ごとのセルタイプ / バリデータ（下記） |
 | `columnDefaults` | `ColumnDefaults` | — | 全列の既定。列の設定と同じ形で書き、全部の列に効く（列に同じ設定があれば列が勝つ・`data`/`title`/`hidden` は効かない）。全セルの条件付き書式（`cellClass`/`cellStyle`）もここ。後から変える時は `setColumnDefaults(新しい既定)` |
 | `invalidMode` | `'revert'\|'keep'` | `'revert'` | 検証 NG 時。`revert`=元の値に戻す / `keep`=入力値を残してセルを赤く警告 |
@@ -1138,7 +1140,7 @@ new TssGrid(el, { columns: [{ data: 'id', hidden: true }, …] });   // 列定�
 | `nestedHeaders` | `array[]` | — | **ヘッダ結合**（複数段見出し）。各段は配列で要素は文字列 or `{label,colspan}`。最下段が**リーフ＝実列**（並べ替え・全選択チェック等は機能）。上段グループのクリックで範囲列を選択 → 動く例: [`examples/nested-headers.html`](https://tssgrid.threestarsoftware.co.jp/examples/nested-headers.html) |
 | `width` / `height` | `number\|string` | — | 枠(wrap)の幅/高さ。**指定するとテーブル自身に横/縦スクロールバーが出る**（未指定だと枠が内容幅まで広がりページ側がスクロール）。固定行/列・縦横スクロールを使うなら指定推奨 |
 | `resizeCols` / `resizeRows` | `boolean` | `true` | 列幅/行高のリサイズ可否（全体）。`false` でグリップを出さない |
-| `crosshair` | `boolean \| 'row' \| 'col'` | `false` | カーソルのある**行と列に薄い背景**（`'row'`＝行だけ・`'col'`＝列だけ）。1か月30行以上の勤怠・交通費など、長い表で今の行・列を見失わない用。キー・クリック・`setActive` のどれでも追従し、範囲選択中も active の行・列だけ。色は `--tg-cross-row-bg` / `--tg-cross-col-bg`（既定 `rgba(25,118,210,.06)`）。`cellClass`・`rowClass`・読み取り専用・選択の色より下に重なる（そちらが見える）。固定列・仮想スクロール・絞り込み・行の並べ替えでもずれない。印は行の `<tr>` に `tg-cross-row`、列のセルに `tg-cross-col` |
+| `crosshair` | `boolean \| 'row' \| 'col'` | `false` | カーソルのある**行と列に薄い背景**（`'row'`＝行だけ・`'col'`＝列だけ）。1か月30行以上の勤怠・交通費など、長い表で今の行・列を見失わない用。キー・クリック・`setActive` のどれでも追従し、範囲選択中も active の行・列だけ。色は `--tg-crosshair-row-bg` / `--tg-crosshair-col-bg`（既定 `rgba(25,118,210,.06)`）。`cellClass`・`rowClass`・読み取り専用・選択の色より下に重なる（そちらが見える）。固定列・仮想スクロール・絞り込み・行の並べ替えでもずれない。印は行の `<tr>` に `tg-crosshair-row`、列のセルに `tg-crosshair-col` |
 | `cursor` | `boolean` | `true` | 選択カーソル（青の選択枠/範囲/セルハイライト/フィルハンドル）を表示するか。`false` で**表示専用グリッド向けに非表示**＋セルカーソルも既定に（内部の選択は保持＝コピーは可）。合計表・サマリ等に。`readOnly:true` と併用すると読み取り専用の灰色を付けず普通の色で表示（見せるだけの表）。隠れた入力欄は Tab や iPhone のキーボードの ＜ ＞ の順に入れない（タッチでは編集していない間 `disabled`） |
 | `columns[c].width` | `number` | — | 列ごとの初期幅(px)。**列定義に同居するので並べ替え・コピペで幅が一緒に動く**（`colWidths` より壊れにくい）。実行時リサイズ・明示 `colWidths` があればそちらが優先 |
 | `columns[c].flex` | `boolean\|number` | — | **この列で表の幅を吸収**（置き場の幅に合わせて伸び縮み）。`width` が出発点・`minWidth`〜`maxWidth` の範囲で、縮めて最小に達したらそこからは横スクロール。置き場の幅が変わると自動で配り直す。数値は flex 列が複数の時の配分の重み。flex 列がある表では `stretchH` より優先（flex 列が全部 `maxWidth` に当たって余った幅は、`stretchH` があれば flex でない列に回す）。例 `{ data:'reason', width:90, flex:true, minWidth:60, maxWidth:90 }` |
@@ -1146,7 +1148,7 @@ new TssGrid(el, { columns: [{ data: 'id', hidden: true }, …] });   // 列定�
 | `columns[c].resizable` | `boolean` | `true` | 列ごとの幅ロック。`false` でその列だけリサイズ禁止 |
 | `columns[c].headerClass` | `string` | — | この列の見出し（th）にクラスを付ける（空白区切りで複数可）。見出しの文字は変えない。例 `headerClass: 'tss-required'` ＋ `.tss-required::after { content: ' *' }` |
 | `stretchH` | `'none'\|'last'\|'all'` | `'none'` | 列を枠幅まで伸ばす。`'last'`=余りを最終列へ / `'all'`=全列で配分（`width` 指定時に効く・隠し列は対象外）。決めた列で伸び縮みさせたい時は列の `flex` |
-| `onColumnWidthsChange` | `(widths)=>void` | — | 実際に描く列幅が変わった時（ドラッグ・`setColumnWidth`・`stretchH`・`flex`・列の表示切替・行番号の列が桁で広がった時＝`grid.rowHeaderW`）。今の幅は `getColumnWidths()`（隠し列は 0） |
+| `onColumnWidthsChange` | `({widths})=>void` | — | 実際に描く列幅が変わった時（ドラッグ・`setColumnWidth`・`stretchH`・`flex`・列の表示切替・行番号の列が桁で広がった時＝`grid.rowHeaderW`）。今の幅は `getColumnWidths()`（隠し列は 0） |
 | `headerWrap` | `boolean` | `false` | 長い見出しを列幅で折り返す（ヘッダ行が伸び、固定行もそれに合わせて下がる）。既定は1行で切る |
 | `rowHeaders` / `colHeaders` | `boolean` | `true` | 行番号列 / ヘッダ行の表示。`false` で隠す |
 | `rowHeaderWidth` | `number` | 自動 | 行番号列の幅(px)。指定しない時は4桁まで 40px、5桁（1万行）からは番号の桁に合わせて広がる（`appendRows`・`setRowCount`・行の挿入で桁が上がった時も追従）。指定するとその幅に固定 |
@@ -1164,7 +1166,7 @@ new TssGrid(el, { columns: [{ data: 'id', hidden: true }, …] });   // 列定�
 | （iPhone の ＜ ＞） | — | — | 入力中にキーボードの ＜ ＞ を押すと、表の中で隣の打てるセルへ動いて入力を続ける（＞＝右・行の終わりは次の行の頭／＜＝左）。読み取り専用・チェック・プルダウンは飛ばす。設定は要らない |
 | `touchPicker` | `'list'\|'native'` | `'list'` | **タッチでのドロップダウンの一覧**。`'list'`=表が出す自前の一覧（指で押しやすい行高・一覧を開いたまま別のセルをタップするとそのまま次が開く・キーボードの出入りで閉じない）／`'native'`=ブラウザ純正のピッカー（`<select>`）。`columns[c].touchPicker` で列単位に上書き可。PC（マウス）は常に純正 |
 | `touchDropdown` | `'tap'\|'secondTap'` | `'tap'` | **タッチでのドロップダウンの開き方**。`'tap'`=タップ1回で開く／`'secondTap'`=1回目は選択だけ（丸ハンドルで範囲選択できる・キーボードも出ない）、同じセルをもう一度タップで開く（スマホ版 Excel 流）。`columns[c].touchDropdown` で列単位に上書き可。PC（マウス）は常にクリック1回で開く |
-| `onBeforeAutofill` / `onAfterAutofill` | `(src,target)=>…` | — | フィル前後。before は `false` で取消。`src`/`target` = `{r0,c0,r1,c1}` |
+| `onBeforeAutofill` / `onAfterAutofill` | `({from,to})=>…` | — | フィル前後。before は `false` で取消。`from`（元の範囲）/`to`（埋める範囲）= `{r0,c0,r1,c1}` |
 | `autoColumnSize` | `boolean \| number` | `false` | 初期化時に列幅を内容に合わせて自動調整（数値=上限px）。`autoSizeColumn`/`autoSizeAllColumns` API・列境界ダブルクリックでも |
 | `columns[c].align` / `valign` | `string` | — | 列既定の整列（→ [整列](#整列--セル単位の読み取り専用実行時)） |
 | `columns[c].editor` | `object \| ()=>object` | — | カスタム編集UI（→ [カスタムエディタ](#カスタムエディタ)）。`editor.inline:true` で**打鍵の1文字目・IME 直打ちを殺さない**サジェスト型に（→ [`editor.inline`](#editorinline-打鍵ime-直打ちを殺さないエディタサジェスト向け)） |
@@ -1175,24 +1177,24 @@ new TssGrid(el, { columns: [{ data: 'id', hidden: true }, …] });   // 列定�
 | `minRows` / `maxRows` | `number` | — | 行数の下限/上限（min は初期パディング、削除の床。max は天井＝挿入・`minSpareRows` の空行・フィルハンドルの自動追加すべてを打ち止める） |
 | `minCols` / `maxCols` | `number` | — | 列数の下限/上限（max は挿入の天井） |
 | `readOnly` | `boolean` | `false` | **グリッド全体**を読み取り専用に（ビューア用途） |
-| `columns[c].readOnly` | `boolean \| (value,{r,c})=>boolean` | — | **列単位**の読み取り専用。関数を渡すとセル単位で判定（→ [読み取り専用](#読み取り専用readonly)） |
-| `onChange` | `(grid)=>void` | — | データ変更時に呼ばれる（後方互換） |
-| `onInvalid` | `(rejections, source)=>void` | — | 列ルールで弾かれた時。`rejections = [{ r, c, value, message }]` |
+| `columns[c].readOnly` | `boolean \| (value,ctx)=>boolean` | — | **列単位**の読み取り専用。関数を渡すとセル単位で判定（→ [読み取り専用](#読み取り専用readonly)） |
+| `onDataChange` | `({reason})=>void` | — | **値が変わった時だけ**呼ばれる（どの経路でも1回）。`reason` は値の変更の `source`（`edit`/`paste`/`api` …）か、変えたメソッドの名前（`setData`/`appendRows`/`sortBy`/`moveRows`/`insertRow` …）。描き直し（`redraw` など）では呼ばれない。保存ボタンの「変更あり」表示などに |
+| `onInvalid` | `({rejections, source})=>void` | — | 列ルールで弾かれた時。`rejections = [{ r, c, key, value, code, level, message }]` |
 | `flashInvalid` | `boolean` | `true` | 不正値を弾いて**巻き戻した時にセルを短く赤く点滅**して知らせる（`.tg-reject`・`prefers-reduced-motion` 配慮）。`onInvalid` は別途そのまま発火。`false` で無効 |
-| `onReadOnly` | `(blocked, source)=>void` | — | 読み取り専用セルへの変更を弾いた時。`blocked = [{ r, c, value }]`。貼り付け/Delete/フィルに加え、**打鍵（`value`＝打った文字）・F2・ダブルクリック・チェックのトグル**でも `source:'edit'` で呼ばれる（「🔒 変更できません」の表示用）。クリックで選んだだけでは呼ばれない |
+| `onReadOnly` | `({cells, source})=>void` | — | 読み取り専用セルへの変更を弾いた時。`cells = [{ r, c, key, value }]`。貼り付け/Delete/フィルに加え、**打鍵（`value`＝打った文字）・F2・ダブルクリック・チェックのトグル**でも `source:'edit'` で呼ばれる（「🔒 変更できません」の表示用）。クリックで選んだだけでは呼ばれない |
 | `contextMenuIcons` | `boolean` | `true` | メニュー項目のアイコン（右クリックのメニューは左、タッチの選択の丸のバーは上）。`false` で文字だけ。組込項目の絵は `TssGrid.MENU_ICONS`（差し替え可） |
 | `contextMenu` | `boolean \| Array \| {items}` | `true` | 右クリックメニュー。`true`=既定項目 / `false`=無効 / **配列**=項目を構成（組込キー＋カスタム項目）（→ [右クリックメニュー](#右クリックメニュー行列の挿入削除)） |
 | `allowInsertRows` / `allowDeleteRows` | `boolean` | `true` | 行の挿入 / 削除の可否（メニュー項目の表示も連動） |
 | `allowInsertCols` / `allowDeleteCols` | `boolean` | `true` | 列の挿入 / 削除の可否 |
-| `onStructureChange` | `(info)=>void` | — | 行/列の挿入・削除後。`info = { type, ... , undo? }` |
+| `onAfterStructureChange` | `(info)=>void` | — | 行/列の挿入・削除後。`info = { type, ... , source? }`（取り消し/やり直しは `source:'undo'/'redo'`） |
 | `onBeforeStructureChange` | `(info)=>false\|void` | — | 行/列の挿入・削除の前。`false` で中止 |
-| `onAfterPaste` | `(data,{range})=>void` | — | 貼り付け確定後 |
-| `onBeforeCopy` / `onBeforeCut` | `(data,{range})=>false\|string[][]\|void` | — | コピー/カットの前。`false` で取消・配列で差替え |
-| `onAfterCopy` | `(data,{range,cut})=>void` | — | クリップボード書込後（cut でも発火） |
-| `onBeforeSelectionChange` | `({range,active,extent})=>false\|void` | — | 選択変更の前。`false` で中止 |
-| `onBeforeKeyDown` | `(e)=>false\|void` | — | キーをグリッドより先に。`false` / `preventDefault()` で既定を止める |
-| `onHeaderClick` | `(c, e)=>false\|void` | — | 列ヘッダのクリック。`false` で既定（列選択）を抑止（ソートUI等を外部で組む用） |
-| `onHeaderRender` | `(th, c)=>void` | — | 各列ヘッダ `th` の生成後に呼ぶ（**再描画毎に自動で再実行**）。ソートアイコン等の要素差し込み用 → 動く例: [`examples/multisort.html`](https://tssgrid.threestarsoftware.co.jp/examples/multisort.html) |
+| `onBeforePaste` / `onAfterPaste` | `({data,range})=>…` | — | 貼り付けの前後。before は `false` で取消・`info.data` を書き換えると差し替え |
+| `onBeforeCopy` / `onBeforeCut` | `({data,range})=>false\|void` | — | コピー/カットの前。`false` で取消・`info.data` を書き換えると差し替え |
+| `onAfterCopy` / `onAfterCut` | `({data,range})=>void` | — | クリップボード書込後（コピーは onAfterCopy・切り取りは onAfterCut） |
+| `onBeforeSelectionChange` / `onAfterSelectionChange` | `({range,active,extent})=>…` | — | 選択変更の前後。before は `false` で中止 |
+| `onBeforeKeyDown` | `({event})=>false\|void` | — | キーをグリッドより先に。`false` / `event.preventDefault()` で既定を止める |
+| `onBeforeHeaderClick` | `({c,key,event})=>false\|void` | — | 列ヘッダのクリック。`false` で既定（列選択）を抑止（ソートUI等を外部で組む用） |
+| `onHeaderRender` | `({th,c,key})=>void` | — | 各列ヘッダ `th` の生成後に呼ぶ（**再描画毎に自動で再実行**）。ソートアイコン等の要素差し込み用 → 動く例: [`examples/multisort.html`](https://tssgrid.threestarsoftware.co.jp/examples/multisort.html) |
 | `disjointSelect` | `boolean` | `true` | Ctrl+ヘッダで**行/列を飛び飛びに複数選択**（`false` で Ctrl+クリックは単一選択に戻る）。`getSelectedColumns()`/`getSelectedRows()`・飛び飛びコピー/カットと連動 |
 | `shortcuts` | `Array` | `[]` | カスタムショートカット（→ [ショートカット / プラグイン](#ショートカット--プラグイン--破棄)） |
 | `dateShortcuts` | `boolean` | `true` | 組込 `Ctrl+;`=今日 / `Ctrl+:`=現在時刻（`false` で無効） |
@@ -1202,6 +1204,8 @@ new TssGrid(el, { columns: [{ data: 'id', hidden: true }, …] });   // 列定�
 | `plugins` | `Array` | `[]` | プラグイン（関数 or 登録名）。`init(grid)` で初期化 |
 | `onPasteOverflow` | `(info)=>void` | — | `pasteOverflow:'error'` で超過時。`info = { anchor:{r,c}, height, width, rows, cols, overRows, overCols }` |
 
+コールバック（`on〜`）は**引数が `info` 1つ**で、`info.grid` にその表が入ります。付け方はオプション・`grid.onAfterChange = fn`・`grid.on('afterChange', fn)`（何本でも付けられる・戻り値を呼ぶと外れる）の3通り。中で起きたエラーは名前つきで `console.error` に出ます（表の処理は続く）。決まりと全部の一覧は [docs/naming.md](https://github.com/threestarsoftware/TssGrid/blob/main/docs/naming.md)。
+
 `enterMoves` / `tabMoves` は **Shift 押下で逆方向**に移動します（例: 既定で Shift+Enter は上、Shift+Tab は左）。プロパティとして実行時に書き換えても次のキー入力から反映されます（例: `grid.enterMoves = 'right'`）。
 
 **入力フロー制御（`nextCell`）**: Enter/Tab の移動先を上書きして、**入力セルだけを論理順で巡回**できます（readonly の計算列を飛ばす／行末で次行の先頭入力へ）。"Excel ではなくシステム" だからできる、フォームに近い入力体験（→ 実例: [`examples/attendance.html`](https://tssgrid.threestarsoftware.co.jp/examples/attendance.html)）:
@@ -1210,7 +1214,7 @@ new TssGrid(el, { columns: [{ data: 'id', hidden: true }, …] });   // 列定�
 const FLOW = [3, 4, 5, 13];                    // 出勤→退勤→所定外休→備考（入力列だけ）
 new TssGrid(el, {
   initialCell: { r: 0, c: 3 },                 // 初期カーソル＝1日目の出勤
-  nextCell: ({ r, c, shift }) => {
+  nextCell: ({ r, c, shift }) => {             // by（押したキー）・key（列の data キー）も来る
     const i = FLOW.indexOf(c);
     if (i < 0) return null;                     // 入力列以外は既定移動
     return i < FLOW.length - 1 ? { r, c: FLOW[i + 1] } : { r: r + 1, c: FLOW[0] };  // 備考→次行の出勤
@@ -1218,7 +1222,9 @@ new TssGrid(el, {
 });
 ```
 
-メソッド: `getData()` / `getRows()` / `getRow(r)` / `getColumn(cOrKey)` / `getColumns()` / `getColumnDef(cOrKey)`（列の定義） / `getColumnType(cOrKey)` / `getSelectedRange()` / `startEdit(value?)` / `rowCount` / `columnCount` / `setData(rows)` / `appendRows(rows,opts?)`（**背景で"育てる"追記**＝data末尾に足し可視窓だけ再描画。buildTable全再描画せずスクロール位置・選択・編集中エディタを保ち履歴にも積まない。「先頭ページを描く→残りをidleでappendRows」でfirst-paintを早める土台。既存経路は不変のopt-in） / `setRowCount(total)` ＋ `fillRows(start,rows)`（**遅延ロード=on-demand**＝virtual前提。総件数を確保し未取得ぶんは「読込中」行、`onViewportChange(start,end)` で要る範囲を受け `fillRows` で実データを流し込む。sort/filterは遅延中ローカル計算せず `onSortFilterChange` でサーバ委譲、未取得セルは編集不可、export（getData/toCSV）はロード済みのみ＝AG Grid の Infinite Row Model 相当を push で） / `getValue(r,cOrKey)` / `setValue(r,cOrKey,val,force?)` / `setValueRaw(r,cOrKey,val)`（履歴に積まない派生値書き込み・計算列用） / `hideColumn(c)` / `showColumn(c)` / `toggleColumn(c)` / `isColumnHidden(c)` / `getHiddenColumns()` / `setAlignment(align,range?)` / `getAlignment(r,c)` / `setCellReadOnly(flag,range?)` / `autoSizeColumn(c)` / `autoSizeAllColumns()` / `sortBy(cOrKey, dir)` / `sortRows(cmp)` / `addShortcut(s)` / `removeShortcut(name)` / `usePlugin(fn)` / `getPlugin(name)` / `destroy()` / `setActive(r,c)` / `scrollToRow(r, align?)`（**指定行までスクロール＝HTML の `#` アンカー相当**。`align` は `'start'`〔既定＝先頭・sticky ヘッダ直下〕/`'center'`/`'end'`/`'nearest'`〔可視ならそのまま〕。仮想・非仮想どちらでも動き、範囲外 `r` は自動クランプ。**選択は変えない**ので目印は `rowClass` 等を併用。例 `examples/scroll-to-row.html`） / `selectRow(r)` / `selectColumn(c)` / `selectAll()` / `setColumnWidth(c,px)` / `setRowHeight(r,px)` / `freezeColumns(n)` / `freezeRows(n)` / `moveRow(from,to)` / `moveRows(r0,r1,to)` / `clearSort()` / `toCSV(opts)` / `downloadCSV(name,opts)` / `insertRow(ri,'above'|'below')` / `insertRows(ri,count?,'above'|'below')`（count 行を1回の再描画・1 undo で一括挿入＝大量挿入が O(N)） / `deleteRows(r0,r1?)` / `deleteRows([r,…])`（飛び飛びの行） / `insertColumn(ci,'left'|'right')` / `deleteColumns(c0,c1?)` / `redraw()`（列定義変更後の再描画, データ・選択は保持） / `renderCell(r, cOrKey)`（**セル1つだけ表示を描き直す**＝テキスト/HTML・条件付き書式・無効表示を最新データで。全体 `redraw()` より軽い。`format` が外部状態に依存する／セル内ボタンの状態を更新した等に。窓外/非表示は no-op）ほか。
+どこまでを 1.x の間は変えないと約束するか（型定義が正本・`_` で始まる名前と `@experimental` は約束の外・版の番号・動くブラウザ）は [docs/promise.md](https://github.com/threestarsoftware/TssGrid/blob/main/docs/promise.md) にあります。
+
+メソッド: `getData()` / `getRows()` / `getRow(r)` / `getSourceRow(r)`（元のレコードそのもの＝列に出していない値も読める・書ける） / `batch(fn)`（中の変更を Undo の1段にまとめ、描くのも最後に1回） / `getColumn(cOrKey)` / `getColumns()` / `getColumnDef(cOrKey)`（列の定義） / `getColumnType(cOrKey)` / `getSelectedRange()` / `startEdit(value?)` / `rowCount` / `columnCount` / `setData(rows)` / `appendRows(rows,opts?)`（**背景で"育てる"追記**＝data末尾に足し可視窓だけ再描画。buildTable全再描画せずスクロール位置・選択・編集中エディタを保ち履歴にも積まない。「先頭ページを描く→残りをidleでappendRows」でfirst-paintを早める土台。既存経路は不変のopt-in。0件の表の仮の空の行は読み込んだ行に置き換わる。**「行を足す」ボタンには `insertRow(grid.rowCount - 1, 'below')`**＝Undo でき、0件の表でも1行増える） / `setRowCount(total)` ＋ `fillRows(start,rows)`（**遅延ロード=on-demand**＝virtual前提。総件数を確保し未取得ぶんは「読込中」行、`onViewportChange({ start, end })` で要る範囲を受け `fillRows` で実データを流し込む。sort/filterは遅延中ローカル計算せず `onSortFilterChange` でサーバ委譲、未取得セルは編集不可、export（getData/toCSV）はロード済みのみ＝AG Grid の Infinite Row Model 相当を push で） / `getValue(r,cOrKey)` / `setValue(r,cOrKey,val,force?)` / `setValueRaw(r,cOrKey,val)`（履歴に積まない派生値書き込み・計算列用） / `hideColumn(c)` / `showColumn(c)` / `toggleColumn(c)` / `isColumnHidden(c)` / `getHiddenColumns()` / `setAlignment(align,range?)` / `getAlignment(r,c)` / `setCellReadOnly(flag,range?)` / `autoSizeColumn(c)` / `autoSizeAllColumns()` / `sortBy(cOrKey, dir)` / `sortRows(cmp)` / `addShortcut(s)` / `removeShortcut(name)` / `usePlugin(fn)` / `getPlugin(name)` / `destroy()` / `setActive(r,c)` / `scrollToRow(r, align?)`（**指定行までスクロール＝HTML の `#` アンカー相当**。`align` は `'start'`〔既定＝先頭・sticky ヘッダ直下〕/`'center'`/`'end'`/`'nearest'`〔可視ならそのまま〕。仮想・非仮想どちらでも動き、範囲外 `r` は自動クランプ。**選択は変えない**ので目印は `rowClass` 等を併用。例 `examples/scroll-to-row.html`） / `selectRow(r)` / `selectColumn(c)` / `selectAll()` / `setColumnWidth(c,px)` / `setRowHeight(r,px)` / `freezeColumns(n)` / `freezeRows(n)` / `moveRow(from,to)` / `moveRows(r0,r1,to)` / `clearSort()` / `getSortState()`（今の並べ替え `[{ col, key, dir }]`。Undo / Redo で行の順番と一緒に戻る＝自前の ▲▼ は `onHeaderRender` の中でこれを読む） / `toCSV(opts)` / `downloadCSV(name,opts)` / `insertRow(ri,'above'|'below')` / `insertRows(ri,count?,'above'|'below')`（count 行を1回の再描画・1 undo で一括挿入＝大量挿入が O(N)） / `deleteRows(r0,r1?)` / `deleteRows([r,…])`（飛び飛びの行） / `insertColumn(ci,'left'|'right')` / `deleteColumns(c0,c1?)` / `redraw()`（列定義変更後の再描画, データ・選択は保持） / `renderCell(r, cOrKey)`（**セル1つだけ表示を描き直す**＝テキスト/HTML・条件付き書式・無効表示を最新データで。全体 `redraw()` より軽い。`format` が外部状態に依存する／セル内ボタンの状態を更新した等に。窓外/非表示は no-op）ほか。
 
 
 **0.2.0 で名前を揃えました**（列は `Column`・行は `Row` で省略しない形に）。古い名前は残していません（呼ぶとエラーになり、メッセージに新しい名前が出ます）。
@@ -1238,11 +1244,13 @@ new TssGrid(el, {
 | `toEdit(value, caretEnd)` | `startEdit(value, caretEnd)` |
 | `ROWS` / `COLS` | `rowCount` / `columnCount`（`ROWS`/`COLS` は型から消した。内部の持ち物なので値は読めるが、予告なく変わる） |
 | 表全体の `cellClass(r, c, value, row, src)` / `cellStyle(…)` | `columnDefaults: { cellClass: (value, { r, c, row, src }) => … }`（書くと作る時にエラー） |
-| `onStructureChange` の `type` `'insertCol'` / `'deleteCols'` | `'insertColumn'` / `'deleteColumns'`（**ここだけはエラーが出ない**＝比べている所を探して直す） |
+| `onStructureChange` の `type` `'insertCol'` / `'deleteCols'` | `'insertColumn'` / `'deleteColumns'`（**ここだけはエラーが出ない**＝比べている所を探して直す。0.3.0 で `onAfterStructureChange` に） |
 
 `selectColumn`・`setColumnWidth`・`setColumnChecked`・`getColumnDef`・`getColumnType` は列番号のほか data キー（`'price'` など）でも指定できます。オプション名（`colWidths`・`colHeaders`・`frozenCols` など）は、他の表ライブラリでも見慣れた名前なのでそのままです。
 
 同梱プラグインの付け方（`plugins: [TssX.plugin(opts)]` にそろえた）・プラグインの名前・CSS のクラス名と変数（`tg-` / `--tg-` にそろえた）の変更は、[CHANGELOG の 0.2.0](CHANGELOG.md) に古い名前と新しい名前の表があります。
+
+**0.3.0 でコールバックと関数の形を揃えました**。コールバックは `info` 1つ（`onAfterChange({ changes, source })` など）、列の関数は `(値, ctx)`（`format(value, { r, c, key, row, src })`）、行の単位の関数は `(ctx)`（`rowClass({ r, row, src })`・`options({ row })`）。名前も `onSelectionChange` → `onAfterSelectionChange`・`onStructureChange` → `onAfterStructureChange`・`onAfterRowMove` → `onRowMove`・`onHeaderClick` → `onBeforeHeaderClick`・`onChange` → `onDataChange`（値が変わった時だけ）に。古い名前・引数を2つ以上書いた古い形は作る時にエラーになります。全部の対応は [CHANGELOG](CHANGELOG.md)、決まりは [docs/naming.md](https://github.com/threestarsoftware/TssGrid/blob/main/docs/naming.md)。
 ## イベント
 
 入力・貼付・フィル・Delete の **すべての値変更が同じ `changes` 形式で同じフックを通る**ので、検証や整形を **一度書けば全経路に効きます**。
@@ -1251,8 +1259,8 @@ new TssGrid(el, {
 new TssGrid(el, {
   headers, data,
 
-  // 確定の“直前”。検証・自動整形のフック。changes = [{ r, c, oldValue, newValue, source }]
-  onBeforeChange(changes, source) {
+  // 確定の“直前”。検証・自動整形のフック。changes = [{ r, c, key, oldValue, newValue }]
+  onBeforeChange({ changes, source }) {
     // ・return false        → 変更を全部取り消す
     // ・change.newValue を書換 → 整形して確定（例: 全角→半角、trim、大文字化…）
     // ・1セルだけ拒否したい   → その change.newValue を oldValue に戻す
@@ -1260,37 +1268,41 @@ new TssGrid(el, {
     if (changes.some(c => c.c === 0 && c.newValue === '')) return false; // 例: A列必須
   },
 
-  // 確定の“直後”。保存・再計算など。source: 'edit'|'paste'|'fill'|'delete'|'undo'|'redo'
-  onAfterChange(changes, source) { /* save(grid.getData()) など */ },
+  // 確定の“直後”。保存・再計算など。source: 'edit'|'paste'|'fill'|'delete'|'undo'|'redo'|'api'（setValue など）
+  onAfterChange({ changes, source }) { /* save(grid.getData()) など */ },
+
+  // 値が変わった（どの経路でも・描き直しでは呼ばない）。reason = source か変えたメソッド名（'setData'|'sortBy'|'insertRow' …）
+  onDataChange({ reason }) {},
 
   // 編集の開始 / 終了（IME確定後に発火。Esc キャンセルは canceled:true）
-  onEditStart({ r, c, value }) {},
-  onEditEnd({ r, c, oldValue, newValue, canceled }) {},
+  onEditStart({ r, c, key, value }) {},
+  onEditEnd({ r, c, key, oldValue, newValue, canceled }) {},
 
   // 選択範囲の変更。before は false で“選択させない”ことも可（特定セルへの移動を禁止 等）
   onBeforeSelectionChange({ range, active, extent }) { /* return false で選択中止 */ },
-  onSelectionChange({ range, active, extent }) {}, // range = { r0, c0, r1, c1 }
+  onAfterSelectionChange({ range, active, extent }) {}, // range = { r0, c0, r1, c1 }
 
-  // 貼り付けの前後。before は 2次元文字列配列を加工/取消、after は確定後の通知
-  onBeforePaste(data) { /* return false で取消 / 加工した string[][] を返すと置換 */ },
-  onAfterPaste(data, { range }) { /* 貼り付け確定後。range = 落ちた範囲 */ },
+  // 貼り付けの前後。before は data（2次元文字列配列）を書き換えて加工 / false で取消、after は確定後の通知
+  onBeforePaste(info) { /* return false で取消 / info.data = 加工した string[][] で置換 */ },
+  onAfterPaste({ data, range }) { /* 貼り付け確定後。range = 落ちた範囲 */ },
 
-  // コピー / カットの前後。before は false で取消・配列で差替え可
-  onBeforeCopy(data, { range }) {},
-  onBeforeCut(data, { range }) {},
-  onAfterCopy(data, { range, cut }) {},
+  // コピー / カットの前後。before は false で取消・info.data を書き換えて差し替え可
+  onBeforeCopy({ data, range }) {},
+  onBeforeCut({ data, range }) {},
+  onAfterCopy({ data, range }) {},
+  onAfterCut({ data, range }) {},
 
   // 行/列の挿入・削除の前後。before は false で中止できる
   onBeforeStructureChange(info) { /* info.type = 'insertRow'|'insertRows'|'deleteRows'|'insertColumn'|'deleteColumns'。return false で中止 */ },
-  onStructureChange(info) {},   // 後。undo 時は info.undo = true
+  onAfterStructureChange(info) {},   // 後。取り消し/やり直しの時は info.source = 'undo' / 'redo'
 
   // 遅延ロード(push・on-demand)。setRowCount/fillRows と組で使う
-  onViewportChange(start, end) {},   // 描画窓が変わった＝「今この範囲が要る」。ここで fillRows(start, 取得した行) する
-  onSortFilterChange(state) {},      // 遅延中の sort/filter 要求。ローカル計算せずサーバで並替/絞込→setRowCount+fillRows し直す（state.type='sort'|'filter'）
+  onViewportChange({ start, end }) {},   // 描画窓が変わった＝「今この範囲が要る」。ここで fillRows(start, 取得した行) する
+  onSortFilterChange({ type, sort, filter }) {},   // 遅延中の sort/filter 要求。ローカル計算せずサーバで並替/絞込→setRowCount+fillRows し直す（type='sort'|'filter'）
 });
 ```
 
-`onBeforeChange` で取り消した変更は **履歴（Undo）にも積まれません**。`undo`/`redo` では `onBeforeChange` は呼ばれず、`onAfterChange` のみ `source:'undo'|'redo'` で発火します。`onBefore*` 系（`Paste`/`Copy`/`Cut`/`StructureChange`/`SelectionChange`）は **`false` を返すとその操作を中止**します（履歴にも積まれません）。挿入/削除・コピー/カットの `onBefore*` は **redo では再発火しません**（確定済み操作の再実行のため）。
+`onBeforeChange` で取り消した変更は **履歴（Undo）にも積まれません**。`undo`/`redo` では `onBeforeChange` は呼ばれず、`onAfterChange` のみ `source:'undo'|'redo'` で発火します。`onBefore*` 系（`Paste`/`Copy`/`Cut`/`StructureChange`/`SelectionChange`/`Autofill`/`KeyDown`/`HeaderClick`）は **`false` を返すとその操作を中止**します（履歴にも積まれません）。挿入/削除・コピー/カットの `onBefore*` は **redo では再発火しません**（確定済み操作の再実行のため）。
 
 ## セルタイプ / バリデータ
 
@@ -1306,7 +1318,7 @@ new TssGrid(el, {
     { type: 'date' },                              // ISO(YYYY-MM-DD)。不正値は拒否
     { validator: v => v === '' || /^\d+$/.test(v) ? true : '数値で入力' },
   ],
-  onInvalid(rej) { alert(rej.map(x => x.message).filter(Boolean).join('\n')); },
+  onInvalid({ rejections }) { alert(rejections.map(x => x.message).filter(Boolean).join('\n')); },
 });
 ```
 
@@ -1319,12 +1331,12 @@ new TssGrid(el, {
 | `'time'` | `<input type="time">` / テキスト | `HH:MM[:SS]`（24時間制）で保存。`hour12:true` で AM/PM 表示・入力。**全角→半角を正規化**（IME ON のまま `９：３０` と打っても受理） |
 | `'number'` | テキスト（編集時は素の数値） | 数値のみ。`decimals`/`thousands`/`prefix`/`suffix` で表示書式（→ [CellFormat](#cellformat宣言的な表示書式数値--日付)）。**全角→半角を既定で正規化**（`１２３`→`123`、`zenkaku:false`で無効化）。右寄せ |
 
-- **`validator(value, { r, c })`**: `true`/`undefined` で許可、`false` で拒否、**文字列を返すとエラーメッセージ付きで拒否**。型と併用可（型 → validator の順で評価）。
+- **`validator(value, ctx)`**（`ctx = { r, c, key, row, src, grid }`）: `true`/`undefined` で許可、`false` で拒否、**文字列を返すとエラーメッセージ付きで拒否**。型と併用可（型 → validator の順で評価）。
 - 検証 NG 時の挙動は **`invalidMode`** で選べます:
   - `'revert'`（既定）: 元の値に巻き戻す。
   - `'keep'`: **入力値を残してセルを赤く**警告（`td.tg-invalid`）。値を直せば赤は自動で消えます。フォームのように「後でまとめて直す」運用向き。`getData()` には不正値も入るので、保存前に再検証してください。
   - `keep` 時は**赤セルにホバーで理由（`title`＝validator のメッセージ）**が出ます。`invalidTitle:false` でOFF。
-- どちらのモードでも確定時に `onInvalid(rejections, source)` が呼ばれます（`rejections=[{r,c,value,message}]`）。
+- どちらのモードでも確定時に `onInvalid({ rejections, source })` が呼ばれます（`rejections=[{r,c,key,value,code,level,message}]`）。
 - **誤りを外から付ける**（保存を押した時のチェック・サーバーから返った誤り）: `invalidMode` に関係なく、赤＋ホバーの理由が付く。行に紐づくので**並べ替え・行の移動でも同じセルに付いたまま**、描き直しても消えず、**そのセルを打ち直すと消える**。
   ```js
   grid.validateAll();   // 全セルを validator で検証して赤＋理由（触っていないセルも）。返り値は getInvalidCells() と同じ
@@ -1353,7 +1365,7 @@ new TssGrid(el, {
 - 各エラーは **`code` / `level` / 解決済み `message`** を持ち、`getInvalidCells()`・`onInvalid` で取得。**`keep` モードでは `level` で色分け**（赤セルに `data-err-level`＝error/warn、CSS でトーン指定）。保存可否は `getInvalidCells()` を level でフィルタしてプログラム側で判断。
 - カタログを**CSVから作る**ヘルパー: `plugins/tss-messages.js` の `TssMessages.fromCSV(text)` / `fromRows(rows)`（`code,level,text` の設定ファイルを読込）。動く例: [`examples/messages.html`](https://tssgrid.threestarsoftware.co.jp/examples/messages.html)。
 - checkbox の保存値は `checked` / `unchecked` で変更可（例: `{ type:'checkbox', checked:'TRUE', unchecked:'FALSE' }`）。
-- **checkbox 列はヘッダに全選択チェックボックス**が出ます（クリックで全 ON/全 OFF、部分選択は indeterminate）。`columns[c].headerCheckbox: false` で非表示に。プログラムからは **`setColumnChecked(c, true/false)`**（readOnly セルはスキップ・**Undo 一発**）。右クリックメニューに出したいときは `contextMenu` に組込キー **`'check_column'` / `'uncheck_column'`** を入れます。見た目は外部CSS `.tssgrid .tg-head-cb { … }` で変更可。
+- **checkbox 列はヘッダに全選択チェックボックス**が出ます（クリックで全 ON/全 OFF、部分選択は indeterminate）。`columns[c].headerCheckbox: false` で非表示に。プログラムからは **`setColumnChecked(c, true/false)`**（readOnly セルはスキップ・**Undo 一発**）。右クリックメニューに出したいときは `contextMenu` に組込キー **`'check_column'` / `'uncheck_column'`** を入れます。見た目は外部CSS `.tssgrid .tg-header-checkbox { … }` で変更可。
 - **1行しか選べない一覧はラジオに**: `{ data:'pick', type:'checkbox', radio:true }`。丸いラジオで描き、見出しの全選択は出しません（右クリックの「すべてチェック」も出さない）。行に入れるとほかの行は外れます（クリック・Space・貼り付け・`setValue` のどれでも・**Undo 一発**で戻る）。入っている行をもう一度押しても外れません（ふつうのラジオと同じ）。外すのは `setValue(r, c, '')` か `setColumnChecked(c, false)`。フィルタで隠れている行のチェックも外れます（その分は Undo・`onAfterChange` には出ません）。保存値は checkbox と同じ（`checked` / `unchecked` も効く）。選んだ行は `grid.getRows().find(o => o.pick === '1')` などで。
 
 ### 入力の正規化 / 表示の整形（`parse` / `format`）
@@ -1411,7 +1423,7 @@ columns: [
 - **全角→半角**: 全角数字・符号を**既定で半角化**（`'１２３' → '123'`、`'１，２３４．５' → '1234.5'`、`'￥１，０００' → '1000'`）。IME 誤入力に強い。`zenkaku:false` で無効化。
 - **非数値の扱いは `invalidMode`**: `'revert'`（既定＝黙って戻す）/ `'keep'`（**セルを赤くエラー**＋`onInvalid` でメッセージ）。両モードとも全角→半角は効く（→ 動く例: [`examples/number-input.html`](https://tssgrid.threestarsoftware.co.jp/examples/number-input.html)）。
 - **編集時は素の数値**を表示（Excel 流。`¥1,234` のセルを編集すると `1234`）。
-- 数値列は**右寄せ**（`td.tg-num`）。
+- 数値列は**右寄せ**（`td.tg-number`）。
 - **日付パターン**（`type:'date'` に**文字列**の `format`）: トークン `yyyy` `yy` `mm` `m` `dd` `d`。`parse` は組込のまま（`20260630`・`2026年6月30日` 等で入力可）。
 
 #### 年月・年・年度の列（`unit`・`fiscalStart`）
@@ -1445,7 +1457,7 @@ columns: [
 - **空のセルでは `format` を呼びません**（`'¥' + v` が空の行に `¥0` を出さないため）。**値を持たず行から計算して見せる列**（金額＝数量×単価 など）は `formatEmpty: true` を付けると空でも呼ばれます。
   ```js
   { data: 'amount', readOnly: true, formatEmpty: true, align: 'right',
-    format: (_v, _cell, row) => { const a = (+row[1] || 0) * (+row[2] || 0); return a ? a.toLocaleString('ja-JP') : ''; } }
+    format: (_v, { row }) => { const a = (+row[1] || 0) * (+row[2] || 0); return a ? a.toLocaleString('ja-JP') : ''; } }
   ```
   `onAfterChange` の中で `redraw()` してもかまいません（その場で更新した値で描かれます）。`format` が読む値を後から（非同期に）作る場合だけ、描き直しはその後に。
 
@@ -1464,7 +1476,7 @@ columnDefaults: {   // 全列の既定（列と同じ形。列に cellClass が�
 ```
 - 引数はいつも `(value, { r, c, row, src })`。全部の列に効かせる時は `columnDefaults: { cellClass }` に書きます（列に `cellClass` がある列では列の物が勝つ＝両方は付かない）。返り値は文字列／配列／空（クラス無し）。
 - 0.1.x の表全体の `cellClass(r, c, value, row, src)` / `cellStyle(…)` は 0.2.0 でなくなりました（書くと作る時にエラーで移り先を出します）。`columnDefaults` に移して、引数を `(value, { r, c, row, src })` に直してください（例 `(r, c) => c === 0 ? 'lbl' : ''` → `(v, { c }) => c === 0 ? 'lbl' : ''`）。
-- **行に色を付けるなら `rowClass` が簡単**: `rowClass: (r, row, src) => 'row-ng'` で **`<tr>` に直接クラス**が付きます（全セルに同じクラスを付けるより素直）。**その行のセルを編集すれば即追従**。CSS は `.tssgrid tr.row-ng > td { background:#fdecea }` のように行単位で当てます。
+- **行に色を付けるなら `rowClass` が簡単**: `rowClass: ({ r, row, src }) => 'row-ng'` で **`<tr>` に直接クラス**が付きます（全セルに同じクラスを付けるより素直）。**その行のセルを編集すれば即追従**。CSS は `.tssgrid tr.row-ng > td { background:#fdecea }` のように行単位で当てます。
 - `src` は**元レコード**（オブジェクトデータ時）。**画面に出していない隠しフィールド基準の色付け**（勤怠の `holiday_kbn` で土日祝を色分け等）に使えます → 実例: [`examples/attendance.html`](https://tssgrid.threestarsoftware.co.jp/examples/attendance.html)。
 - **他列に依存するセルのルール**（`columnDefaults.cellClass` で別の列の値を見る等）は、依存先の編集時に `grid.redraw()` で再評価（`onAfterChange: () => grid.redraw()`）。行の色なら `rowClass` を使えば redraw は要りません。
 - 同じセルに行ルールとセルルールが両方付く場合は **CSSの記述順（後勝ち）**で優先を決めます（セル個別を後に書く）。
@@ -1513,7 +1525,7 @@ new TssGrid(el, {
     // セル単位の判定: 「完了」の行だけロック
     { type: 'dropdown', options: ['受付','出荷','完了'], readOnly: v => v === '完了' },
   ],
-  onReadOnly: (blocked) => console.log('変更を拒否:', blocked),  // [{ r, c, value }]
+  onReadOnly: ({ cells }) => console.log('変更を拒否:', cells),  // [{ r, c, key, value }]
 });
 ```
 
@@ -1541,7 +1553,7 @@ new TssGrid(el, {
 - **行の高さは固定**（内容で伸びない＝行高一定なので**大量行・仮想スクロールでも崩れない**）。`defaultRowHeight` / `rowHeights` で見せる行数ぶんを確保し、はみ出しはクリップ。複数行セルの**右上に薄いヒント**が出て「ここは複数行」と分かります。
 - **編集を始めると箱が内容ぶん下へ伸びて全行が見えます**（浮いたオーバーレイなので**行の高さ・スクロールには不干渉**・確定で元のクランプ表示に戻る）。`multilineEditMaxLines`（既定 `10`）で頭打ち＋箱内スクロール、画面端では上へフリップしてビューポートからはみ出しません。
 - **`multilineEnter`**: `'commit'`（既定・Excel風＝Enter で確定 / **Alt+Enter で改行**）／ `'newline'`（メモ帳風＝Enter で改行 / **Ctrl+Enter で確定**）。同一画面での混在は非対応（起動時に選ぶ）。
-- **`multilineMark`**: 右上ヒントの表示（既定 `true`）。`false` で消す。色は CSS 変数 **`--tg-ml-mark`** で列/業務ごとに変えられます。
+- **`multilineMark`**: 右上ヒントの表示（既定 `true`）。`false` で消す。色は CSS 変数 **`--tg-multiline-mark`** で列/業務ごとに変えられます。
 - **`multilineEditMaxLines`**: 編集で伸びる箱の最大行数（既定 `10`）。
 - **コピー / 貼り付け**は Excel / Sheets と往復しても崩れません（改行を含むセルは引用符付き TSV で入出力）。改行コードは内部 **LF** に統一されます（貼り付け・入力とも CRLF→LF 正規化。`setData` で渡した値のみ無改変）。
 - ネイティブの日付/時刻ピッカー（素の `type:'date'`/`'time'`）は従来どおり（別要素なので multiline と競合しません）。
@@ -1557,7 +1569,7 @@ new TssGrid(el, {
   allowDeleteRows: true,
   allowInsertCols: true,
   allowDeleteCols: true,
-  onStructureChange: (info) => console.log(info.type),  // 'insertRow' | 'insertRows' | 'deleteRows' | 'insertColumn' | 'deleteColumns'
+  onAfterStructureChange: (info) => console.log(info.type),  // 'insertRow' | 'insertRows' | 'deleteRows' | 'insertColumn' | 'deleteColumns'
 });
 ```
 
@@ -1578,7 +1590,7 @@ new TssGrid(el, {
     '---------',
     // カスタム項目
     { name: '行を複製', key: 'dup', callback({ range }) { /* range = {r0,c0,r1,c1} */ } },
-    { name: '完了にする', disabled: ({ r0 }) => r0 === 0, callback() {} },  // disabled/hidden は関数も可
+    { name: '完了にする', disabled: ({ range }) => range.r0 === 0, callback() {} },  // disabled/hidden は関数も可（info 1つ）
     // サブメニュー
     { name: '一括操作', submenu: [
       { name: 'エクスポート', callback() {} },
@@ -1589,9 +1601,9 @@ new TssGrid(el, {
 ```
 
 - **組込キー**: `row_above` / `row_below` / `remove_row` / `col_left` / `col_right` / `remove_col` / `copy` / `cut` / `paste` / `clear` / `undo` / `redo`、区切りは `'---------'`（ダッシュのみ）。
-- **カスタム項目**: `{ name, callback, disabled?, hidden?, key?, submenu?, icon? }`。`icon` は SVG の文字列（`'<svg viewBox="0 0 24 24" …>'`・色は `currentColor` にすると文字色に揃う）か絵文字などの1文字。省くと、`key` が組込キーならその絵、無ければ空き（文字の位置は揃う）。組込項目の絵は `TssGrid.MENU_ICONS.copy` などで差し替えられます。`name`/`disabled`/`hidden` は**関数**も可＝引数は `(range, ctx)`（`range`＝選択範囲 `{r0,c0,r1,c1}`）。`callback` の `this` はグリッド、引数は `{ range, key, ctx }`。
-- **組込動作のまま name/disabled だけ変えたい**: カスタム項目に `callback` を**書かず** `key` に組込キー（`row_above` 等）を指定すると、**その組込アクションを実行**します（`disabled`/`name` はカスタム側を尊重）。例: `{ name: '行を上に追加', key: 'row_above', disabled: (s) => … }`＝ラベルと活性条件だけ差し替え、挿入動作は組込のまま。
-- **`ctx`＝右クリックの対象** `{ on, r, c }`。`on` は `'col'`（列ヘッダ）/`'row'`（行ヘッダ）/`'cell'`（データセル）/`'corner'`（隅）。例: **列ヘッダを右クリックした時だけ項目を出す**なら `hidden: (range, ctx) => ctx.on !== 'col'`。
+- **カスタム項目**: `{ name, callback, disabled?, hidden?, key?, submenu?, icon? }`。`icon` は SVG の文字列（`'<svg viewBox="0 0 24 24" …>'`・色は `currentColor` にすると文字色に揃う）か絵文字などの1文字。省くと、`key` が組込キーならその絵、無ければ空き（文字の位置は揃う）。組込項目の絵は `TssGrid.MENU_ICONS.copy` などで差し替えられます。`name`/`disabled`/`hidden`/`callback` は**関数**も可＝引数は同じ `info` 1つ＝`{ item, range, on, r, c, key, grid }`（`item`＝その項目の `key`・`range`＝選択範囲 `{r0,c0,r1,c1}`・`on`/`r`/`c`＝右クリックの対象・`key`＝その列の data キー）。`callback` の `this` はグリッド。
+- **組込動作のまま name/disabled だけ変えたい**: カスタム項目に `callback` を**書かず** `key` に組込キー（`row_above` 等）を指定すると、**その組込アクションを実行**します（`disabled`/`name` はカスタム側を尊重）。例: `{ name: '行を上に追加', key: 'row_above', disabled: ({ range }) => … }`＝ラベルと活性条件だけ差し替え、挿入動作は組込のまま。
+- **右クリックの対象**は `info.on` / `info.r` / `info.c`。`on` は `'col'`（列ヘッダ）/`'row'`（行ヘッダ）/`'cell'`（データセル）/`'corner'`（隅）。例: **列ヘッダを右クリックした時だけ項目を出す**なら `hidden: ({ on }) => on !== 'col'`。
 - `submenu` に配列を渡すとフライアウトの**サブメニュー**になります（同じ組込キー／カスタム項目が使えます）。
 
 #### 時刻の 12時間制（AM/PM）
@@ -1649,6 +1661,8 @@ grid.revertChanges();    // 直しを全部捨てて元に戻す
 | Ctrl+矢印 | データの端へ（Excel と同じ: 値のある塊の中なら塊の端、塊の端・空のセルからは次の値のあるセル、無ければ表の端）。隠し列・`skipNav` の列は飛ばす。フィルタ中は見えている行だけ。Mac は ⌘+矢印 |
 | Ctrl+Shift+矢印 | 同じ行き先まで範囲を広げる |
 | Ctrl+Home / Ctrl+End | 先頭のセル / 値のある最後の行×最後の列のセルへ（Shift を足すと範囲選択） |
+| Home / End | その行の左端 / 右端の列へ（Shift を足すと範囲選択） |
+| PageUp / PageDown | 画面1つ分 上 / 下の行へ（表も同じだけスクロール。Shift を足すと範囲選択） |
 | 行/列ヘッダをクリック（ドラッグ・Shift+クリックで複数） | 行・列の選択。左上の角で全選択 |
 | **列/行ヘッダを Ctrl+クリック** | 列・行を**飛び飛びに複数選択**（トグル。Ctrl+Shift で範囲を追加。`disjointSelect:false` で無効化）。選択は `grid.getSelectedColumns()` / `grid.getSelectedRows()` で取得（昇順・飛び飛び対応）。**飛び飛びの列/行は Ctrl+C コピー / Ctrl+X カットOK**（選んだ列×全行／選んだ行×全列＝Excelに貼れる長方形。カットは貼付先で元の列/行がクリア）。**Delete で内容クリア・右クリック「N 列/行を削除」で構造削除**もまとめて効く |
 | 列ヘッダ右端 / 行ヘッダ下端をドラッグ | 列幅 / 行高のリサイズ（既定はドラッグ中に線でプレビュー→離して確定） |

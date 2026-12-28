@@ -29,7 +29,7 @@
   /* #6: パネルを縦リサイズ可能に＝ドラッグで高さ変更→ResizeObserver→窓が追従 */
   .panel.resizable { height:480px; resize:vertical; overflow:hidden; padding:10px; }
   .panel.resizable .tg, .panel.resizable #grid, .panel.resizable .tssgrid { height:100%; }
-  .panel.resizable .tssgrid .tg-wrap { height:100%; max-height:none !important; }
+  .panel.resizable .tssgrid .tg-frame { height:100%; max-height:none !important; }
 </style>
 </head>
 <body>
@@ -118,9 +118,9 @@
   function updateInd() {
     const tb = document.querySelector('#grid .tg-table tbody');
     if (!tb) return;
-    const dataRows = [...tb.querySelectorAll('tr')].filter(tr => !tr.classList.contains('tg-vspace'));
-    const first = dataRows[0] && dataRows[0].querySelector('th.tg-rowhead');
-    const last = dataRows[dataRows.length - 1] && dataRows[dataRows.length - 1].querySelector('th.tg-rowhead');
+    const dataRows = [...tb.querySelectorAll('tr')].filter(tr => !tr.classList.contains('tg-virtual-spacer'));
+    const first = dataRows[0] && dataRows[0].querySelector('th.tg-row-header');
+    const last = dataRows[dataRows.length - 1] && dataRows[dataRows.length - 1].querySelector('th.tg-row-header');
     document.getElementById('ind').textContent = dataRows.length + ' 行';
     if (first && last) document.getElementById('stat').textContent = '表示中: ' + first.textContent + '〜' + last.textContent + ' 行目';
   }

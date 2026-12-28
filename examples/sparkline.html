@@ -48,7 +48,7 @@
       // 動向＝月次を数列にまとめて(formula)スパークライン表示(html+format)。月を編集すると formula→再描画でライブ更新。
       { data: 'trend', title: '動向', width: 110, html: true, readOnly: true, cellClass: () => 'spark',
         format: TssSparkline({ width: 96, height: 24, strokeWidth: 1.6, fill: 'rgba(21,115,192,.12)' }),
-        formula: (row) => MONTHS.map(k => row[k]).filter(v => v !== '' && v != null).join(',') },
+        formula: ({ values }) => MONTHS.map(k => values[k]).filter(v => v !== '' && v != null).join(',') },
     ],
     plugins: [TssFormula.plugin()],
     data: [

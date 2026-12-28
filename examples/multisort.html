@@ -37,7 +37,8 @@
 
 <div class="note">
 ヘッダ右端の <b>▲▼ がソート</b>（▲=昇順・▼=降順、<b>点灯中をもう一度押すと解除</b>）。普通のクリックは単独ソート＝別の列を押せば置き換わるので<b>全消しも一発</b>、<span class="keys">Ctrl</span>+クリックで<b>多段</b>（押した順＝優先度。マーク左に小さく番号）。<br>
-<b>ヘッダ本体クリックは列選択</b>（<span class="keys">Shift</span>+クリックで列の範囲選択）＝ソートと選択が<b>別の場所</b>で両立します。▲▼ は <b>onHeaderRender</b> フックで差し込み（再描画でも自動）、並べ替えの中身は <b>grid.sortByCols(specs)</b>。
+<b>ヘッダ本体クリックは列選択</b>（<span class="keys">Shift</span>+クリックで列の範囲選択）＝ソートと選択が<b>別の場所</b>で両立します。▲▼ は <b>onHeaderRender</b> フックで差し込み（再描画でも自動）、並べ替えの中身は <b>grid.sortByCols(specs)</b>。<br>
+今の並べ替えは <b>grid.getSortState()</b> で読みます（本体が覚えている＝<b>Ctrl+Z で並べ替えを戻すと ▲▼ も一緒に戻る</b>）。
 </div>
 
 <h2>デモ</h2>
@@ -45,14 +46,14 @@
 <div id="state">ソートなし（入力順）</div>
 
 <h2>要点</h2>
-<pre>let specs = [];                                  // [{col, dir}] 位置＝優先度
-const find = c =&gt; specs.findIndex(s =&gt; s.col === c);
+<pre>// ★ 今の並べ替えは本体が持つ＝grid.getSortState()（[{col, key, dir}] 位置＝優先度）。自前の変数は持たない
+const specsNow = (g = grid) =&gt; g.getSortState().map(s =&gt; ({ col: s.col, dir: s.dir }));
 
 const grid = new TssGrid(host, {
   headers, columns, data,
-  // ★ 各ヘッダthの生成後に呼ばれる（再描画毎に自動）＝ここで ▲▼ を差し込む
-  onHeaderRender(th, c) {
-    const i = find(c), active = i &gt;= 0 ? specs[i].dir : '';
+  // ★ 各ヘッダthの生成後に呼ばれる（再描画毎・Undo / Redo でも自動）＝ここで ▲▼ を差し込む
+  onHeaderRender({ th, c, grid }) {   // grid は受け取った物（表を作っている最中にも呼ばれる）
+    const specs = specsNow(grid), i = specs.findIndex(s =&gt; s.col === c), active = i &gt;= 0 ? specs[i].dir : '';
     const num = (i &gt;= 0 &amp;&amp; specs.length &gt;= 2) ? (i + 1) : '';
     const g = document.createElement('span');
     g.className = 'ms-grp';
@@ -64,10 +65,11 @@ const grid = new TssGrid(host, {
     th.appendChild(g);
   },
   // ★ マーク上ならソート（return false で列選択を抑止）／本体なら列選択（そのまま通す）
-  onHeaderClick(c, e) {
+  onBeforeHeaderClick({ c, event: e }) {
     const seg = e.target.closest('.ms-seg');
     if (!seg) return;                              // 本体クリック＝コアの列選択に任せる
-    const dir = seg.dataset.dir, i = find(c);
+    let specs = specsNow();                        // 今の並べ替えから次を作る
+    const dir = seg.dataset.dir, i = specs.findIndex(s =&gt; s.col === c);
     if (e.ctrlKey || e.metaKey) {                  // Ctrl＝多段（押した順＝優先度・点灯向き再クリックで解除）
       if (i &gt;= 0 &amp;&amp; specs[i].dir === dir) specs.splice(i, 1);
       else if (i &gt;= 0) specs[i].dir = dir; else specs.push({ col: c, dir });
@@ -75,11 +77,10 @@ const grid = new TssGrid(host, {
       if (specs.length === 1 &amp;&amp; specs[0].col === c &amp;&amp; specs[0].dir === dir) specs = [];
       else specs = [{ col: c, dir }];
     }
-    apply();
+    specs.length ? grid.sortByCols(specs) : (grid.clearSort() || grid.redraw());
     return false;
   },
-});
-function apply() { specs.length ? grid.sortByCols(specs) : (grid.clearSort() || grid.redraw()); }</pre>
+});</pre>
 
 <script src="../src/tssgrid.js"></script>
 <script>
@@ -95,13 +96,15 @@ function apply() { specs.length ? grid.sortByCols(specs) : (grid.clearSort() || 
     ['営業', '課長', '980',  '48'],
   ];
 
-  let specs = [];                                  // [{col, dir}] 位置＝優先度（唯一の状態＝sortByCols の引数）
-  const find = c => specs.findIndex(s => s.col === c);
+  // 並べ替えの状態は本体が持つ（grid.getSortState()＝[{col, key, dir}] 位置＝優先度）。自前の変数は持たない＝Undo / Redo でも ▲▼ が行とずれない
+  const specsNow = (g = grid) => g.getSortState().map(s => ({ col: s.col, dir: s.dir }));
   const stateEl = document.getElementById('state');
 
-  function apply() {
+  function apply(specs) {
     if (specs.length) grid.sortByCols(specs);      // sortByCols→buildTable→onHeaderRender が再実行＝マークの状態も更新
     else if (!grid.clearSort()) grid.redraw();
+  }
+  function showState(specs) {
     stateEl.textContent = specs.length
       ? '優先順: ' + specs.map((s, i) => `${i + 1}. ${headers[s.col]} ${s.dir === 'asc' ? '昇順▲' : '降順▼'}`).join(' → ')
       : 'ソートなし（入力順）';
@@ -112,9 +115,10 @@ function apply() { specs.length ? grid.sortByCols(specs) : (grid.clearSort() || 
     headers: headers.slice(),
     columns: [{}, {}, { type: 'number', thousands: true, prefix: '¥' }, { type: 'number' }],
     data: rows,
-    // 各ヘッダthの生成後に ▲▼ を差し込む（再描画毎に自動で再実行される）
-    onHeaderRender(th, c) {
-      const i = find(c), active = i >= 0 ? specs[i].dir : '';
+    // 各ヘッダthの生成後に ▲▼ を差し込む（再描画毎・Undo / Redo でも自動で再実行される）
+    onHeaderRender({ th, c, grid }) {   // grid は受け取った物を使う（表を作っている最中にも呼ばれる＝外の const grid はまだ使えない）
+      const specs = specsNow(grid), i = specs.findIndex(s => s.col === c), active = i >= 0 ? specs[i].dir : '';
+      if (c === 0) showState(specs);               // 下の「優先順」の行も見出しと一緒に更新
       const num = (i >= 0 && specs.length >= 2) ? (i + 1) : '';
       const g = document.createElement('span');
       g.className = 'ms-grp';
@@ -126,10 +130,11 @@ function apply() { specs.length ? grid.sortByCols(specs) : (grid.clearSort() || 
       th.appendChild(g);
     },
     // マーク上ならソート（return false で選択を抑止）／本体なら列選択（そのまま通す）
-    onHeaderClick(c, e) {
+    onBeforeHeaderClick({ c, event: e }) {
       const seg = e.target.closest('.ms-seg');
       if (!seg) return;                            // 本体＝コアの列選択（Shiftで範囲選択）に任せる
-      const dir = seg.dataset.dir, i = find(c);
+      let specs = specsNow();                      // 今の並べ替えから次を作る
+      const dir = seg.dataset.dir, i = specs.findIndex(s => s.col === c);
       if (e.ctrlKey || e.metaKey) {
         if (i >= 0 && specs[i].dir === dir) specs.splice(i, 1);   // 点灯向きを再クリック→その列を解除（繰り上げ）
         else if (i >= 0) specs[i].dir = dir;                      // 向きだけ変更
@@ -138,7 +143,7 @@ function apply() { specs.length ? grid.sortByCols(specs) : (grid.clearSort() || 
         if (specs.length === 1 && specs[0].col === c && specs[0].dir === dir) specs = [];   // 点灯中を再クリック→全解除
         else specs = [{ col: c, dir }];                                                      // この列だけで単独
       }
-      apply();
+      apply(specs);
       return false;
     },
   });

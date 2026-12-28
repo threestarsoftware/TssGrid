@@ -26,8 +26,8 @@
 
 <div class="note">
 <b>10 万件</b>を<b>一度に取らず、スクロールで見える範囲だけ</b>サーバから取得する型（AG Grid の Infinite Row Model 相当）。ページ送りと違い<b>1本の長いスクロール</b>で、スクロール位置に応じて必要なブロックだけ fetch します。<code>virtual:true</code> 前提。
-<br>流れは3手：<b>①<code>setRowCount(総件数)</code></b> で高さを確保（未取得行は「読込中」表示）→ <b>②<code>onViewportChange(start,end)</code></b> で「今この範囲が要る」通知を受け → <b>③<code>fillRows(start, 取得した行)</code></b> で流し込む。右のログに<b>実際に fetch したブロックだけ</b>が出ます（取得済みはスキップ）。
-<br><b>赤い行＝退職者</b>。<code>retired</code> は<b>列に出していない</b>項目で、<code>rowClass: (r, row, src) =&gt; src.retired ? …</code> と <b><code>src</code>（元レコード）</b>から見て色付けしています。<b>遅延ロード（<code>fillRows</code> でオブジェクトが届く）でも <code>src</code> が渡る</b>ので、列に無い状態での行色分けが効きます（v0.1.25 で修正）。
+<br>流れは3手：<b>①<code>setRowCount(総件数)</code></b> で高さを確保（未取得行は「読込中」表示）→ <b>②<code>onViewportChange({ start, end })</code></b> で「今この範囲が要る」通知を受け → <b>③<code>fillRows(start, 取得した行)</code></b> で流し込む。右のログに<b>実際に fetch したブロックだけ</b>が出ます（取得済みはスキップ）。
+<br><b>赤い行＝退職者</b>。<code>retired</code> は<b>列に出していない</b>項目で、<code>rowClass: ({ src }) =&gt; src.retired ? …</code> と <b><code>src</code>（元レコード）</b>から見て色付けしています。<b>遅延ロード（<code>fillRows</code> でオブジェクトが届く）でも <code>src</code> が渡る</b>ので、列に無い状態での行色分けが効きます（v0.1.25 で修正）。
 </div>
 
 <div class="count" id="count">—</div>
@@ -73,9 +73,9 @@
     columns: [{ data: 'id' }, { data: 'name' }, { data: 'dept' }, { data: 'val', type: 'number' }],
     data: [],
     // ★ 列に無い項目（retired）を src から見て行に色付け。遅延ロード（fillRows でオブジェクトが来る）でも src が届く。
-    rowClass: (r, row, src) => (src && src.retired) ? 'row-retired' : '',
+    rowClass: ({ src }) => (src && src.retired) ? 'row-retired' : '',
     // ② 「今この範囲が見えている」通知 → 足りないブロックだけ取得
-    onViewportChange(start, end) { ensure(start, end); },
+    onViewportChange({ start, end }) { ensure(start, end); },
   });
 
   async function ensure(start, end) {
@@ -112,7 +112,7 @@
     "const grid = new TssGrid(el, {\n" +
     "  virtual: true,                          // 遅延ロードは仮想前提\n" +
     "  columns, data: [],\n" +
-    "  onViewportChange(start, end) {          // ② 今この範囲が要る\n" +
+    "  onViewportChange({ start, end }) {      // ② 今この範囲が要る\n" +
     "    ensure(start, end);                   //   → 足りないブロックを fetch\n" +
     "  },\n" +
     "});\n" +
@@ -125,7 +125,7 @@
     "    grid.fillRows(b * BLOCK, rows);       // ③ 『読込中』→ 実データ\n" +
     "  }\n" +
     "}\n" +
-    "// ※ サーバ側 sort/filter は onSortFilterChange(state) を受けて取り直す（setRowCount+再fill）";
+    "// ※ サーバ側 sort/filter は onSortFilterChange({ type, sort, filter }) を受けて取り直す（setRowCount+再fill）";
 </script>
 </body>
 </html>

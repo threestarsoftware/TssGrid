@@ -15,6 +15,8 @@
  */
 (function (root) {
   'use strict';
+  // 古い書き方などの [TssGrid] のエラーは、投げる前に Console にも出す（呼ぶ側の try/catch に捨てられても気づけるように）。本体の TssGrid._loud と同じ
+  function _tgLoud(msg) { var G = typeof TssGrid !== 'undefined' ? TssGrid : null; if (G && G._loud) return G._loud(msg); try { console.error(msg); } catch (_) {} return new Error(msg); }
   // ---- 小窓の置き場所と色（tss-calendar / time / datetime / cascade / combo / autocomplete で同じ中身。直す時は全部。tssTheme は filter / comment にも）----
   // anchor の下（入らなければ上・どちらにも入らなければ広いほう）。見えている範囲（visualViewport＝スマホのキーボードを
   // 除いた所）に収め、ページ/表のスクロール・画面の向き・キーボードの出入り・小窓の大きさの変化に付いていく。
@@ -66,7 +68,7 @@
   }
   // 小窓（body の直下に出す）に、開いた欄の色を写す。表やその親に付けた色・テーマ（data-tg-theme）は body の小窓には
   // 届かないため（html に付けたページ全体のテーマはそのまま届く）。写すのは tssgrid.css の ① 元の色だけ＝② は小窓の側で作る。
-  var TSS_THEME_VARS = ['--tg-cell-bg', '--tg-fg', '--tg-border', '--tg-wrap-border', '--tg-header-bg', '--tg-header-fg', '--tg-accent', '--tg-accent-fg', '--tg-edit-accent', '--tg-invalid-fg'];
+  var TSS_THEME_VARS = ['--tg-cell-bg', '--tg-fg', '--tg-border', '--tg-frame-border', '--tg-header-bg', '--tg-header-fg', '--tg-accent', '--tg-accent-fg', '--tg-edit-accent', '--tg-invalid-fg'];
   function tssTheme(pop, el) {
     if (!pop || !pop.style) return;
     if (pop._tssThemed) { pop.removeAttribute('data-tg-theme'); for (var j = 0; j < TSS_THEME_VARS.length; j++) pop.style.removeProperty(TSS_THEME_VARS[j]); pop._tssThemed = false; }
@@ -109,7 +111,12 @@
     var holidays = opts.holidays || {};            // { 'YYYY-MM-DD': '名称'(string) | {name,type} }
     var weekend = opts.weekend || [0, 6];          // 0=日, 6=土
     var weekLabels = opts.weekLabels || ['日', '月', '火', '水', '木', '金', '土'];
-    var monthLabel = opts.monthLabel || function (y, m) { return y + '年' + (m + 1) + '月'; };
+    // 月の選択欄の文字（既定 'm月'）。0.3.0 から info 1つ { year, month（0〜11） }（以前は (year, month) で、しかも効いていなかった）
+    if (typeof opts.monthLabel === 'function' && opts.monthLabel.length > 1) throw _tgLoud('[TssGrid] TssCalendar の monthLabel の引数は 0.3.0 から info 1つです（({ year, month }) => …・month は 0〜11）');
+    if (typeof opts.rangeValue === 'function' && opts.rangeValue.length > 1) throw _tgLoud('[TssGrid] TssCalendar の rangeValue の引数は 0.3.0 から info 1つです（({ start, end }) => …）');
+    if (typeof opts.rangeTooltip === 'function' && opts.rangeTooltip.length > 1) throw _tgLoud('[TssGrid] TssCalendar の rangeTooltip の引数は 0.3.0 から info 1つです（({ start, end }) => …）');
+    var monthLabelFn = typeof opts.monthLabel === 'function' ? opts.monthLabel : null;
+    function monthLabel(y, m) { if (monthLabelFn) { try { var v = monthLabelFn({ year: y, month: m }); if (v != null) return String(v); } catch (e) { if (root.TssGrid && root.TssGrid._fnError) root.TssGrid._fnError('TssCalendar monthLabel', monthLabelFn, e); } } return (m + 1) + '月'; }
     var minD = parseISO(opts.min), maxD = parseISO(opts.max);
     var disable = opts.disable || [];              // ['holiday','weekend'] など、選択不可にする種別
     var holName = function (h) { return h == null ? null : (typeof h === 'object' ? h.name : h); };
@@ -134,38 +141,38 @@
     function yLabel(y) { return y + (FS !== 1 ? '年度' : '年'); }
     function renderMonth() {
       var tN = new Date().getFullYear() * 12 + new Date().getMonth();
-      var lo = Math.min(yrLo, vy), hi = Math.max(yrHi, vy), yrSel = '<select class="tg-cal-sel-yr" aria-label="' + (FS !== 1 ? '年度' : '年') + '">';
+      var lo = Math.min(yrLo, vy), hi = Math.max(yrHi, vy), yrSel = '<select class="tg-calendar-year-select" aria-label="' + (FS !== 1 ? '年度' : '年') + '">';
       for (var yy = lo; yy <= hi; yy++) yrSel += '<option value="' + yy + '"' + (yy === vy ? ' selected' : '') + '>' + yLabel(yy) + '</option>';
       yrSel += '</select>';
-      var html = '<div class="tg-cal-head">'
-        + '<button type="button" class="tg-cal-nav" data-nav="-1" aria-label="前の年">‹</button>'
-        + '<span class="tg-cal-sels">' + yrSel + '</span>'
-        + '<button type="button" class="tg-cal-nav" data-nav="1" aria-label="次の年">›</button></div>'
-        + '<div class="tg-cal-grid tg-cal-grid-u">';
+      var html = '<div class="tg-calendar-head">'
+        + '<button type="button" class="tg-calendar-prev-next" data-nav="-1" aria-label="前の年">‹</button>'
+        + '<span class="tg-calendar-selects">' + yrSel + '</span>'
+        + '<button type="button" class="tg-calendar-prev-next" data-nav="1" aria-label="次の年">›</button></div>'
+        + '<div class="tg-calendar-grid tg-calendar-grid-wide">';
       for (var i = 0; i < 12; i++) {   // 3列×4行＝1行が四半期（4月始まりなら 4〜6月・7〜9月・…・1〜3月）
-        var n = vy * 12 + (FS - 1) + i, cls = 'tg-cal-day tg-cal-mon';
-        if (n === tN) cls += ' tg-cal-today';
-        if (n === selN) cls += ' tg-cal-sel';
-        if (n === focN) cls += ' tg-cal-focus';
-        if (uDisabled(n)) cls += ' tg-cal-disabled';
+        var n = vy * 12 + (FS - 1) + i, cls = 'tg-calendar-day tg-calendar-month';
+        if (n === tN) cls += ' tg-calendar-today';
+        if (n === selN) cls += ' tg-selected';
+        if (n === focN) cls += ' tg-active';
+        if (uDisabled(n)) cls += ' tg-calendar-disabled';
         html += '<div class="' + cls + '" data-v="' + mKey(n) + '" title="' + Math.floor(n / 12) + '年' + (n % 12 + 1) + '月">' + (n % 12 + 1) + '月</div>';
       }
       pop.innerHTML = html + '</div>';
     }
     function renderYear() {
       var start = Math.floor(vy / 10) * 10 - 1, tY = todayN();   // 10年（2020〜2029）＋前後1年（薄く・押せる）
-      var html = '<div class="tg-cal-head">'
-        + '<button type="button" class="tg-cal-nav" data-nav="-1" aria-label="前の10年">‹</button>'
-        + '<span class="tg-cal-title">' + (start + 1) + '〜' + yLabel(start + 10) + '</span>'
-        + '<button type="button" class="tg-cal-nav" data-nav="1" aria-label="次の10年">›</button></div>'
-        + '<div class="tg-cal-grid tg-cal-grid-u">';
+      var html = '<div class="tg-calendar-head">'
+        + '<button type="button" class="tg-calendar-prev-next" data-nav="-1" aria-label="前の10年">‹</button>'
+        + '<span class="tg-calendar-title">' + (start + 1) + '〜' + yLabel(start + 10) + '</span>'
+        + '<button type="button" class="tg-calendar-prev-next" data-nav="1" aria-label="次の10年">›</button></div>'
+        + '<div class="tg-calendar-grid tg-calendar-grid-wide">';
       for (var i = 0; i < 12; i++) {
-        var y = start + i, cls = 'tg-cal-day tg-cal-yr';
-        if (i === 0 || i === 11) cls += ' tg-cal-other';
-        if (y === tY) cls += ' tg-cal-today';
-        if (y === selN) cls += ' tg-cal-sel';
-        if (y === focN) cls += ' tg-cal-focus';
-        if (uDisabled(y)) cls += ' tg-cal-disabled';
+        var y = start + i, cls = 'tg-calendar-day tg-calendar-year';
+        if (i === 0 || i === 11) cls += ' tg-calendar-other-month';
+        if (y === tY) cls += ' tg-calendar-today';
+        if (y === selN) cls += ' tg-selected';
+        if (y === focN) cls += ' tg-active';
+        if (uDisabled(y)) cls += ' tg-calendar-disabled';
         html += '<div class="' + cls + '" data-v="' + y + '">' + y + '</div>';
       }
       pop.innerHTML = html + '</div>';
@@ -196,7 +203,7 @@
     //   range が有効な行では、カレンダー上部に「範囲で選ぶ」トグルが出る（文言は rangeToggleLabel）:
     //     OFF＝従来の単日（1クリックで確定・値は ISO・ツールチップ無し）／ON＝2クリック（開始→終了・間の色・ツールチップ）。
     //   トグルの初期状態は rangeDefault（true/関数(ctx)=>boolean・既定 OFF）。ただし **セル値が既に範囲なら ON で開く**。
-    //   ON 時の確定値は rangeValue(開始ISO,終了ISO)（既定: 範囲 'YYYY/MM/DD～YYYY/MM/DD'／同日は ISO 'YYYY-MM-DD'。rangeValue は同日も呼ぶ）。
+    //   ON 時の確定値は rangeValue({ start: 開始ISO, end: 終了ISO })（既定: 範囲 'YYYY/MM/DD～YYYY/MM/DD'／同日は ISO 'YYYY-MM-DD'。rangeValue は同日も呼ぶ）。
     //   休日スキップは利用側（返すのは範囲だけ）。
     var rangeOpt = opts.range;
     var rangeDefault = opts.rangeDefault;          // トグルの初期ON/OFF（bool or (ctx)=>bool・既定 false=OFF）
@@ -206,10 +213,10 @@
     var rangeTooltipFn = typeof opts.rangeTooltip === 'function' ? opts.rangeTooltip : null;
     function defRangeStr(aIso, bIso) { return fmtSlash(aIso) + rangeSep + fmtSlash(bIso); }     // 表示用（両端 slash・範囲）
     function rangeValOf(aIso, bIso) {
-      if (rangeValueFn) return rangeValueFn(aIso, bIso);                                         // rangeValue は同日も必ず呼ぶ（利用側で形を決められる）
+      if (rangeValueFn) return rangeValueFn({ start: aIso, end: bIso });                                         // rangeValue は同日も必ず呼ぶ（利用側で形を決められる）
       return aIso === bIso ? aIso : defRangeStr(aIso, bIso);                                     // 既定: 単日＝ISO（範囲なしと同形）／範囲＝'YYYY/MM/DD～YYYY/MM/DD'
     }
-    function rangeTipOf(aIso, bIso) { return rangeTooltipFn ? rangeTooltipFn(aIso, bIso) : (aIso === bIso ? fmtSlash(aIso) : defRangeStr(aIso, bIso)); }
+    function rangeTipOf(aIso, bIso) { return rangeTooltipFn ? rangeTooltipFn({ start: aIso, end: bIso }) : (aIso === bIso ? fmtSlash(aIso) : defRangeStr(aIso, bIso)); }
     function isRangeValue(v) { v = String(v == null ? '' : v); return !!rangeSep && v.indexOf(rangeSep) >= 0; }   // 既定書式の範囲値か（区切りを含む）
     var rc = null;                 // この行で範囲が使えるなら { td, def } を持つ＝トグルを出す（open(ctx) で ctx 判定）
     var rangeActive = false;       // トグルの現在値（ON＝2クリック範囲／OFF＝単日）。rc 無しの行は常に false
@@ -231,42 +238,42 @@
       var y = view.getFullYear(), m = view.getMonth();
       var start = new Date(y, m, 1).getDay(), today = new Date();
       // 年・月はプルダウンで直接選べる（年送りが遅い問題の解消）。年範囲は min/max or 今日±12（view も内包）
-      var lo = Math.min(yrLo, y), hi = Math.max(yrHi, y), yrSel = '<select class="tg-cal-sel-yr" aria-label="年">';
+      var lo = Math.min(yrLo, y), hi = Math.max(yrHi, y), yrSel = '<select class="tg-calendar-year-select" aria-label="年">';
       for (var yy = lo; yy <= hi; yy++) yrSel += '<option value="' + yy + '"' + (yy === y ? ' selected' : '') + '>' + yy + '年</option>';
       yrSel += '</select>';
-      var monSel = '<select class="tg-cal-sel-mon" aria-label="月">';
-      for (var mm = 0; mm < 12; mm++) monSel += '<option value="' + mm + '"' + (mm === m ? ' selected' : '') + '>' + (mm + 1) + '月</option>';
+      var monSel = '<select class="tg-calendar-month-select" aria-label="月">';
+      for (var mm = 0; mm < 12; mm++) monSel += '<option value="' + mm + '"' + (mm === m ? ' selected' : '') + '>' + esc(monthLabel(y, mm)) + '</option>';
       monSel += '</select>';
       // range が使える行はトグル（範囲で選ぶ）を上部に。OFF=単日1クリック／ON=2クリック範囲。
       // ★<label>＋ネイティブ checkbox だと click で input にフォーカスが移り、inline 時に共有 input が blur→
       //   本体が commit+close してカレンダーが閉じてしまう。so 非フォーカスな span で包み、checked は render が持ち、
       //   切替は pop の click（mousedown は preventDefault 済＝フォーカスを奪わない）で処理する（onClick 参照）。
-      var toggle = rc ? '<span class="tg-cal-toggle" data-toggle="1"><input type="checkbox" class="tg-cal-range-cb" tabindex="-1"' + (rangeActive ? ' checked' : '') + '><span>' + esc(rangeToggleLabel) + '</span></span>' : '';
-      var html = toggle + '<div class="tg-cal-head">'
-        + '<button type="button" class="tg-cal-nav" data-nav="-1" aria-label="前の月">‹</button>'
-        + '<span class="tg-cal-sels">' + yrSel + monSel + '</span>'
-        + '<button type="button" class="tg-cal-nav" data-nav="1" aria-label="次の月">›</button></div>'
-        + '<div class="tg-cal-grid">';
+      var toggle = rc ? '<span class="tg-calendar-toggle" data-toggle="1"><input type="checkbox" class="tg-calendar-range-checkbox" tabindex="-1"' + (rangeActive ? ' checked' : '') + '><span>' + esc(rangeToggleLabel) + '</span></span>' : '';
+      var html = toggle + '<div class="tg-calendar-head">'
+        + '<button type="button" class="tg-calendar-prev-next" data-nav="-1" aria-label="前の月">‹</button>'
+        + '<span class="tg-calendar-selects">' + yrSel + monSel + '</span>'
+        + '<button type="button" class="tg-calendar-prev-next" data-nav="1" aria-label="次の月">›</button></div>'
+        + '<div class="tg-calendar-grid">';
       for (var w = 0; w < 7; w++) {
-        var wc = w === 0 ? ' tg-cal-sun' : (w === 6 ? ' tg-cal-sat' : '');
-        html += '<div class="tg-cal-wl' + wc + '">' + esc(weekLabels[w]) + '</div>';
+        var wc = w === 0 ? ' tg-calendar-sunday' : (w === 6 ? ' tg-calendar-saturday' : '');
+        html += '<div class="tg-calendar-weekday' + wc + '">' + esc(weekLabels[w]) + '</div>';
       }
       var d = new Date(y, m, 1 - start);
       for (var i = 0; i < 42; i++) {
-        var cls = 'tg-cal-day', dow = d.getDay(), k = iso(d), h = holidays[k], nm = holName(h), tp = holType(h);
-        if (d.getMonth() !== m) cls += ' tg-cal-other';
-        if (dow === 0) cls += ' tg-cal-sun'; else if (dow === 6) cls += ' tg-cal-sat';
-        if (h) { cls += ' tg-cal-holiday'; if (tp && /^[A-Za-z0-9_-]+$/.test(String(tp))) cls += ' tg-cal-hol-' + tp; }   // 種類はクラス名に入る＝安全な文字だけ（外から読んだ休日データで属性を壊させない）
-        if (sameDay(d, today)) cls += ' tg-cal-today';
-        if (sameDay(d, sel)) cls += ' tg-cal-sel';
-        if (sameDay(d, focus)) cls += ' tg-cal-focus';
+        var cls = 'tg-calendar-day', dow = d.getDay(), k = iso(d), h = holidays[k], nm = holName(h), tp = holType(h);
+        if (d.getMonth() !== m) cls += ' tg-calendar-other-month';
+        if (dow === 0) cls += ' tg-calendar-sunday'; else if (dow === 6) cls += ' tg-calendar-saturday';
+        if (h) { cls += ' tg-calendar-holiday'; if (tp && /^[A-Za-z0-9_-]+$/.test(String(tp))) cls += ' tg-calendar-holiday-' + tp; }   // 種類はクラス名に入る＝安全な文字だけ（外から読んだ休日データで属性を壊させない）
+        if (sameDay(d, today)) cls += ' tg-calendar-today';
+        if (sameDay(d, sel)) cls += ' tg-selected';
+        if (sameDay(d, focus)) cls += ' tg-active';
         if (rc && rangeActive && rangeStart) {               // 範囲の途中＝開始〜(プレビュー)終端を塗る（ON のときだけ）
           var ra = rangeStart, rb = hoverEnd || rangeStart, lo = ra <= rb ? ra : rb, hi = ra <= rb ? rb : ra;
-          if (d >= lo && d <= hi) cls += ' tg-cal-inrange';
-          if (sameDay(d, ra)) cls += ' tg-cal-range-start';
-          if (sameDay(d, rb)) cls += ' tg-cal-range-end';
+          if (d >= lo && d <= hi) cls += ' tg-calendar-in-range';
+          if (sameDay(d, ra)) cls += ' tg-calendar-range-start';
+          if (sameDay(d, rb)) cls += ' tg-calendar-range-end';
         }
-        if (disabled(d)) cls += ' tg-cal-disabled';
+        if (disabled(d)) cls += ' tg-calendar-disabled';
         html += '<div class="' + cls + '" data-d="' + k + '"' + (nm ? ' title="' + esc(nm) + '"' : '') + '>' + d.getDate() + '</div>';
         d.setDate(d.getDate() + 1);
       }
@@ -274,7 +281,7 @@
     }
     function onClick(e) {
       // 「範囲で選ぶ」トグル: ネイティブ checkbox の toggle/フォーカスには頼らず click で反転（フォーカス不動＝inline でも閉じない）。
-      if (e.target.closest && e.target.closest('.tg-cal-toggle')) { e.preventDefault(); setRangeActive(!rangeActive); return; }
+      if (e.target.closest && e.target.closest('.tg-calendar-toggle')) { e.preventDefault(); setRangeActive(!rangeActive); return; }
       var nav = e.target.getAttribute && e.target.getAttribute('data-nav');
       if (nav && U !== 'day') { vy += (+nav) * (U === 'year' ? 10 : 1); render(); return; }   // 年月＝1年・年＝10年送る
       if (nav) { view = new Date(view.getFullYear(), view.getMonth() + (+nav), 1); render(); return; }
@@ -285,9 +292,9 @@
     }
     function onChange(e) {
       var t = e.target;
-      if (t.classList && t.classList.contains('tg-cal-sel-yr') && U === 'month') { vy = +t.value; render(); }
-      else if (t.classList && t.classList.contains('tg-cal-sel-yr')) { view = new Date(+t.value, view.getMonth(), 1); render(); }
-      else if (t.classList && t.classList.contains('tg-cal-sel-mon')) { view = new Date(view.getFullYear(), +t.value, 1); render(); }
+      if (t.classList && t.classList.contains('tg-calendar-year-select') && U === 'month') { vy = +t.value; render(); }
+      else if (t.classList && t.classList.contains('tg-calendar-year-select')) { view = new Date(+t.value, view.getMonth(), 1); render(); }
+      else if (t.classList && t.classList.contains('tg-calendar-month-select')) { view = new Date(view.getFullYear(), +t.value, 1); render(); }
       // 年/月を選んだ後は共有 input にフォーカスを戻す（select は render で作り直され、残すと焦点が宙に浮く）。
       if (ictx && ictx.inline && ictx.input) { try { ictx.input.focus(); } catch (err) {} }
     }
@@ -345,7 +352,7 @@
       var d0 = initD || emptyD(dv);   // 空の時は defaultView（無ければ今日・min/max の外なら端）
       view = new Date(d0.getFullYear(), d0.getMonth(), 1);
       focus = new Date(d0);
-      pop = document.createElement('div'); pop.className = 'tg-cal' + (opts.className ? ' ' + opts.className : '') + (rc ? ' tg-cal-range' : '');
+      pop = document.createElement('div'); pop.className = 'tg-calendar' + (opts.className ? ' ' + opts.className : '') + (rc ? ' tg-calendar-range' : '');
       pop.tabIndex = -1; document.body.appendChild(pop);
       pop.addEventListener('mousedown', function (e) { if (e.target.tagName !== 'SELECT') e.preventDefault(); });   // フォーカスを奪わない（select は除く）
       pop.addEventListener('click', onClick);

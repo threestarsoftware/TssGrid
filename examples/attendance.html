@@ -25,10 +25,10 @@
 
   /* ===== TssGrid モダン配色（slate ヘッダ ＋ 青アクセント） ===== */
   .att .tssgrid {
-    --tg-colheader-bg:#334155;  --tg-rowhead-bg:#475569;  --tg-header-fg:#f1f5f9;
+    --tg-col-header-bg:#334155;  --tg-row-header-bg:#475569;  --tg-header-fg:#f1f5f9;
     --tg-accent:#1573c0;        --tg-edit-accent:#0ea5e9;
-    --tg-border:#dbe1e9;        --tg-wrap-border:#c3ccd6;
-    --tg-sel-bg:#eaf2fb;        --tg-selhdr-bg:#1565a8;
+    --tg-border:#dbe1e9;        --tg-frame-border:#c3ccd6;
+    --tg-selected-bg:#eaf2fb;        --tg-selected-header-bg:#1565a8;
     --tg-font-size:12.5px;
   }
   .att .tssgrid .tg-table thead th { font-weight:600; }
@@ -174,7 +174,7 @@
       if (c === C.kbn && kbn === '0' && src && src.ymd && src.ymd <= TODAY && !row[C.start] && !value) out.push('att-missing');
       return out;
     } },
-    onAfterChange: (changes) => {
+    onAfterChange: ({ changes }) => {
       // 計算列(勤務時間)は setValueRaw で書く＝履歴に積まれない派生値。よって undo/redo 中でも
       // ここで再計算してOK（むしろ必要）＝勤務時間が独立した undo ステップにならず入力に追従する。
       const rows = new Set();
@@ -280,7 +280,7 @@
     data: [{ lbl_ym: '勤怠年月', yearMonth: '2026-6', lbl_pj: 'プロジェクト', projectId: '1' }],   // 保存値は value
     initialCell: { r: 0, c: 'yearMonth' },              // 初期カーソル＝年月ドロップダウン（ラベルでなく入力セル）
     nextCell: ({ c }) => c === 1 ? { r: 0, c: 3 } : { r: 0, c: 1 },   // Tab/Enter は年月⇄プロジェクト（ラベル列を飛ばす）
-    onAfterChange: (changes) => {
+    onAfterChange: ({ changes }) => {
       for (const ch of changes) if (ch.c === 1) {            // 勤怠年月(列1)の value('YYYY-M') が変わったら再生成
         const [y, m] = ch.newValue.split('-').map(Number);
         data = buildMonth(y, m); grid.setData(data); updateSum();

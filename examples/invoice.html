@@ -36,22 +36,22 @@
   .gridwrap .tssgrid { --tg-font-size:13px; --tg-header-bg:#334155; --tg-header-fg:#eef2f7; }
   .gridwrap .tssgrid td.tg-readonly { background:#f7f9fb; color:#334; }
   /* 列見出しの選択ハイライトはグリッドにフォーカスがある時だけ＝起動/待機中は出さない（No.が選択色にならない）。操作中は出る。 */
-  .gridwrap .tssgrid .tg-wrap:not(:focus-within) .tg-table th.tg-selhdr { background:var(--tg-header-bg); color:var(--tg-header-fg); }
+  .gridwrap .tssgrid .tg-frame:not(:focus-within) .tg-table th.tg-selected-header { background:var(--tg-header-bg); color:var(--tg-header-fg); }
   /* 結合セル＝分類見出し帯 */
   .gridwrap .tssgrid td.tg-merged { background:#eaf2fb; color:#10568f; font-weight:700; text-align:left; padding-left:10px; }
 
   /* 合計欄＝別グリッド（本体と同一列幅＝金額列が縦に揃う）。ヘッダ無し・罫線控えめ・ラベル右寄せ */
   .sumwrap { margin-top:4px; }
-  .sumwrap .tssgrid .tg-wrap { border:none; overflow:visible; max-height:none; }
-  .sumwrap .tssgrid .tg-table th.tg-rowhead { color:transparent; background:#fff; border-color:#fff; }   /* 行番号ガターは幅だけ残して隠す（本体と幾何一致用） */
+  .sumwrap .tssgrid .tg-frame { border:none; overflow:visible; max-height:none; }
+  .sumwrap .tssgrid .tg-table th.tg-row-header { color:transparent; background:#fff; border-color:#fff; }   /* 行番号ガターは幅だけ残して隠す（本体と幾何一致用） */
   .sumwrap .tssgrid .tg-table td { border-color:#eef2f6; cursor:default; }
   .sumwrap .tssgrid .tg-table td.tg-merged { background:#fff; color:#445; font-weight:600; text-align:right; padding-right:12px; }   /* ラベルを右寄せ */
   .sumwrap .tssgrid .tg-table td.tg-readonly { background:#fff; color:#1f2733; font-variant-numeric:tabular-nums; }
   .sumwrap .tssgrid .tg-table tr:last-child td { font-weight:800; color:#10314f; border-top:2px solid #1573c0; }   /* 合計（税込）行 */
   /* 合計は表示専用＝選択UI（枠・ハンドル・行番号ハイライト）を一切出さない */
-  .sumwrap .tssgrid .tg-selbox, .sumwrap .tssgrid .tg-selrange, .sumwrap .tssgrid .tg-fillhandle, .sumwrap .tssgrid .tg-copybox { display:none !important; }
-  .sumwrap .tssgrid .tg-table td.tg-sel { background:#fff !important; }
-  .sumwrap .tssgrid .tg-table th.tg-rowhead.tg-selhdr, .sumwrap .tssgrid .tg-table th.tg-selhdr { color:transparent !important; background:#fff !important; }
+  .sumwrap .tssgrid .tg-selection-box, .sumwrap .tssgrid .tg-selection-fill, .sumwrap .tssgrid .tg-fill-handle, .sumwrap .tssgrid .tg-copy-box { display:none !important; }
+  .sumwrap .tssgrid .tg-table td.tg-selected { background:#fff !important; }
+  .sumwrap .tssgrid .tg-table th.tg-row-header.tg-selected-header, .sumwrap .tssgrid .tg-table th.tg-selected-header { color:transparent !important; background:#fff !important; }
   .fine { font-size:11.5px; color:#889; margin-top:10px; }
 
   @media print {
@@ -59,7 +59,7 @@
     .note, .controls, .pill, h1 { display:none !important; }
     .sheet { border:none; box-shadow:none; border-radius:0; padding:0; margin:0; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
     /* スクロール枠を解除＝全行を紙に流す（画面1枚分クリップを回避） */
-    .gridwrap .tssgrid .tg-wrap { overflow:visible !important; max-height:none !important; height:auto !important; border:none; }
+    .gridwrap .tssgrid .tg-frame { overflow:visible !important; max-height:none !important; height:auto !important; border:none; }
     /* sticky解除＋theadを各ページ先頭で繰り返す（ページマタギの列見出し再表示） */
     .gridwrap .tssgrid .tg-table thead { display:table-header-group; }
     .gridwrap .tssgrid .tg-table thead th { position:static !important; }
@@ -67,14 +67,14 @@
     .gridwrap .tssgrid .tg-table tr { break-inside:avoid; page-break-inside:avoid; }
     /* 行ヘッダのグレーガターは印刷では「0幅に潰す」（display:none は fixed表で列がズレるのでNG） */
     .gridwrap .tssgrid .tg-table colgroup col:first-child { width:0 !important; }
-    .gridwrap .tssgrid .tg-table th.tg-rowhead, .gridwrap .tssgrid .tg-table th.tg-corner { padding:0 !important; border:0 !important; max-width:0 !important; overflow:hidden !important; }
-    .gridwrap .tssgrid .tg-table th.tg-rowhead * { display:none !important; }
+    .gridwrap .tssgrid .tg-table th.tg-row-header, .gridwrap .tssgrid .tg-table th.tg-corner { padding:0 !important; border:0 !important; max-width:0 !important; overflow:hidden !important; }
+    .gridwrap .tssgrid .tg-table th.tg-row-header * { display:none !important; }
     /* 用紙の幅に対して中央寄せ＝左右の余白をええ感じに */
-    .gridwrap .tssgrid .tg-wrap { width:auto !important; }
+    .gridwrap .tssgrid .tg-frame { width:auto !important; }
     .gridwrap .tssgrid { width:max-content !important; margin:0 auto !important; }
     /* 印刷では選択枠・フィルハンドル・コピー枠・選択ハイライトを消す */
-    .gridwrap .tssgrid .tg-selrange, .gridwrap .tssgrid .tg-selbox, .gridwrap .tssgrid .tg-copybox, .gridwrap .tssgrid .tg-fillhandle { display:none !important; }
-    .gridwrap .tssgrid .tg-table td.tg-sel { background:transparent !important; }
+    .gridwrap .tssgrid .tg-selection-fill, .gridwrap .tssgrid .tg-selection-box, .gridwrap .tssgrid .tg-copy-box, .gridwrap .tssgrid .tg-fill-handle { display:none !important; }
+    .gridwrap .tssgrid .tg-table td.tg-selected { background:transparent !important; }
     .gridwrap .tssgrid .tg-table td.tg-readonly { background:#f7f9fb !important; }   /* 選択中でも読取専用/見出し帯の地は維持 */
     .gridwrap .tssgrid .tg-table td.tg-merged { background:#eaf2fb !important; }
     .gridwrap .tssgrid .tg-table thead th,
@@ -229,7 +229,7 @@
       ],
       // 右クリック＝結合/解除＋行操作（列操作は出さない）
       contextMenu: { items: [
-        { name: 'セルを結合（分類見出しに）', disabled: s => s.r0 === s.r1 && s.c0 === s.c1, callback: function () { this.mergeSelection(); repaintAfterMerge(); } },
+        { name: 'セルを結合（分類見出しに）', disabled: ({ range: s }) => s.r0 === s.r1 && s.c0 === s.c1, callback: function () { this.mergeSelection(); repaintAfterMerge(); } },
         { name: '結合を解除', disabled: function () { return !inMerge(this, this.active.r, this.active.c); }, callback: function () { this.removeMerge(this.active.r, this.active.c); repaintAfterMerge(); } },
         '---',
         { name: '行をコピー', callback: function () { const r = this.getSelectedRange(); copyRows(r.r0, r.r1); } },
@@ -242,7 +242,7 @@
         '---', 'copy', 'paste', 'clear', '---', 'undo', 'redo',
       ] },
       onAfterChange: () => { recompute(); grid.buildTable(); grid.setActive(grid.active.r, grid.active.c); },
-      onStructureChange: () => { recompute(); grid.buildTable(); },   // 行追加/削除でも No.・集計を即追従
+      onAfterStructureChange: () => { recompute(); grid.buildTable(); },   // 行追加/削除でも No.・集計を即追従
       data: [
         { no: '■ ソフトウェア開発' },
         { name: 'Webシステム設計・開発', qty: '1', price: '600000', tax: '10%' },
@@ -261,14 +261,14 @@
     sumApi = TssSum.attach(grid, document.getElementById('sumgrid'), {
       format: yen,
       rows: [
-        { label: '小計（税抜）',  of: r => amountOf(r) },                          // 全データ行を合計
+        { label: '小計（税抜）',  of: ({ row }) => amountOf(row) },                          // 全データ行を合計
         // 税区分ごとに税抜金額を集めて（of）、その合計に 1 回だけ端数処理（after）＝適格請求書の要件。
         // of の中で丸めると「明細行ごとに端数処理」になり要件を満たさない（105円×2行@10% で 1 円ずれる）。
-        { label: '消費税（10%）', when: r => r[4] === '10%', of: r => amountOf(r), after: s => Math.round(s * 0.10) },
-        { label: '消費税（8%）',  when: r => r[4] === '8%',  of: r => amountOf(r), after: s => Math.round(s * 0.08) },
+        { label: '消費税（10%）', when: ({ row }) => row[4] === '10%', of: ({ row }) => amountOf(row), after: s => Math.round(s * 0.10) },
+        { label: '消費税（8%）',  when: ({ row }) => row[4] === '8%',  of: ({ row }) => amountOf(row), after: s => Math.round(s * 0.08) },
         { label: '合計（税込）',  total: v => v[0] + v[1] + v[2] },                // 小計＋（丸め後の）消費税
       ],
-      onCompute: v => { document.getElementById('grand').textContent = yen(v[v.length - 1]) || '¥0'; },  // 上部の総額
+      onCompute: ({ values: v }) => { document.getElementById('grand').textContent = yen(v[v.length - 1]) || '¥0'; },  // 上部の総額
     });
   }
 

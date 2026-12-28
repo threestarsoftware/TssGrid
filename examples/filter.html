@@ -48,8 +48,8 @@ let view = master.slice();
 
 const grid = new TssGrid(host, {
   data: view,
-  onAfterChange: (ch) =&gt; {                // 編集をマスタへ同期（view[r] はマスタ行の参照）
-    for (const c of ch) if (view[c.r]) view[c.r][c.c] = grid.getValue(c.r, c.c);
+  onAfterChange: ({ changes }) =&gt; {       // 編集をマスタへ同期（view[r] はマスタ行の参照）
+    for (const c of changes) if (view[c.r]) view[c.r][c.c] = grid.getValue(c.r, c.c);
   },
 });
 
@@ -98,7 +98,7 @@ function applyFilter() {
       { type: 'number', thousands: true, prefix: '¥' },
     ],
     data: view,
-    onAfterChange: (changes) => {
+    onAfterChange: ({ changes }) => {
       for (const ch of changes) if (view[ch.r]) view[ch.r][ch.c] = grid.getValue(ch.r, ch.c);   // 編集→マスタへ
       updateCount();
     },

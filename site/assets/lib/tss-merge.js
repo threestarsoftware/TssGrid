@@ -61,12 +61,14 @@
         return out;
       }
       // do/undo を実行＋履歴へ。コア _structCmd と同形（手動実行→push、apply=redo / revert=undo）。
-      function commit(doFn, undoFn, selR, selC) {
-        doFn(); grid.buildTable(); grid.setActive(selR, selC);
+      // name / changed: 値が変わる時（結合で覆われたセルを空にする時）は onDataChange で知らせる（reason はメソッドの名前・Undo は 'undo' / やり直しは 'redo'）
+      function commit(doFn, undoFn, selR, selC, name, changed) {
+        var tell = function (reason) { if (changed && grid._dataChanged) grid._dataChanged(reason); };
+        doFn(); grid.buildTable(); grid.setActive(selR, selC); tell(name);
         grid.history.push({
           label: grid.name || 'merge',
-          apply: function () { doFn(); grid.buildTable(); grid.setActive(selR, selC); },
-          revert: function () { undoFn(); grid.buildTable(); grid.setActive(selR, selC); },
+          apply: function () { doFn(); grid.buildTable(); grid.setActive(selR, selC); tell('redo'); },
+          revert: function () { undoFn(); grid.buildTable(); grid.setActive(selR, selC); tell('undo'); },
         });
       }
 
@@ -85,7 +87,7 @@
             (grid._merges || (grid._merges = [])).push(cp(m));
           },
           function () { restore(before); for (var k = 0; k < cleared.length; k++) grid.data[cleared[k].r][cleared[k].c] = cleared[k].val; },
-          m.r, m.c);
+          m.r, m.c, 'setMerge', cleared.length > 0);
         return true;
       };
 

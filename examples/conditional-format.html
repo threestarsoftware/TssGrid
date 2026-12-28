@@ -41,7 +41,7 @@
     cellClass: v =&gt; +v &lt; 0 ? 'tg-neg' : (+v === 0 ? 'tg-zero' : '') },
 ],
 // 行の色分けは rowClass（tr にクラス。row=値の配列＝grid参照不要でTDZ回避・状態を編集すると即追従）
-rowClass: (r, row) =&gt;
+rowClass: ({ row }) =&gt;
   row[3] === '欠品' ? 'tg-row-ng' : row[3] === '良好' ? 'tg-row-ok' : '',
 // 全部の列に同じ規則を効かせたい時は columnDefaults: { cellClass: (v, { r, c, row }) =&gt; … }（列に cellClass がある列は列の物が勝つ）
 
@@ -59,7 +59,7 @@ rowClass: (r, row) =&gt;
       { data: '状態', type: 'dropdown', options: ['良好', '注意', '欠品'] },
     ],
     // 行全体を状態で色分け（rowClass＝tr にクラス。row=値配列なので grid 参照不要。状態を編集すると即追従）
-    rowClass: (r, row) => row[3] === '欠品' ? 'tg-row-ng' : row[3] === '良好' ? 'tg-row-ok' : '',
+    rowClass: ({ row }) => row[3] === '欠品' ? 'tg-row-ng' : row[3] === '良好' ? 'tg-row-ok' : '',
     data: [
       { 品名: 'りんご', 在庫: '120', 差分: '12', 状態: '良好' },
       { 品名: 'ボールペン', 在庫: '6', 差分: '-4', 状態: '注意' },

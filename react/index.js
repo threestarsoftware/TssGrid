@@ -10,12 +10,13 @@
  *    import '@threestarsoftware/tssgrid/tssgrid.css';
  *    const ref = useRef(null);
  *    <TssGridReact columns={cols} data={rows} readOnly={locked} maxRows={50}
- *                  onAfterChange={(ch, src) => ...} ref={ref} />
+ *                  onAfterChange={({ changes, source }) => ...} ref={ref} />
  *    // 命令API: ref.current.sortBy('col','desc') / ref.current.getRows() など（grid 本体）
  *
  *  後から変えて効くプロップ: data（参照が変わったら setData）・columns（setColumns）・columnDefaults（setColumnDefaults）・readOnly（setReadOnly）。
  *  それ以外のオプションは生成時の値（変えたい時は key で作り直す）。
- *  on* コールバックは毎レンダーの最新を呼ぶ＝インラインの (ch) => setState(...) でも古い state を掴まない。
+ *  on* コールバックは毎レンダーの最新を呼ぶ＝インラインの ({ changes }) => setState(...) でも古い state を掴まない。
+ *  on* の引数は info 1つ（0.3.0〜。info.grid 入り）。引数を2つ以上書いた古い形は、作る時にエラーで止まる。
  *
  *  注意:
  *   - data は「参照が変わった時だけ」setData されます（毎レンダー新配列を渡すと毎回リセット＝カーソルも飛ぶ）。
@@ -42,6 +43,8 @@
     Object.keys(props).forEach(function (key) {
       if (OWN[key] || props[key] === undefined) return;
       if (/^on[A-Z]/.test(key) && typeof props[key] === 'function') {
+        // 包むと本体が引数の数を見られない＝ここで確かめる（古い (changes, source) の形を黙って通さない）
+        if (TssGrid && TssGrid._checkArity) TssGrid._checkArity(key, props[key], 1, '1つ（info）');
         o[key] = function () {
           var fn = propsRef.current[key];
           if (typeof fn === 'function') return fn.apply(this, arguments);

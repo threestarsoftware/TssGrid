@@ -170,14 +170,14 @@ Delete=範囲クリア / Ctrl+C/V/X=コピペ(Excel相互) / Ctrl+Z・Y=Undo/Red
       { type: 'time', hour12: true },   // 12時間制(AM/PM)。下のボタンで 24h と切替
       { validator: v => v === '' || /^\d+$/.test(v) ? true : '数値で入力してください' },
     ],
-    onInvalid: (rej) => {
-      const msgs = rej.map(x => x.message).filter(Boolean);
+    onInvalid: ({ rejections }) => {
+      const msgs = rejections.map(x => x.message).filter(Boolean);
       if (msgs.length) info2.textContent = '⚠ ' + msgs.join(' / ');
     },
     onPasteOverflow: (info) => {
       info2.textContent = '⚠ 貼り付け範囲がはみ出します（右 ' + info.overCols + ' 列 / 下 ' + info.overRows + ' 行 超過）。貼り付けを中止しました。';
     },
-    onSelectionChange: () => { info2.textContent = ''; },
+    onAfterSelectionChange: () => { info2.textContent = ''; },
     data: [
       ['彩瀬', '進行中', '', '2026-06-30', '09:30', '3'],
       ['', '未着手', '', '', '13:45', ''],
@@ -249,8 +249,8 @@ Delete=範囲クリア / Ctrl+C/V/X=コピペ(Excel相互) / Ctrl+Z・Y=Undo/Red
       { type: 'number', thousands: true, prefix: '¥' },
       { type: 'number', thousands: true, prefix: '¥', readOnly: true },   // 小計は計算結果（編集不可）
     ],
-    onReadOnly: (b) => { roInfo.textContent = '⚠ 読み取り専用セルは変更できません（' + b.length + '件を元に戻しました）'; },
-    onSelectionChange: () => { roInfo.textContent = ''; },
+    onReadOnly: ({ cells }) => { roInfo.textContent = '⚠ 読み取り専用セルは変更できません（' + cells.length + '件を元に戻しました）'; },
+    onAfterSelectionChange: () => { roInfo.textContent = ''; },
     data: [
       ['A-001', 'りんご', '受付', '1200', '158', '189600'],
       ['A-002', 'みかん', '完了', '350', '98', '34300'],
@@ -360,20 +360,22 @@ Delete=範囲クリア / Ctrl+C/V/X=コピペ(Excel相互) / Ctrl+Z・Y=Undo/Red
 
   // --- 1.14) ショートカット / プラグイン / 破棄 ---
   const infraInfo = document.getElementById('infraInfo');
-  // プラグイン: onAfterChange を包んで件数を表示（destroy で元に戻す）
+  // プラグイン: grid.on で知らせを受けて件数を表示（利用者の onAfterChange はそのまま。destroy で外す）
   const counterPlugin = (grid) => {
-    const prev = grid.onAfterChange;
-    grid.onAfterChange = (ch, src) => { if (prev) prev(ch, src); infraInfo.textContent = '✎ ' + ch.length + '件変更 (' + src + ')'; };
-    return { name: 'counter', destroy() { grid.onAfterChange = prev; } };
+    const off = grid.on('afterChange', ({ changes, source }) => { infraInfo.textContent = '✎ ' + changes.length + '件変更 (' + source + ')'; });
+    return { name: 'counter', destroy: off };
   };
   const infraGrid = new TssGrid(document.getElementById('infra'), {
     name: 'infra',
     headers: ['品番', '商品', '数量'],
     columns: [{}, {}, { type: 'number', thousands: true }],
     shortcuts: [
-      { keys: 'Ctrl+D', name: 'dup', context: 'grid', handler: (e, { grid }) => {
-        const r = grid.active.r; grid.insertRow(r, 'below');
-        for (let c = 0; c < grid.columnCount; c++) grid.setValue(r + 1, c, grid.getValue(r, c));
+      { keys: 'Ctrl+D', name: 'dup', context: 'grid', handler: ({ grid }) => {
+        const r = grid.active.r;
+        grid.batch(() => {   // 行を足して値を写す＝Undo の1段に
+          grid.insertRow(r, 'below');
+          for (let c = 0; c < grid.columnCount; c++) grid.setValue(r + 1, c, grid.getValue(r, c));
+        });
       } },
     ],
     plugins: [counterPlugin],

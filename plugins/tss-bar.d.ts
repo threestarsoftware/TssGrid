@@ -1,11 +1,11 @@
 // TssBar — セルの背景に横棒（データバー）。列の cellStyle に渡す。値はそのまま・html:true は要らない。
-import { CellClassCtx, StyleValue } from '../src/tssgrid';
+import { CellCtx, StyleValue } from '../src/tssgrid';
 
 export = TssBar;
 export as namespace TssBar;
 
 /** 列の cellStyle 関数を返す（`{ cellStyle: TssBar({ max:100 }) }`）。空・数でない値は null（棒なし）。 */
-declare function TssBar(opts?: TssBar.Options): (value: any, cell: CellClassCtx) => StyleValue | null;
+declare function TssBar(opts?: TssBar.Options): (value: any, cell: CellCtx) => StyleValue | null;
 
 declare namespace TssBar {
   interface Options {

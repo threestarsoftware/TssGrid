@@ -31,7 +31,7 @@ import '@threestarsoftware/tssgrid/tssgrid.css';
 
 const ref = useRef(null);
 &lt;TssGridReact columns={cols} data={rows}
-  onAfterChange={(ch, src) =&gt; console.log('changed', ch, src)} ref={ref} /&gt;
+  onAfterChange={({ changes, source }) =&gt; console.log('changed', changes, source)} ref={ref} /&gt;
 // 命令API: ref.current.sortBy('age','desc') / ref.current.getRows()</pre>
 
 <!-- React UMD（グローバル React / ReactDOM）→ TssGrid 本体 → アダプタ（グローバル TssGridReact） -->
@@ -59,7 +59,7 @@ const ref = useRef(null);
     return h('div', null,
       h(TssGridReact, {
         ref: ref, columns: cols, data: rows, width: 400, rowHeaders: false,
-        onAfterChange: function (ch, src) { setLog('onAfterChange: ' + JSON.stringify(ch) + ' (' + src + ')'); },
+        onAfterChange: function (info) { setLog('onAfterChange: ' + JSON.stringify(info.changes) + ' (' + info.source + ')'); },
       }),
       h('div', null,
         h('button', { onClick: function () { ref.current && ref.current.sortBy('age', 'desc'); } }, '年齢で降順ソート（命令API）'),

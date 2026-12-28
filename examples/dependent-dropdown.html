@@ -18,7 +18,7 @@
 <h1>TssGrid 例: 依存ドロップダウン（行ごとにリスト差替え） <span class="pill">options 関数</span></h1>
 
 <div class="note">
-2列目で<b>選んだ値に応じて 3列目のリストが変わる</b>「依存ドロップダウン」。<code>columns[c].options</code> に<b>関数 <code>(r, row) =&gt; […]</code></b> を渡すと<b>行ごとに違うリスト</b>になります（<code>row</code> はその行の値配列＝<code>grid.data[r]</code>）。
+2列目で<b>選んだ値に応じて 3列目のリストが変わる</b>「依存ドロップダウン」。<code>columns[c].options</code> に<b>関数 <code>({ row }) =&gt; […]</code></b> を渡すと<b>行ごとに違うリスト</b>になります（<code>ctx.row</code> はその行の値配列＝<code>grid.data[r]</code>）。
 <br>ポイントは<b>行単位</b>で成立すること：1行目が「東京都→区」、2行目が「大阪府→市」でも<b>同時に</b>正しく出ます（列共有の静的 options では両立できない）。開くたびに <code>options</code> を読み直すので<b>差し替えは常に最新</b>。
 <br>親（都道府県）を変えたら子（市区町村）は <code>onAfterChange</code> で<b>クリア</b>して、古い値が残らないようにしています。
 </div>
@@ -46,16 +46,16 @@
       {},
       { type: 'dropdown', options: PREF },
       // ★行依存: この行(row)の都道府県に対応する市区町村だけを候補に
-      { type: 'dropdown', options: (r, row) => CITY[row[PREF_COL]] || [] },
+      { type: 'dropdown', options: ({ row }) => CITY[row[PREF_COL]] || [] },
     ],
     data: [
       ['佐藤', '東京都', '渋谷区'],
       ['鈴木', '大阪府', '堺市'],
       ['田中', '愛知県', ''],
     ],
-    onAfterChange: (chs) => {
+    onAfterChange: ({ changes }) => {
       // 都道府県が変わった行は、市区町村を空にして矛盾を防ぐ（新しい候補から選び直し）
-      for (const ch of chs) {
+      for (const ch of changes) {
         if (ch.c === PREF_COL && ch.oldValue !== ch.newValue) grid.setValue(ch.r, CITY_COL, '');
       }
     },
@@ -65,10 +65,10 @@
     'columns: [\n' +
     '  {},\n' +
     "  { type:'dropdown', options: PREF },                 // 親（静的）\n" +
-    "  { type:'dropdown', options: (r, row) => CITY[row[1]] || [] },  // ← 子（行依存）\n" +
+    "  { type:'dropdown', options: ({ row }) => CITY[row[1]] || [] },  // ← 子（行依存・ctx.row＝その行の値）\n" +
     ']\n' +
     '// 親が変わったら子をクリア\n' +
-    'onAfterChange: (chs) => chs.forEach(ch => {\n' +
+    'onAfterChange: ({ changes }) => changes.forEach(ch => {\n' +
     '  if (ch.c === 親列 && ch.oldValue !== ch.newValue) grid.setValue(ch.r, 子列, "");\n' +
     '});';
 </script>

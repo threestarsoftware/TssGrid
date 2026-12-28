@@ -38,17 +38,12 @@
         g.buildTable(); g.setActive(0, 0);
 
         // 値編集 → 他ビューの同じ行を再描画（値は参照共有で既に更新済み）。
-        const prevAfter = opts.onAfterChange || g.onAfterChange;
-        g.onAfterChange = function (changes, source) {
-          shared._propagate(g, changes);
-          if (prevAfter) { try { prevAfter(changes, source); } catch (_) {} }
-        };
-        // 行/列の構造変更（do/undo/redo すべて）→ source の現在の全行を新マスタにして他ビューを作り直す。
-        const prevStruct = opts.onStructureChange || g.onStructureChange;   // create の共通設定に書いた物も（onAfterChange と同じ）
-        g.onStructureChange = function (info) {
-          shared._rebaseFrom(g);
-          if (prevStruct) { try { prevStruct(info); } catch (_) {} }
-        };
+        // 利用者の onAfterChange / onAfterStructureChange（共通の設定・このビューの設定）は表のオプションのまま。こちらは grid.on で足す
+        g._sharedOffs = [
+          g.on('afterChange', function (info) { shared._propagate(g, info.changes); }),
+          // 行/列の構造変更（do/undo/redo すべて）→ source の現在の全行を新マスタにして他ビューを作り直す。
+          g.on('afterStructureChange', function () { shared._rebaseFrom(g); }),
+        ];
         g._sharedRef = shared;
         shared.grids.push(g);
         return g;
@@ -102,7 +97,7 @@
       shared.detach = function (g) {
         const i = shared.grids.indexOf(g);
         if (i >= 0) shared.grids.splice(i, 1);
-        if (g) delete g._sharedRef;
+        if (g) { (g._sharedOffs || []).forEach(function (off) { off(); }); delete g._sharedOffs; delete g._sharedRef; }
       };
 
       return shared;

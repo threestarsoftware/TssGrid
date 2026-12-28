@@ -118,7 +118,7 @@
     }, extra));
     g.setInvalid([{ r: 2, c: 'amt', message: '金額がマイナスです' }]);
     g.setCells([{ r: 1, c: 'memo', value: '大阪（日帰り）' }]);   // 変更の印を出す
-    g.usePlugin(TssComment.plugin({ rowId: row => row.no, comments: [{ id: 'A-1001', dataKey: 'kbn', text: '定期区間外の分だけ' }] }));
+    g.usePlugin(TssComment.plugin({ rowId: ({ values }) => values.no, comments: [{ id: 'A-1001', dataKey: 'kbn', text: '定期区間外の分だけ' }] }));
     return g;
   }
   const grid = make(document.getElementById('grid'));
@@ -138,7 +138,7 @@
   });
   document.getElementById('apply').onclick = () => {
     const th = { headerBg: cHead.value, accent: cAcc.value };
-    if (cSel.checked) th.selhdrBg = cSelV.value;
+    if (cSel.checked) th.selectedHeaderBg = cSelV.value;
     TssGrid.setTheme(th);   // 文字色（headerFg / accentFg）は省いた＝背景の明るさから白か黒を自動
     mark('-');
     code.textContent = 'TssGrid.setTheme(' + JSON.stringify(th).replace(/"(\w+)":/g, '$1: ').replace(/,/g, ', ') + ');\n' +

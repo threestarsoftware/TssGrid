@@ -99,8 +99,8 @@
     data: people.map(r => ({ ...r })),
     contextMenu: [
       'copy', 'cut', 'paste', 'clear', '---',               // 組み込み項目は名前で並べる（行の挿入/削除などは載せていない）
-      { name: 'この列を隠す', hidden: (s, ctx) => ctx.on !== 'col',
-        callback: ({ ctx }) => { g3.hideColumn(ctx.c); save(g3); } },
+      { name: 'この列を隠す', hidden: ({ on }) => on !== 'col',
+        callback: ({ c }) => { g3.hideColumn(c); save(g3); } },
       { name: 'すべての列を表示', disabled: () => !g3.getHiddenColumns().length,
         callback: () => { cols.forEach(c => g3.showColumn(c.data)); save(g3); } },
     ],

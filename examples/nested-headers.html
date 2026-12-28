@@ -39,7 +39,6 @@
 <script src="../src/tssgrid.js"></script>
 <script>
   const base = ['ID', '姓', '名', '都道府県', '市区町村', '備考'];
-  let sortCol = -1, dir = 'asc';
   const grid = new TssGrid(document.getElementById('grid'), {
     name: 'nested', width: 640,
     headers: base.slice(),
@@ -48,11 +47,14 @@
       base.slice(),
     ],
     columns: [{ type: 'number' }, {}, {}, {}, {}, {}],
-    onHeaderClick: (c) => {                              // リーフ列は並べ替え（▲▼）
-      dir = (sortCol === c && dir === 'asc') ? 'desc' : 'asc'; sortCol = c;
-      const lab = base.map((h, i) => i === c ? h + (dir === 'asc' ? ' ▲' : ' ▼') : h);
-      grid.nestedHeaders = [['', { label: '氏名', colspan: 2 }, { label: '住所', colspan: 2 }, ''], lab];
-      grid.redraw(); grid.sortBy(c, dir);
+    // リーフ列は並べ替え（▲▼）。並べ替えの状態は本体が持つ（grid.getSortState()）＝Ctrl+Z で戻すと ▲▼ も戻る
+    onHeaderRender: ({ th, c, grid }) => {               // grid は受け取った物を使う（表を作っている最中にも呼ばれる）
+      const s = grid.getSortState()[0];
+      if (s && s.col === c) th.append(s.dir === 'asc' ? ' ▲' : ' ▼');
+    },
+    onBeforeHeaderClick: ({ c }) => {
+      const s = grid.getSortState()[0], dir = (s && s.col === c && s.dir === 'asc') ? 'desc' : 'asc';
+      grid.sortBy(c, dir);
       document.getElementById('msg').textContent = '並べ替え: ' + base[c] + ' (' + dir + ')';
       return false;
     },

@@ -91,13 +91,14 @@
     headers: heads, columns: cols, data: seed(),
     onBeforeStructureChange: info => {                       // ← 挿入・削除の「前」。false で中止
       if (info.type === 'deleteRows' && document.getElementById('a-confirm').checked) {
-        // 飛び飛びの削除（deleteRowsSet・右クリック「N 行を削除」）は info.rows に行一覧・info.count に行数が入り、1回だけ呼ばれる
+        // 飛び飛びの削除（deleteRows([…])・右クリック「N 行を削除」）は info.rows に行一覧・info.count に行数が入り、1回だけ呼ばれる
         const n = info.count || (info.r1 - info.r0 + 1);
         if (!confirm(n + ' 行を削除します。よろしいですか？')) return false;
       }
     },
-    onStructureChange: info => {                             // ← 挿入・削除の「後」（元に戻した時は info.undo）
-      log1.textContent = 'onStructureChange: ' + JSON.stringify(info) + '　→ ' + rowCount(g1) + ' 行';
+    onAfterStructureChange: info => {                        // ← 挿入・削除の「後」（元に戻した時は info.source === 'undo'）
+      const { grid, ...shown } = info;                       //   info.grid（表そのもの）は表示から外す
+      log1.textContent = 'onAfterStructureChange: ' + JSON.stringify(shown) + '　→ ' + rowCount(g1) + ' 行';
     },
   });
   // 選んでいる行（行番号で飛び飛びに選んだ時はその行、セルを選んだ時はその範囲の行）
@@ -116,7 +117,7 @@
   const g2 = new TssGrid(document.getElementById('g2'), {
     maxRows: MAX, minRows: MIN,                               // ← 5行より増えない・2行より減らない
     headers: heads, columns: cols, data: seed(),
-    onStructureChange: () => update2(),
+    onAfterStructureChange: () => update2(),
   });
   function update2() {
     const n = rowCount(g2);

@@ -21,7 +21,7 @@
 </style>
 </head>
 <body>
-<h1>TssGrid 例: データの取り出しと流し込み <span class="pill">getRows</span> <span class="pill">getAllRows</span> <span class="pill">getRow</span> <span class="pill">setData</span> <span class="pill">onChange</span></h1>
+<h1>TssGrid 例: データの取り出しと流し込み <span class="pill">getRows</span> <span class="pill">getAllRows</span> <span class="pill">getRow</span> <span class="pill">setData</span> <span class="pill">onDataChange</span></h1>
 
 <div class="note">
 表の中身を <b>JSON（オブジェクトの配列）で取り出す</b>・<b>選んだ行だけ取り出す</b>・<b>件数を出す</b>・<b>入れ替える／空にする</b>、をまとめました。
@@ -88,11 +88,11 @@
       { data: 'amount', width: 110, type: 'number', thousands: true },   // 表示だけ 3桁区切り（値は "120000"）
     ],
     data: seed.map(r => ({ ...r })),
-    onChange: g => showCount(g),                  // ← 編集・行の追加削除・入れ替えのたびに呼ばれる（引数は表そのもの）
+    onDataChange: ({ grid: g }) => showCount(g),   // ← 値が変わるたび（編集・行の追加削除・入れ替え・並べ替え）に呼ばれる。info.grid＝その表
   });
 
   // ---------- 件数 ----------
-  // ※ onChange は表を作っている最中にも呼ばれるので、変数 grid ではなく引数の表を使う
+  // ※ 表を作っている最中（setData の初期化）にも呼ばれることがあるので、変数 grid ではなく info.grid を使う
   // 中身が全部空の行（入力用に残る空行など）は数えない
   function notEmpty(row) { return Object.values(row).some(v => v !== '' && v != null); }
   function showCount(g = grid) {

@@ -17,11 +17,14 @@ declare namespace TssRunningTotal {
     initial?: any;
     /** step が無い時、この列の数を足していく（数でない値は 0）。 */
     delta?: string | number;
-    /** 行ごとの更新。prev＝前の行までの値・row＝その行の { dataキー: 値 }。例外の時は前の値のまま。 */
-    step?: (prev: any, row: Record<string, any>, ctx: { r: number; grid: TssGrid }) => any;
+    /** 行ごとの更新。prev＝前の行までの値・ctx.values＝その行の { dataキー: 値 }（ctx.row は値の配列）。例外の時は前の値のまま（console.error に1回出す）。
+     *  0.3.0 から (prev, ctx)。ctx に無い名前（古い書き方の row.キー）を読むとエラー。 */
+    step?: (prev: any, ctx: StepCtx) => any;
     /** 全部の列が空の行は積まずに空にする（既定 true）。 */
     skipEmpty?: boolean;
   }
+
+  interface StepCtx { r: number; row: any[]; values: Record<string, any>; src: any; grid: TssGrid; }
 
   interface Controller {
     name: 'runningTotal';

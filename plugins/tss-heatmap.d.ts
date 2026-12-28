@@ -1,11 +1,11 @@
 // TssHeatmap — 値に応じたセルの背景色（ヒートマップ）。列の cellStyle に渡す。背景の棒は TssBar。
-import { CellClassCtx, StyleValue } from '../src/tssgrid';
+import { CellCtx, StyleValue } from '../src/tssgrid';
 
 export = TssHeatmap;
 export as namespace TssHeatmap;
 
 /** 列の cellStyle 関数を返す（`{ cellStyle: TssHeatmap({ min:0, max:400000 }) }`）。空・数でない値は null。 */
-declare function TssHeatmap(opts?: TssHeatmap.Options): (value: any, cell?: CellClassCtx) => StyleValue | null;
+declare function TssHeatmap(opts?: TssHeatmap.Options): (value: any, cell?: CellCtx) => StyleValue | null;
 
 declare namespace TssHeatmap {
   interface Options {

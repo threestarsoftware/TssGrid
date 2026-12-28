@@ -96,11 +96,11 @@
       { data: 'title', width: 140 },
       { data: 'st', width: 70, type: 'dropdown', options: ['未', '済'] },
       { data: 'amt', width: 100, type: 'number', thousands: true,
-        readOnly: (v, cell) => g2 && g2.getValue(cell.r, 'st') === '済',               // ← 「済」の行はロック（行ごとの判定）
+        readOnly: (v, { row }) => row[1] === '済',               // ← 「済」の行はロック（行ごとの判定）
         cellClass: (v, { row }) => row && row[1] === '済' ? 'done' : '' },
     ],
     data: [{ title: '交通費', st: '済', amt: 3200 }, { title: '会議費', st: '未', amt: 5400 }, { title: '消耗品', st: '未', amt: 1800 }],
-    onReadOnly: blocked => { msg2.textContent = '🔒 ' + blocked.length + ' セルはロックされているので変更できません'; setTimeout(() => { msg2.textContent = ''; }, 2500); },
+    onReadOnly: ({ cells }) => { msg2.textContent = '🔒 ' + cells.length + ' セルはロックされているので変更できません'; setTimeout(() => { msg2.textContent = ''; }, 2500); },
   });
   let ro = false;
   document.getElementById('b-ro').onclick = e => {

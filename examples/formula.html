@@ -67,14 +67,14 @@
       { data: 'price',    title: '単価', width: W.price,    type: 'number', align: 'right', format: yen },
       // ↓ 派生列: formula を書くだけ。自動 readOnly・自動再計算。formula はただのJSなので空ガードも自由に。
       { data: 'amount',   title: '金額', width: W.amount, type: 'number', align: 'right', format: yen,
-        formula: (row) => (row.quantity && row.price) ? row.quantity * row.price : '' },
+        formula: ({ values: v }) => (v.quantity && v.price) ? v.quantity * v.price : '' },
       { data: 'withTax',  title: '税込(10%)', width: W.withTax, type: 'number', align: 'right', format: yen,
-        formula: (row) => row.amount ? Math.round(row.amount * 1.1) : '' },   // ← 1つ前の formula 結果(amount)を参照
+        formula: ({ values: v }) => v.amount ? Math.round(v.amount * 1.1) : '' },   // ← 1つ前の formula 結果(amount)を参照
     ],
     // formula＝行の派生列 / totals＝列の集計（計算だけ）。onTotals で合計表(sumGrid)へ流す＝これが「別TssGridに表示」。
     plugins: [TssFormula.plugin(), TssTotals.plugin({
       columns: { quantity: 'sum', amount: 'sum', withTax: 'sum' },
-      onTotals: (t) => {
+      onTotals: ({ totals: t }) => {
         sumGrid.setValueRaw(0, 'quantity', t.quantity);
         sumGrid.setValueRaw(0, 'amount', t.amount);
         sumGrid.setValueRaw(0, 'withTax', t.withTax);

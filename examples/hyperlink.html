@@ -30,7 +30,7 @@
 
 <h2>モードB：値は「文字だけ」・URL/遷移はシステムが付与 <span class="pill">url オプション</span></h2>
 <div class="note">
-値に URL を埋めず、<code>url</code>（文字列 or <code>(value,ctx,row)=&gt;string</code>）でシステム側が URL を付けます。<b>入力・コピー・編集は文字だけ</b>（<code>html:true</code> でも、編集に入れば「生の値＝文字」が出る）。
+値に URL を埋めず、<code>url</code>（文字列 or <code>(value,ctx)=&gt;string</code>）でシステム側が URL を付けます。<b>入力・コピー・編集は文字だけ</b>（<code>html:true</code> でも、編集に入れば「生の値＝文字」が出る）。
 <br>安全な URL を返せば <code>&lt;a&gt;</code>、<code>null</code> なら <code>&lt;span&gt;</code>（href 無し＝<b>クリックはホストが拾って SPA 遷移</b>／下のログに表示）、<code>false</code> で素テキスト。本文は自動エスケープ、<code>attrs</code> で <code>data-id</code> 等を安全付与、<code>className</code> は<b>行ごとに出し分け</b>可（未保存行はリンクにしない）。<b>サイト内相対パス（<code>/members/9</code>）はそのまま</b>・<code>//host</code> は拒否。
 </div>
 <div class="tssgrid-host"><div id="grid2"></div></div>

@@ -25,7 +25,7 @@
 
 <div class="note">
 列に <b><code>multiline: true</code></b> を付けるだけで、その列だけ<b>セル内で改行</b>できます。編集は<b>隠しテキストエリア</b>で行うので、TssGrid の本命である<b>日本語IMEの直打ち（セルに来ていきなり変換入力・1文字目が落ちない）</b>はそのまま。表示は改行を保持（<code>white-space: pre-wrap</code>）。<br>
-<b>行の高さは固定</b>（内容で伸びません＝行高一定なので大量行・仮想スクロールでも崩れない）。<code>rowHeight</code>（または <code>rowHeights</code>）で見せる行数ぶんの高さを確保し、<b>はみ出した分はクリップ</b>されます。複数行セルの<b>右上に薄いマーク</b>が出て「ここは複数行」と分かる（<code>multilineMark:false</code> で消す／CSS変数 <code>--tg-ml-mark</code> で色替え）。<br>
+<b>行の高さは固定</b>（内容で伸びません＝行高一定なので大量行・仮想スクロールでも崩れない）。<code>rowHeight</code>（または <code>rowHeights</code>）で見せる行数ぶんの高さを確保し、<b>はみ出した分はクリップ</b>されます。複数行セルの<b>右上に薄いマーク</b>が出て「ここは複数行」と分かる（<code>multilineMark:false</code> で消す／CSS変数 <code>--tg-multiline-mark</code> で色替え）。<br>
 <b>Enter の意味は起動時に選べます</b>（同一画面で混在なし前提）。既定は<b>「Enterで確定」</b>（改行は <kbd>Alt</kbd>+<kbd>Enter</kbd>／Excel風）。<b>「Enterで改行」</b>（確定は <kbd>Ctrl</kbd>+<kbd>Enter</kbd>／メモ帳風）も選べます。下のトグルで切り替えて試せます。
 </div>
 

@@ -18,28 +18,53 @@ export interface GetRowsOptions {
   /** true で number 列→数値（空欄は null）・checkbox 列→true/false にして返す。既定 false＝入力欄と同じ文字列。 */
   typed?: boolean;
 }
-export type ChangeSource = 'edit' | 'paste' | 'fill' | 'delete' | 'undo' | 'redo';
+/** 値の変更の出どころ。'api' は setValue / setCells などプログラムから。 */
+export type ChangeSource = 'edit' | 'paste' | 'fill' | 'delete' | 'undo' | 'redo' | 'api';
 
-/** 1つの値変更（onBeforeChange / onAfterChange の配列要素）。newValue を書き換えると整形確定。 */
+/** 1つの値の変更（onBeforeChange / onAfterChange の info.changes の要素）。 */
 export interface ChangeItem {
   r: number;
   c: number;
+  /** 列の data キー（配列のデータで data を書いていない列は null）。 */
+  key: string | number | null;
   oldValue: any;
+  /** onBeforeChange でこれを書き換えると、その値で確定（整形）。 */
   newValue: any;
-  source: ChangeSource;
 }
 
+/** 値の変更の知らせ（onBeforeChange / onAfterChange）。 */
+export interface ChangeInfo extends EventInfo { changes: ChangeItem[]; source: ChangeSource; }
+/** 検証で弾いた知らせ（onInvalid）。 */
+export interface InvalidInfo extends EventInfo { rejections: Rejection[]; source: ChangeSource; }
+/** 読み取り専用で弾いた知らせ（onReadOnly）。 */
+export interface ReadOnlyInfo extends EventInfo { cells: ReadOnlyBlock[]; source: ChangeSource; }
+/** onDataChange の理由: 値の変更の出どころ、または値を変えたメソッドの名前。 */
+export type DataChangeReason = ChangeSource | 'setData' | 'appendRows' | 'setRowCount' | 'fillRows' | 'sortBy' | 'sortByCols' | 'sortRows' | 'clearSort' | 'moveRows' | StructureInfo['type'];
+export interface DataChangeInfo extends EventInfo {
+  reason: DataChangeReason;
+  /** セルの値が変わった時だけ、変わったセルの一覧（onAfterChange と同じ形）。無い時は、行の並び・数・全体が変わった（全部を見直す）。 */
+  changes?: ChangeItem[];
+}
+/** 貼り付け・コピー・切り取りの知らせ。data は2次元配列（前の知らせで書き換えると差し替え）。 */
+export interface ClipInfo extends EventInfo { data: string[][]; range: SelectionRange; }
+/** フィルの知らせ。from＝元の範囲、to＝埋める範囲。 */
+export interface AutofillInfo extends EventInfo { from: SelectionRange; to: SelectionRange; }
 /** 選択範囲。r0/c0=開始、r1/c1=終了（昇順とは限らない）。 */
 export interface SelectionRange { r0: number; c0: number; r1: number; c1: number; }
 export interface CellCoord { r: number; c: number; }
-/** cellClass/cellStyle（列版）が受け取る第2引数。row=その行の値配列, src=元レコード（object モード時・非表示フィールドも見える／配列モードは null）。
- *  src は `any`＝利用側が自分の行型（`src: MyRow`）でそのまま受けられる（`Record<string,any>|null` だと二重キャストを強いるため）。 */
-export interface CellClassCtx { r: number; c: number; row: any[]; src: any; }
+/** 設定に渡す関数の ctx（決まり: セルの関数は (値, ctx)、行・列の単位の関数は (ctx)。docs/naming.md）。
+ *  row=その行の値の配列、src=元のレコード（オブジェクトのデータの時。隠れた項目も見える／配列のデータは null）。
+ *  src は `any`＝利用側が自分の行の型（`src: MyRow`）でそのまま受けられる。 */
+export interface CellCtx { r: number; c: number; key: string | number | null; row: any[]; src: any; grid: TssGrid; }
+/** 行の単位の関数（rowClass / rowHeaderLabel / 列の options）の ctx。options では c / key も入る。 */
+export interface RowCtx { r: number; c?: number; key?: string | number | null; row: any[]; src: any; grid: TssGrid; }
 /** cellClass/cellStyle の戻り値のクラス。文字列（空白区切り可）／配列／null 等（＝クラス無し）。 */
 export type ClassValue = string | string[] | null | undefined | false;
 /** cellStyle の戻り値。CSS プロパティのオブジェクト（`{'background':'#fde','--pct':'42%'}`）か文字列（`'background:#fde;--pct:42%'`）。 */
 export type StyleValue = string | Partial<CSSStyleDeclaration> | Record<string, string> | null | undefined;
 export interface SelectionInfo { range: SelectionRange; active: CellCoord; extent: CellCoord; }
+/** すべての知らせ（on〜）の info に入る物。 */
+export interface EventInfo { grid: TssGrid; }
 
 /** 変更の追跡（trackChanges）: 変えたセル。 */
 export interface CellChangeRecord { type: 'updated' | 'added'; r: number | null; c: number; key: string | null; oldValue: any; newValue: any; }
@@ -54,15 +79,14 @@ export interface ChangedRow {
 }
 
 /** validator が弾いたセル（onInvalid / getInvalidCells）。 */
-export interface Rejection { r: number; c: number; value: any; code?: string; level?: string; message?: string; }
+export interface Rejection { r: number; c: number; key: string | number | null; value: any; code?: string; level?: string; message?: string; }
 /** 読み取り専用セルへの変更を弾いた時（onReadOnly）。 */
-export interface ReadOnlyBlock { r: number; c: number; value: any; }
+export interface ReadOnlyBlock { r: number; c: number; key: string | number | null; value: any; }
 
 /** 行/列の挿入・削除の情報（onStructureChange / onBeforeStructureChange）。type はメソッド名と同じ。'deleteRows' なら r0/r1、'deleteColumns' なら c0/c1。
- *  0.1.x の 'insertCol' / 'deleteCols' は 0.2.0 で 'insertColumn' / 'deleteColumns' になった。
  *  飛び飛びの削除（deleteRows([…]) / deleteColumns([…])・右クリック「N 行を削除」）では onBeforeStructureChange が**まとめて1回**呼ばれ、
  *  rows / cols に対象の一覧（昇順）、count に件数が入る。 */
-export interface StructureInfo { type: 'insertRow' | 'insertRows' | 'deleteRows' | 'insertColumn' | 'deleteColumns'; undo?: boolean; rows?: number[]; cols?: number[]; count?: number; [k: string]: any; }
+export interface StructureInfo { type: 'insertRow' | 'insertRows' | 'deleteRows' | 'insertColumn' | 'deleteColumns'; /** やり直し・取り消しの時だけ。 */ source?: 'undo' | 'redo'; rows?: number[]; cols?: number[]; count?: number; [k: string]: any; }
 
 /** validator の戻り値: true=OK / 文字列=エラー文 / オブジェクト=メッセージカタログ解決用。 */
 export type ValidatorResult = true | string | { code: string; params?: Record<string, any>; level?: string };
@@ -78,7 +102,7 @@ export interface ColumnDef {
   /** dropdown の選択肢。関数を渡すと**行ごとに異なる依存ドロップダウン**（例: 都道府県→市区町村）。
    *  `(r, row)=>[…]` の row はその行の値配列（`grid.data[r]`）。静的配列は全行共通（後方互換）。 */
   options?: Array<string | { value: string; label?: string }>
-    | ((r: number, row: any[]) => Array<string | { value: string; label?: string }>);
+    | ((ctx: RowCtx) => Array<string | { value: string; label?: string }>);
   /** タッチでのドロップダウンの一覧（表全体の `touchPicker` をこの列だけ上書き）。 */
   touchPicker?: 'list' | 'native';
   /** タッチでのドロップダウンの開き方（表全体の `touchDropdown` をこの列だけ上書き）。 */
@@ -103,13 +127,13 @@ export interface ColumnDef {
   align?: 'left' | 'center' | 'right';
   valign?: 'top' | 'middle' | 'bottom';
   /** 列単位の読み取り専用。関数でセル単位判定も可。 */
-  readOnly?: boolean | ((value: any, cell: CellCoord) => boolean);
+  readOnly?: boolean | ((value: any, ctx: CellCtx) => boolean);
   /** 読み取り専用のセルでピッカー▾/アイコンを消す（表全体の `hidePickerOnReadOnly` の列版）。 */
   hidePickerOnReadOnly?: boolean;
   /** 矢印（←→）・Tab・Enter の左右の移動でこの列を飛ばす（クリックでは選べる）。左に固定した見出しの列（日・曜など）に。 */
   skipNav?: boolean;
   /** 入力検証。編集/貼付/フィルの全経路に効く。 */
-  validator?: (value: any, cell: CellCoord) => ValidatorResult;
+  validator?: (value: any, ctx: CellCtx) => ValidatorResult;
   /** カスタム編集UI（薄いオブジェクト契約 or それを返す関数）。 */
   editor?: EditorDef | (() => EditorDef);
   /** `type:'date'` の列の細かさ。`'day'`（既定）＝値 `'YYYY-MM-DD'`／`'month'`＝年月・値 `'YYYY-MM'`／`'year'`＝年・値 `'YYYY'`。
@@ -121,11 +145,11 @@ export interface ColumnDef {
    *  年度は**始まりの年**で数える（2026年度＝2026年4月〜2027年3月）。 */
   fiscalStart?: number;
   /** 入力の正規化（保存値へ変換）。 */
-  parse?: (input: string, cell: CellCoord) => any;
+  parse?: (input: string, ctx: CellCtx) => any;
   /** 表示の整形（保存値→表示）。文字列 or 宣言的 CellFormat or 関数。
    *  関数は `(value, { r, c }, row)`＝第3引数 `row` はその行の値配列（`grid.data[r]`・options と同形）。
    *  html:true 併用でセル内にボタン/アイコン等の HTML を描ける（空セルでも実行される）。 */
-  format?: string | object | ((value: any, cell: CellCoord, row: any[]) => string);
+  format?: string | object | ((value: any, ctx: CellCtx) => string);
   /** true で、セルが空でも関数 `format` を呼ぶ（既定 false＝空はそのまま空）。
    *  値を持たず行から計算して見せる列（金額＝数量×単価 など）に。例 `{ readOnly:true, formatEmpty:true, format:(v,{r},row)=>… }` */
   formatEmpty?: boolean;
@@ -137,9 +161,9 @@ export interface ColumnDef {
   prefix?: string;
   /** 値/行を見てセルに付与する CSS クラス（条件付き書式）。**引数は `(value, { r, c, row, src })`**（第1引数がそのセルの値）。
    *  全部の列に効かせるなら `columnDefaults.cellClass`（同じ形）。 */
-  cellClass?: (value: any, cell: CellClassCtx) => ClassValue;
+  cellClass?: (value: any, ctx: CellCtx) => ClassValue;
   /** セル単位のインラインスタイル（連続色・データバー等）。**引数は `(value, { r, c, row, src })`**。 */
-  cellStyle?: (value: any, cell: CellClassCtx) => StyleValue;
+  cellStyle?: (value: any, ctx: CellCtx) => StyleValue;
   /** true で表示だけ生HTML（値はテキスト保存のまま）。 */
   html?: boolean;
   /** 列単位の折り返し。 */
@@ -175,7 +199,7 @@ export interface ColumnDef {
   inputBg?: boolean;
   /** TssFilter: 1つのセルに複数の値がある列（「Java, Python, Vue」）。「値を選択」の一覧を分けた値で並べ、チェックした値のどれかを含む行を残す（OR）。
    *  文字列/正規表現で分ける（分けた値の前後の空白は取る）か、`(value, row) => 配列`。部分一致・前方一致はセルの文字全体に対して。 */
-  filterSplit?: string | RegExp | ((value: any, row: any[]) => any[]);
+  filterSplit?: string | RegExp | ((value: any, ctx: CellCtx) => any[]);
   [k: string]: any;
 }
 
@@ -190,7 +214,7 @@ export interface ColumnDefaults extends ColumnDef {
  * 色のテーマ（setTheme / options.theme）。キーは CSS 変数の --tg- を取って camelCase（--tg-header-bg → headerBg）。
  * ① 元の色（下の項目）を決めれば、② 作る色（選択中・hover・アイコン・小窓）は自動で作られる。
  * headerBg / cellBg / accent を渡して文字色（headerFg / fg / accentFg）を省いた時は、背景の明るさから白か黒を選ぶ。
- * ② も1つずつ決められる（selhdrBg・selBg・headerAccent など。一覧は tssgrid.css の先頭）。'--tg-xxx' のまま書いても可。
+ * ② も1つずつ決められる（selectedHeaderBg・selectedBg・headerAccent など。一覧は tssgrid.css の先頭）。'--tg-xxx' のまま書いても可。
  */
 export interface TssTheme {
   /** 同梱テーマ等の名前（data-tg-theme の値）。色と一緒に渡すとそのテーマの上に色を重ねる。省略は 'custom'。 */
@@ -202,7 +226,7 @@ export interface TssTheme {
   /** セル罫線 */
   border?: string;
   /** 外枠 */
-  wrapBorder?: string;
+  frameBorder?: string;
   /** ヘッダ/行番号の背景 */
   headerBg?: string;
   /** ヘッダの文字 */
@@ -222,12 +246,16 @@ export interface TssTheme {
   /** ヘッダの上で点く色（並べ替えの向き） */
   headerAccent?: string;
   /** 選択中のヘッダの背景 / 文字 */
-  selhdrBg?: string;
-  selhdrFg?: string;
+  selectedHeaderBg?: string;
+  selectedHeaderFg?: string;
   /** 選択中のセルの背景 */
-  selBg?: string;
+  selectedBg?: string;
   /** ② 作る色（そのほか。意味は tssgrid.css の先頭の一覧） */
-  blurSel?: string; boxColor?: string; boxWidth?: string; cellFg?: string; colheaderBg?: string; copy?: string; danger?: string; editBg?: string; editorFg?: string; editorInvalid?: string; editorInvalidBg?: string; fillPreview?: string; filterHover?: string; filterHoverBg?: string; filterIco?: string; filterOnBg?: string; frozenEdge?: string; headerIcon?: string; iconFg?: string; invalidBg?: string; invalidSelBg?: string; menuBg?: string; menuFg?: string; menuSep?: string; mlMark?: string; muted?: string; pendingA?: string; pendingB?: string; placeholderFg?: string; popAccent?: string; popAccentFg?: string; popBg?: string; popBorder?: string; popDanger?: string; popDangerBg?: string; popFaint?: string; popFg?: string; popHolidayBg?: string; popHover?: string; popLine?: string; popMuted?: string; popPick?: string; popShadow?: string; popSoft?: string; readonlyBg?: string; readonlyFg?: string; readonlySelBg?: string; resize?: string; rowdelBg?: string; rowheadBg?: string; rowheadFg?: string; sortAccent?: string; sortDim?: string; sortHover?: string; toggleAccent?: string; toggleBorder?: string; toggleFg?: string; toggleHover?: string; wrapBg?: string;
+  boxColor?: string; boxWidth?: string; cellFg?: string; colHeaderBg?: string; copyBoxColor?: string; crosshairColBg?: string; crosshairRowBg?: string; danger?: string; disabledFg?: string; editBg?: string; editFg?: string; editInvalid?: string; editInvalidBg?: string; fillPreviewColor?: string; filterHoverBg?: string; filterHoverFg?: string; filterIcon?: string; filteredBg?: string; frameBg?: string; frozenEdgeColor?: string; headerIcon?: string; iconFg?: string; inputBg?: string; invalidBg?: string; invalidSelectedBg?: string; loadingBg?: string; loadingShine?: string; menuBg?: string; menuFg?: string; menuSeparator?: string; multilineMark?: string; placeholderFg?: string; readonlyBg?: string; readonlyFg?: string; readonlySelectedBg?: string; resizeGuideColor?: string; rowDeleteBg?: string; rowHeaderBg?: string; rowHeaderFg?: string; sortAccent?: string; sortDim?: string; sortHoverFg?: string; sortOff?: string; toggleAccent?: string; toggleBorder?: string; toggleFg?: string; toggleHoverBg?: string;
+  /** 表の外に開く小窓の共通の色（カレンダー・プルダウン・フィルタ等） */
+  popupAccent?: string; popupAccentFg?: string; popupBg?: string; popupBorder?: string; popupButtonBg?: string; popupDanger?: string; popupDangerBg?: string; popupEditAccent?: string; popupFaintFg?: string; popupFg?: string; popupHolidayBg?: string; popupHoverBg?: string; popupLine?: string; popupSaturdayFg?: string; popupSecondaryFg?: string; popupShadow?: string;
+  /** 小窓ごとの色（そのプラグインの小窓だけ変えたい時） */
+  calendarAccent?: string; calendarAccentFg?: string; calendarBg?: string; calendarBorder?: string; calendarFaintFg?: string; calendarFg?: string; calendarFont?: string; calendarHolidayBg?: string; calendarHoverBg?: string; calendarRadius?: string; calendarSaturdayFg?: string; calendarSundayFg?: string; calendarWeekdayFg?: string; datetimeAccent?: string; datetimeAccentFg?: string; datetimeBg?: string; datetimeBorder?: string; datetimeDanger?: string; datetimeFg?: string; datetimeFont?: string; datetimeHoverBg?: string; datetimeRadius?: string; datetimeSecondaryFg?: string; timeAccent?: string; timeAccentFg?: string; timeBg?: string; timeBorder?: string; timeFg?: string; timeFont?: string; timeHoverBg?: string; timeRadius?: string; autocompleteAccent?: string; autocompleteBorder?: string; autocompleteHoverBg?: string; autocompleteInputBorder?: string; commentAccent?: string; commentBg?: string; commentBorder?: string; commentBubbleBg?: string; commentBubbleBorder?: string; commentBubbleFg?: string; commentButtonBg?: string; commentDanger?: string; commentDangerBg?: string; commentFg?: string; commentHoverBg?: string; commentMark?: string;
   /** CSS 変数の名前のまま */
   [cssVar: `--tg-${string}`]: string | undefined;
 }
@@ -253,7 +281,7 @@ export interface TssGridOptions {
   pickMoves?: boolean;
   initialCell?: [number, number] | { r: number; c: number | string };
   /** 入力フロー制御。Enter/Tab の移動先を上書き（null で既定方向）。入力セルだけ巡回できる。 */
-  nextCell?: (a: { r: number; c: number; key: string; shift: boolean }) => { r: number; c: number } | null;
+  nextCell?: (info: { r: number; c: number; key: string | number | null; /** 押したキー（DOM の event.key と同じ）。 */ by: 'Enter' | 'Tab'; shift: boolean; grid: TssGrid }) => { r: number; c: number } | null;
   columns?: ColumnDef[];
   /** 全列の既定。ここに書いた列の設定は全部の列に効く（列に同じ設定があれば列が勝つ）。data・title・hidden は列ごとの物なので効かない。
    *  例: 全セルの条件付き書式 `columnDefaults: { cellClass: (v, { r, c }) => c === 0 ? 'lbl' : '' }`（引数は列の cellClass と同じ）。
@@ -262,7 +290,7 @@ export interface TssGridOptions {
   columnDefaults?: ColumnDefaults;
   /** 行ごとに `<tr>` へ付与する CSS クラス（**行に色を付けるならこれ**）。`(r, row, src)` で呼ばれ、文字列/配列を返す。
    *  編集でセルが再描画されると即追従。CSS は `.tssgrid tr.クラス > td { … }` のように行単位で当てる。 */
-  rowClass?: (r: number, row: any[], src: any) => ClassValue;
+  rowClass?: (ctx: RowCtx) => ClassValue;
   /** 検証NG時。'revert'=元に戻す / 'keep'=赤く警告して残す。 */
   invalidMode?: 'revert' | 'keep';
   invalidTitle?: boolean;
@@ -291,8 +319,6 @@ export interface TssGridOptions {
   /** false で選択カーソルを非表示（表示専用グリッド向け・内部選択は保持）。 */
   cursor?: boolean;
   stretchH?: 'none' | 'last' | 'all';
-  /** 実際に描く列幅が変わった時（ドラッグ・setColWidth・stretchH・flex の伸び縮み・列の表示切替・行番号の列が桁で広がった時）。widths は列ごと（隠し列は 0）。 */
-  onColumnWidthsChange?: (widths: number[]) => void;
   /** 変えたセルを覚える（既定 false）。最後に commitChanges / setData した時の値と比べる＝Undo・同じ値に戻したら印が消える。
    *  印＝セルに tg-changed（左上の小さな三角）・行に tg-row-changed（左端の線）。色は CSS 変数 --tg-changed。 */
   trackChanges?: boolean;
@@ -302,7 +328,7 @@ export interface TssGridOptions {
   /** 行番号列の幅(px)。指定しない時は自動（4桁まで 40・5桁から番号の桁に合わせて広がり、行が増えて桁が上がっても追従）。指定するとその幅に固定。 */
   rowHeaderWidth?: number;
   /** 行ヘッダの表示内容。未指定=行番号(r+1) / false=数字なし(空) / (r)=>文字列=カスタム表示。 */
-  rowHeaderLabel?: false | ((r: number) => string | number);
+  rowHeaderLabel?: false | ((ctx: RowCtx) => string | number);
   /** 行のドラッグ並べ替え。true=行ヘッダーセルの ⠿ アイコンを掴んで移動 / 'header'=行ヘッダーセル全体が移動ハンドル（クリック=選択／ドラッグ=移動）。 */
   rowReorder?: boolean | 'header';
   /** 行ヘッダーの ⠿ マークの位置。'before'=番号の前（既定）/ 'after'=番号の後 / false=マークを出さない。 */
@@ -325,7 +351,7 @@ export interface TssGridOptions {
   ellipsis?: boolean;
   /** multiline 列の Enter 挙動。'commit'(既定・Excel風): Enter=確定 / Alt+Enter=改行。'newline'(メモ帳風): Enter=改行 / Ctrl+Enter=確定。 */
   multilineEnter?: 'commit' | 'newline';
-  /** multiline セル右上の「複数行」ヒント表示（既定 true）。色は CSS 変数 --tg-ml-mark。false で非表示。 */
+  /** multiline セル右上の「複数行」ヒント表示（既定 true）。色は CSS 変数 --tg-multiline-mark。false で非表示。 */
   multilineMark?: boolean;
   /** multiline 編集時に伸びる箱の最大行数（既定 10）。超えた分はボックス内スクロール。ビューポート/wrap を超える時はそちらが優先。 */
   multilineEditMaxLines?: number;
@@ -334,7 +360,7 @@ export interface TssGridOptions {
   /** この表だけの色のテーマ。同梱テーマの名前（themes/tss-theme-xxx.css を読み込んでおく）か色の指定。ページ全体は TssGrid.setTheme。 */
   theme?: string | TssTheme;
   /** カーソル（active）の行と列に薄い背景（長い表で今の行・列を見失わない）。true＝行と列／'row'＝行だけ／'col'＝列だけ（既定 false）。
-   *  行の <tr> に tg-cross-row、列のセルに tg-cross-col。色は CSS 変数 --tg-cross-row-bg / --tg-cross-col-bg（既定はごく薄い青・テーマ時はアクセント色から）。
+   *  行の <tr> に tg-crosshair-row、列のセルに tg-crosshair-col。色は CSS 変数 --tg-crosshair-row-bg / --tg-crosshair-col-bg（既定はごく薄い青・テーマ時はアクセント色から）。
    *  範囲選択中も active の行・列だけ。cellClass・rowClass・読み取り専用・選択・検証NG の色より下（そちらが見える）。編集中も付けたまま。 */
   crosshair?: boolean | 'row' | 'col';
   /** false でフィル完全OFF。詳細指定も可。 */
@@ -360,10 +386,6 @@ export interface TssGridOptions {
   hidePickerOnReadOnly?: boolean;
   /** Tab/Enter の送りで読み取り専用セルを飛ばす（伝票入力向け＝編集する所だけ移動）。既定 false。 */
   navSkipReadOnly?: boolean;
-  /** 行の移動の確定後（from=元の先頭行, to=新しい先頭行, count=行数）。Undo/Redo で戻した・やり直した時も呼ぶ。 */
-  onAfterRowMove?: (from: number, to: number, count: number) => void;
-  /** 非破壊フィルタ（filter / clearFilter）の適用・解除の後。count=見えている行数, total=全行数, cleared=解除した時 true。 */
-  onFilter?: (info: { count: number; total: number; cleared?: boolean }) => void;
   autoColumnSize?: boolean | number;
   copyPaste?: boolean;
   /** 共有エディタへのブラウザ自動入力（Chrome の「ポイントカード/住所/支払い」等）を強めに抑止する。既定 false。
@@ -407,39 +429,59 @@ export interface TssGridOptions {
   plugins?: TssGridPlugin[];
 
   // ---- イベント / コールバック -------------------------------------------
-  /** 確定の直前。検証・自動整形。false で全取消、change.newValue 書換で整形。 */
-  onBeforeChange?: (changes: ChangeItem[], source: ChangeSource) => boolean | void;
-  /** 確定の直後（undo/redo 含む）。保存・再計算に。 */
-  onAfterChange?: (changes: ChangeItem[], source: ChangeSource) => void;
-  onEditStart?: (info: { r: number; c: number; value: any }) => void;
-  onEditEnd?: (info: { r: number; c: number; oldValue: any; newValue: any; canceled: boolean }) => void;
-  onSelectionChange?: (info: SelectionInfo) => void;
-  onBeforeSelectionChange?: (info: SelectionInfo) => boolean | void;
-  onBeforePaste?: (data: string[][]) => boolean | string[][] | void;
-  onAfterPaste?: (data: string[][], info: { range: SelectionRange }) => void;
-  onBeforeCopy?: (data: string[][], info: { range: SelectionRange }) => boolean | string[][] | void;
-  onBeforeCut?: (data: string[][], info: { range: SelectionRange }) => boolean | string[][] | void;
-  onAfterCopy?: (data: string[][], info: { range: SelectionRange; cut: boolean }) => void;
-  onBeforeStructureChange?: (info: StructureInfo) => boolean | void;
-  onStructureChange?: (info: StructureInfo) => void;
-  /** 遅延ロード(push): 描画窓が変わった時に呼ぶ (start,end)。未取得(PENDING)行を fillRows で埋めるトリガ。
-   *  @experimental */
-  onViewportChange?: (start: number, end: number) => void;
-  /** 遅延ロード(push): dataComplete=false で sort/filter 要求が来た時に呼ぶ。エンジンはローカル計算せず、これで通知＋パージ＝プラグインがサーバ側で並替/絞込して setRowCount+fillRows し直す。
-   *  @experimental */
-  onSortFilterChange?: (state: { type: 'sort' | 'filter'; sort?: any; filter?: any }) => void;
-  onBeforeAutofill?: (src: SelectionRange, target: SelectionRange) => boolean | void;
-  onAfterAutofill?: (src: SelectionRange, target: SelectionRange) => void;
-  onBeforeKeyDown?: (e: KeyboardEvent) => boolean | void;
-  onHeaderClick?: (c: number, e: MouseEvent) => boolean | void;
-  /** 各列ヘッダ th の生成後に呼ぶ（再描画毎に自動で再実行）。ソートアイコン等の要素差し込み用。 */
-  onHeaderRender?: (th: HTMLTableCellElement, c: number) => void;
-  onInvalid?: (rejections: Rejection[], source: ChangeSource) => void;
+  // 決まり（docs/naming.md）: 引数は info 1つ（info.grid 入り）／取り消せる「前」は onBeforeX で false を返す・中身は info を書き換える／
+  // 対は onBeforeX・onAfterX、対の無い物は onX。grid.on('afterChange', fn) でも付けられる（戻り値を呼ぶと外れる）。
+  /** 確定の直前。false で全部取り消し、info.changes[i].newValue を書き換えると整形。undo / redo では呼ばない。 */
+  onBeforeChange?: (info: ChangeInfo) => boolean | void;
+  /** 確定の直後（undo / redo も）。保存・再計算に。 */
+  onAfterChange?: (info: ChangeInfo) => void;
+  /** 検証で弾いた時。 */
+  onInvalid?: (info: InvalidInfo) => void;
   /** 読み取り専用セルを変えようとした時（値は変わらない・知らせだけ）。貼り付け/Delete/フィルに加え、
    *  打鍵（value＝打った文字）・F2・ダブルクリック・チェックのトグルでも source:'edit' で呼ばれる。クリックで選んだだけでは呼ばれない。 */
-  onReadOnly?: (blocked: ReadOnlyBlock[], source: ChangeSource) => void;
-  onChange?: (grid: TssGrid) => void;
-  onPasteOverflow?: (info: { anchor: CellCoord; height: number; width: number; rows: number; cols: number; overRows: number; overCols: number }) => void;
+  onReadOnly?: (info: ReadOnlyInfo) => void;
+  /** 値が変わった時（どの経路でも。描き直しだけでは呼ばない）。変更があったかの印・保存ボタンの有効化などに。 */
+  onDataChange?: (info: DataChangeInfo) => void;
+  onEditStart?: (info: EventInfo & { r: number; c: number; key: string | number | null; value: any }) => void;
+  onEditEnd?: (info: EventInfo & { r: number; c: number; key: string | number | null; oldValue: any; newValue: any; canceled: boolean }) => void;
+  /** false で選択を変えない。 */
+  onBeforeSelectionChange?: (info: SelectionInfo & EventInfo) => boolean | void;
+  onAfterSelectionChange?: (info: SelectionInfo & EventInfo) => void;
+  /** false で取り消し。info.data を書き換えると差し替え。 */
+  onBeforePaste?: (info: ClipInfo) => boolean | void;
+  onAfterPaste?: (info: ClipInfo) => void;
+  /** 範囲を超える貼り付けを止めた時（pasteOverflow:'error'）。 */
+  onPasteOverflow?: (info: EventInfo & { anchor: CellCoord; height: number; width: number; rows: number; cols: number; overRows: number; overCols: number }) => void;
+  /** false で取り消し。info.data を書き換えると差し替え。 */
+  onBeforeCopy?: (info: ClipInfo) => boolean | void;
+  onAfterCopy?: (info: ClipInfo) => void;
+  /** false で取り消し。info.data を書き換えると差し替え。 */
+  onBeforeCut?: (info: ClipInfo) => boolean | void;
+  onAfterCut?: (info: ClipInfo) => void;
+  /** 行・列の挿入/削除の前。false で取り消し。 */
+  onBeforeStructureChange?: (info: StructureInfo & EventInfo) => boolean | void;
+  onAfterStructureChange?: (info: StructureInfo & EventInfo) => void;
+  /** 行の移動の確定後（from=元の先頭行, to=新しい先頭行, count=行数）。Undo/Redo で戻した・やり直した時も呼ぶ（info.source = 'undo' / 'redo'）。 */
+  onRowMove?: (info: EventInfo & { from: number; to: number; count: number; source?: 'undo' | 'redo' }) => void;
+  /** フィルの前。from＝元の範囲、to＝埋める範囲。false で取り消し。 */
+  onBeforeAutofill?: (info: AutofillInfo) => boolean | void;
+  onAfterAutofill?: (info: AutofillInfo) => void;
+  /** キーを押した時（表が処理する前）。false か info.event.preventDefault() で表の既定の動きをしない。 */
+  onBeforeKeyDown?: (info: EventInfo & { event: KeyboardEvent }) => boolean | void;
+  /** 列の見出しをクリックした時（列を選ぶ前）。false で列を選ばない（自前の並べ替え UI など）。 */
+  onBeforeHeaderClick?: (info: EventInfo & { c: number; key: string | number | null; event: MouseEvent }) => boolean | void;
+  /** 各列の見出し th を作った後（描き直すたびに呼ぶ）。並べ替えのアイコン等の要素を差し込む用。 */
+  onHeaderRender?: (info: EventInfo & { th: HTMLTableCellElement; c: number; key: string | number | null }) => void;
+  /** 実際に描く列幅が変わった時（ドラッグ・setColumnWidth・stretchH・flex の伸び縮み・列の表示切替・行番号の列が桁で広がった時）。widths は列ごと（隠し列は 0）。 */
+  onColumnWidthsChange?: (info: EventInfo & { widths: number[] }) => void;
+  /** 非破壊フィルタ（filter / clearFilter）の適用・解除の後。count=見えている行数, total=全行数, cleared=解除した時 true。 */
+  onFilter?: (info: EventInfo & { count: number; total: number; cleared?: boolean }) => void;
+  /** 遅延ロード(push): 描画窓が変わった時。未取得(PENDING)行を fillRows で埋めるきっかけ。
+   *  @experimental */
+  onViewportChange?: (info: EventInfo & { start: number; end: number }) => void;
+  /** 遅延ロード(push): dataComplete=false で sort/filter の要求が来た時。エンジンはローカル計算せず、これで知らせ＋パージ＝プラグインがサーバ側で並べ替え/絞り込みして setRowCount+fillRows し直す。
+   *  @experimental */
+  onSortFilterChange?: (info: EventInfo & { type: 'sort' | 'filter'; sort?: any; filter?: any }) => void;
   // ※ 任意キーの受け皿（[k: string]: any）は持たない＝オプション名の書き間違い（maxRowz 等）を型エラーで気づけるように。
   //   本体が読むオプションはすべてここに宣言済み（列ごとの拡張キーは ColumnDef 側で受ける＝プラグインが列に設定を足すため）。
 }
@@ -456,7 +498,7 @@ export interface Shortcut {
   /** 効く場面。'grid'＝セルを選んでいる時／'editor'＝編集中／'all'（既定）＝両方。 */
   context?: 'all' | 'grid' | 'editor';
   /** 押された時。true を返すと表の既定の動きも続けて行う（既定は止める）。 */
-  handler: (e: KeyboardEvent, info: { grid: TssGrid; context: 'grid' | 'editor' }) => boolean | void;
+  handler: (info: { event: KeyboardEvent; context: 'grid' | 'editor'; grid: TssGrid }) => boolean | void;
 }
 
 export interface CsvOptions {
@@ -505,15 +547,16 @@ export interface EditorDef {
   [k: string]: any;
 }
 
-/** 右クリックの対象種別。カスタムメニュー項目の name/disabled/hidden の第2引数、callback の {ctx} で受け取る。 */
-export interface MenuContext { on: 'col' | 'row' | 'cell' | 'corner'; r: number; c: number; }
+/** 右クリックメニューの項目の関数（name / disabled / hidden / callback）が受け取る info。
+ *  item＝その項目の key、on＝右クリックした所、key＝その列の data キー。 */
+export interface MenuInfo { item: string | null; range: SelectionRange; on: 'col' | 'row' | 'cell' | 'corner'; r: number | null; c: number | null; key: string | number | null; grid: TssGrid; }
 
-/** 右クリックメニューのカスタム項目。name/disabled/hidden は関数なら (range, ctx) で呼ばれる。 */
+/** 右クリックメニューのカスタム項目。name / disabled / hidden / callback は関数なら (info) で呼ばれる。 */
 export interface MenuItem {
-  name?: string | ((range: SelectionRange, ctx: MenuContext) => string);
-  callback?: (arg: { range: SelectionRange; key?: string; ctx: MenuContext }) => void;
-  disabled?: boolean | ((range: SelectionRange, ctx: MenuContext) => boolean);
-  hidden?: boolean | ((range: SelectionRange, ctx: MenuContext) => boolean);
+  name?: string | ((info: MenuInfo) => string);
+  callback?: (info: MenuInfo) => void;
+  disabled?: boolean | ((info: MenuInfo) => boolean);
+  hidden?: boolean | ((info: MenuInfo) => boolean);
   danger?: boolean; separator?: boolean; key?: string; submenu?: Array<string | MenuItem>;
   /** アイコン。SVG の文字列（'<svg …>'・色は currentColor 推奨）か、絵文字などの1文字。省くと key が組込キーならその絵・無ければ空き。 */
   icon?: string;
@@ -603,6 +646,7 @@ export declare class TssGrid {
    * buildTable 全再描画をせず、スクロール位置・アクティブセル・フォーカス・選択・編集中のエディタと値を保ち、履歴にも積まない。
    * 「先頭ページを描く→残りを idle で appendRows」して first-paint を早める土台（既存の setData/insertRows 経路は不変）。
    * rows は現在のデータと同形（オブジェクトモードはオブジェクト配列／配列モードは行配列）。
+   * 0件の表の仮の空の行は、読み込んだ行に置き換わる。「行を足す」ボタンには insertRow(grid.rowCount - 1, 'below')（Undo でき、0件の表でも1行増える）。
    * @experimental
    */
   appendRows(rows: any[][] | Record<string, any>[], opts?: { keepScroll?: boolean; noHistory?: boolean }): void;
@@ -626,7 +670,9 @@ export declare class TssGrid {
   /** 履歴に積まず・検証も通さず直接書き込み（計算列など派生値用。readOnly 貫通）。 */
   setValueRaw(r: number, cOrKey: number | string, val: any): void;
   /** 複数セルをまとめて書き込み、1 undo にする。`c` は列 index か data キー。値コピー→再計算等の batch 書き込みに。 */
-  setCells(cells: { r: number; c: number | string; value: any }[]): void;
+  /** 複数のセルをまとめて書く（1回の Undo）。知らせは source 'api'（on() で付けた物にも届く）。opts.force=true で読み取り専用のセルも書く。
+   *  値が変わったのなら、知らせだけを外から流すのでなく、これで書く＝知らせと実際の値が食い違わない。 */
+  setCells(cells: { r: number; c: number | string; value: any }[], opts?: { force?: boolean }): void;
   /** アクティブセルを編集モードにする（低レベル）。`value` 指定でその値から開始、`caretEnd` でキャレット末尾。読取専用は無視。 */
   startEdit(value?: any, caretEnd?: boolean): void;
   /** アクティブセルを左上に、2次元配列を貼り付け（はみ出しは pasteOverflow ポリシー・1 undo）。 */
@@ -642,14 +688,23 @@ export declare class TssGrid {
   /** 並べ替え解除（入力順に戻す）。 */
   clearSort(): void;
   isSorted(): boolean;
-  /** 非破壊フィルタ。pred(row, masterIndex, src)=>boolean、または { col: 値|fn }。
+  /** 今の並べ替え（先頭が第1キー）。並べ替えていない時と `sortRows`（比べ方を渡した並べ替え）の時は `[]`。Undo / Redo で行の順番と一緒に戻る。
+   *  自前の ▲▼ は `onHeaderRender` の中でこれを読む（自分で状態を持つと Undo とずれる）。 */
+  getSortState(): { col: number; key: string | null; dir: 'asc' | 'desc' }[];
+  /** 非破壊フィルタ。pred(ctx)=>boolean（ctx = { row, index〔全部の行の中の番号〕, src, grid }）、または { 列: 値 | (値, ctx)=>boolean }。
    *  minSpareRows の末尾の空の入力行は条件に関係なく残る（絞り込んだまま打てる・打てば次の空の行が足される・打った行／貼って増えた行はその場では消さない）。 */
-  filter(pred: ((row: any[], masterIndex: number, src: any) => boolean) | Record<string, any>): void;
+  filter(pred: ((ctx: { row: any[]; index: number; src: any; grid: TssGrid }) => boolean) | Record<string, any>): void;
   /** フィルタ解除（フィルタ中に編集/追加した行も含め全部戻る）。 */
   clearFilter(): void;
   isFiltered(): boolean;
   /** フィルタ中でも全行（マスタ）を取得（`{ typed: true }` は getRows と同じ）。 */
   getAllRows(opts?: GetRowsOptions): Record<string, any>[];
+  /** 行 r の元のレコード（オブジェクトの data の時。関数の `ctx.src` と同じ物）。配列の data の表では `null`、範囲の外と読み込み中の行は `undefined`。
+   *  渡すのはその物。列に出していない値（行の番号やサーバの版など）は書き換えてよく、`getRows` の出力にも残る。列に出している値は `setValue` で書く。 */
+  getSourceRow(r: number): Record<string, any> | null | undefined;
+  /** 中でした変更を Undo の1段にまとめ、描くのも最後に1回にする。`fn` の戻り値を返す。知らせ（`onAfterChange` など）は中の操作ごとに出る。
+   *  中で履歴が消える操作（`filter`・`setData` など）をすると、それより前の変更は戻せない。 */
+  batch<T>(fn: () => T): T;
 
   // ---- 選択 / カーソル ----------------------------------------------------
   /** カーソルを (r, c) へ。c は列番号か data キー。 */
@@ -765,6 +820,9 @@ export declare class TssGrid {
   removeShortcut(name: string): void;
   /** プラグインを付ける（作った後でも可）。戻り値はプラグインのコントローラ。その destroy() を呼ぶと、表の一覧からも外れる（getPlugin が返さなくなる）。 */
   usePlugin(plugin: TssGridPlugin, opts?: any): any;
+  /** 知らせを付ける（何本でも）。名前は on を取った形（'afterChange' など）。戻り値の関数を呼ぶと外れる。
+   *  オプションの onAfterChange などと同じ info を受け取り、オプション・代入の物より先に呼ばれる（利用者の物はプラグインが計算し直した後の値を見る）。「前」の知らせは全部呼び、どれか1つでも false なら取り消し。 */
+  on<N extends TssGridEventName>(name: N, fn: TssGridEventHandler<N>): () => void;
   /** プラグインを名前で登録（plugins: ['名前'] / usePlugin('名前') で使える）。 */
   static registerPlugin(name: string, factory: TssGridPlugin): void;
   /** この表の色のテーマを変える（null で外す）。テーマを付けると選択中・hover・アイコン・小窓の色が元の色から自動になる。 */
@@ -785,7 +843,7 @@ export declare class TssGrid {
   cellEl(r: number, c: number): HTMLTableCellElement | null;
   /** 表の外側の要素（.tssgrid・低レベル）。 */
   readonly root: HTMLElement;
-  /** スクロールする枠（.tg-wrap・低レベル）。 */
+  /** スクロールする枠（.tg-frame・低レベル）。 */
   readonly wrap: HTMLElement;
   /** 表そのもの（table.tg-table・低レベル）。 */
   readonly table: HTMLTableElement;
@@ -814,6 +872,9 @@ export declare class TssGrid {
 /** new したあとに代入して差し替えられるコールバック（`grid.onAfterChange = …`）。オプションの on〜 と同じ形。 */
 export type TssGridCallbacks = { [K in keyof TssGridOptions as K extends `on${string}` ? K : never]: TssGridOptions[K] | null };
 export interface TssGrid extends TssGridCallbacks {}
+/** grid.on(name, fn) の名前（on を取った形: 'afterChange' など）。 */
+export type TssGridEventName = { [K in keyof TssGridCallbacks]-?: K extends `on${infer N}` ? Uncapitalize<N> : never }[keyof TssGridCallbacks];
+export type TssGridEventHandler<N extends TssGridEventName> = NonNullable<TssGridCallbacks[`on${Capitalize<N>}` & keyof TssGridCallbacks]>;
 
 // グローバル（<script> 読み込み時の window.TssGrid / window.HistoryManager）にも型を付ける。
 declare global {

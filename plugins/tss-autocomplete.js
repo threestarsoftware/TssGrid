@@ -22,6 +22,8 @@
  */
 (function (root) {
   'use strict';
+  // 古い書き方などの [TssGrid] のエラーは、投げる前に Console にも出す（呼ぶ側の try/catch に捨てられても気づけるように）。本体の TssGrid._loud と同じ
+  function _tgLoud(msg) { var G = typeof TssGrid !== 'undefined' ? TssGrid : null; if (G && G._loud) return G._loud(msg); try { console.error(msg); } catch (_) {} return new Error(msg); }
   // ---- 小窓の置き場所と色（tss-calendar / time / datetime / cascade / combo / autocomplete で同じ中身。直す時は全部。tssTheme は filter / comment にも）----
   // anchor の下（入らなければ上・どちらにも入らなければ広いほう）。見えている範囲（visualViewport＝スマホのキーボードを
   // 除いた所）に収め、ページ/表のスクロール・画面の向き・キーボードの出入り・小窓の大きさの変化に付いていく。
@@ -73,7 +75,7 @@
   }
   // 小窓（body の直下に出す）に、開いた欄の色を写す。表やその親に付けた色・テーマ（data-tg-theme）は body の小窓には
   // 届かないため（html に付けたページ全体のテーマはそのまま届く）。写すのは tssgrid.css の ① 元の色だけ＝② は小窓の側で作る。
-  var TSS_THEME_VARS = ['--tg-cell-bg', '--tg-fg', '--tg-border', '--tg-wrap-border', '--tg-header-bg', '--tg-header-fg', '--tg-accent', '--tg-accent-fg', '--tg-edit-accent', '--tg-invalid-fg'];
+  var TSS_THEME_VARS = ['--tg-cell-bg', '--tg-fg', '--tg-border', '--tg-frame-border', '--tg-header-bg', '--tg-header-fg', '--tg-accent', '--tg-accent-fg', '--tg-edit-accent', '--tg-invalid-fg'];
   function tssTheme(pop, el) {
     if (!pop || !pop.style) return;
     if (pop._tssThemed) { pop.removeAttribute('data-tg-theme'); for (var j = 0; j < TSS_THEME_VARS.length; j++) pop.style.removeProperty(TSS_THEME_VARS[j]); pop._tssThemed = false; }
@@ -103,33 +105,51 @@
     var getSource = typeof opts.source === 'function' ? opts.source : function () { return opts.source || []; };
     var strict = !!opts.strict;
     var minChars = opts.minChars || 0;
-    if (opts.max != null) throw new Error('[TssGrid] TssAutocomplete の max は 0.2.0 で limit に変わりました（候補の最大件数）');
+    if (opts.max != null) throw _tgLoud('[TssGrid] TssAutocomplete の max は 0.2.0 で limit に変わりました（候補の最大件数）');
     var max = opts.limit || 20;
-    var matcher = (typeof opts.match === 'function') ? opts.match
-      : (opts.match === 'startsWith' ? function (it, q) { return norm(it).indexOf(q) === 0; }
-        : function (it, q) { return norm(it).indexOf(q) >= 0; });
+    // 照合: 'includes' / 'startsWith' / 関数 (item, ctx)。0.3.0 から ctx.query（以前は (item, query)＝2つ目が文字だった）。
+    // ctx を文字として使うとエラー（古い (item, q) => item.includes(q) を黙って「候補なし」にしない）
+    var userMatch = (typeof opts.match === 'function') ? opts.match : null;
+    var builtin = opts.match === 'startsWith' ? function (it, q) { return norm(it).indexOf(q) === 0; } : function (it, q) { return norm(it).indexOf(q) >= 0; };
 
     var pop, input, list, items = [], hi = -1, composing = false, ref = null, done = false, outside = null, unbindComp = null;
 
+    // source / match に渡す ctx（決まりの形 { r, c, key, row, src, grid }。row は値の配列）
+    function cellCtx() {
+      var e = ref ? ref.ctx : null, g = e && e.grid;
+      if (!g || e.r == null) return { r: null, c: null, key: null, row: null, src: null, grid: g || null };
+      var k = g.getColumnDef(e.c).data;
+      return { r: e.r, c: e.c, key: k == null ? null : k, row: g.data[e.r], src: g._src ? g._src[e.r] : null, grid: g };
+    }
+    function matchCtx(base, q) {
+      var o = Object.assign({ query: q }, base);
+      return new Proxy(o, { get: function (t, k) {
+        if (k === Symbol.toPrimitive) return function () { throw _tgLoud('[TssGrid] TssAutocomplete の match は 0.3.0 から (item, ctx) です（打った文字は ctx.query）'); };
+        return t[k];
+      } });
+    }
     function filter(q) {
-      var ctx = ref ? ref.ctx : {};
-      var src = getSource(q, { row: grid_row(ctx), r: ctx.r, c: ctx.c, grid: ctx.grid }) || [];
-      var nq = norm(q);
+      var base = cellCtx();
+      var src = getSource(q, base) || [];
+      var nq = norm(q), mc = userMatch ? matchCtx(base, q) : null;
       var out = [];
       for (var i = 0; i < src.length && out.length < max; i++) {
         if (nq.length < minChars) { out.push(src[i]); continue; }
-        if (nq === '' || matcher(src[i], nq)) out.push(src[i]);
+        if (nq === '') { out.push(src[i]); continue; }
+        var hit;
+        if (userMatch) { try { hit = userMatch(src[i], mc); } catch (e) { if (root.TssGrid && root.TssGrid._fnError) root.TssGrid._fnError('TssAutocomplete match', userMatch, e); hit = false; } }
+        else hit = builtin(src[i], nq);
+        if (hit) out.push(src[i]);
       }
       return out;
     }
-    function grid_row(ctx) { try { return ctx.grid.getRow(ctx.r); } catch (e) { return null; } }
 
     function render() {
       var q = input.value;
       items = filter(q);
       hi = items.length ? 0 : -1;
       list.innerHTML = items.map(function (it, i) {
-        return '<div class="tg-ac-item' + (i === hi ? ' tg-hi' : '') + '" data-i="' + i + '">' + esc(it) + '</div>';
+        return '<div class="tg-autocomplete-item' + (i === hi ? ' tg-active' : '') + '" data-i="' + i + '">' + esc(it) + '</div>';
       }).join('');
       list.style.display = items.length ? 'block' : 'none';
     }
@@ -137,8 +157,8 @@
     function moveHi(d) {
       if (!items.length) return;
       hi = (hi + d + items.length) % items.length;
-      var els = list.querySelectorAll('.tg-ac-item');
-      for (var i = 0; i < els.length; i++) els[i].className = 'tg-ac-item' + (i === hi ? ' tg-hi' : '');
+      var els = list.querySelectorAll('.tg-autocomplete-item');
+      for (var i = 0; i < els.length; i++) els[i].className = 'tg-autocomplete-item' + (i === hi ? ' tg-active' : '');
       if (els[hi]) els[hi].scrollIntoView({ block: 'nearest' });
     }
     function chosenValue() {
@@ -164,11 +184,11 @@
     function show(anchor, value, ctx) {
       teardown();   // 既に開いていれば先に片付ける（open-while-open の取り残し防止・tss-calendar と同方針）
       done = false; ref = { ctx: ctx };
-      pop = document.createElement('div'); pop.className = 'tg-ac' + (opts.className ? ' ' + opts.className : ''); pop.tabIndex = -1;
+      pop = document.createElement('div'); pop.className = 'tg-autocomplete' + (opts.className ? ' ' + opts.className : ''); pop.tabIndex = -1;
       // inline は候補リストだけ（自前 input を作らない＝打鍵/IME は本体の共有 input のまま）
-      pop.innerHTML = (inline ? '' : '<input class="tg-ac-input" type="text">') + '<div class="tg-ac-list"></div>';
+      pop.innerHTML = (inline ? '' : '<input class="tg-autocomplete-input" type="text">') + '<div class="tg-autocomplete-list"></div>';
       document.body.appendChild(pop);
-      list = pop.querySelector('.tg-ac-list');
+      list = pop.querySelector('.tg-autocomplete-list');
       if (inline) {
         input = ctx.input;                    // ★ 打鍵/IME が入る本体の共有 input をそのまま参照（値は本体が持つ）
         // 変換中は候補を更新しない（classic と同じ挙動）。確定後に更新。
@@ -177,14 +197,14 @@
         input.addEventListener('compositionend', ce);
         unbindComp = function () { input.removeEventListener('compositionstart', cs); input.removeEventListener('compositionend', ce); };
       } else {
-        input = pop.querySelector('.tg-ac-input');
+        input = pop.querySelector('.tg-autocomplete-input');
         input.value = value == null ? '' : value;
         input.addEventListener('compositionstart', function () { composing = true; });
         input.addEventListener('compositionend', function () { composing = false; render(); });   // 変換確定後に候補更新
         input.addEventListener('input', function () { if (!composing) render(); });
         input.addEventListener('keydown', onKey);
       }
-      list.addEventListener('mousedown', function (e) { var it = e.target.closest('.tg-ac-item'); if (it) { e.preventDefault(); commit(items[+it.dataset.i]); } });   // preventDefault＝フォーカスを奪わない
+      list.addEventListener('mousedown', function (e) { var it = e.target.closest('.tg-autocomplete-item'); if (it) { e.preventDefault(); commit(items[+it.dataset.i]); } });   // preventDefault＝フォーカスを奪わない
       render(); pop.style.minWidth = anchor.getBoundingClientRect().width + 'px'; placer = tssPlace(pop, tssAnchor(anchor, ctx), { gap: 1 });
       if (!inline) {   // inline は外側クリック/blur を本体（_commitActive / blur）が処理する＝二重に閉じない
         outside = function (e) { if (pop && !pop.contains(e.target) && !(anchor && anchor.contains && anchor.contains(e.target))) { var v = chosenOnOutside(); if (v == null) cancel(); else commit(v); } };
@@ -192,7 +212,7 @@
         input.focus(); input.setSelectionRange(input.value.length, input.value.length);
       }
     }
-    function chosenOnOutside() { if (strict) { var v = input.value; var src = getSource(v, {}) || []; return src.indexOf(v) >= 0 ? v : null; } return input.value; }
+    function chosenOnOutside() { if (strict) { var v = input.value; var src = getSource(v, cellCtx()) || []; return src.indexOf(v) >= 0 ? v : null; } return input.value; }
     function teardown() { if (placer) { placer.destroy(); placer = null; } if (unbindComp) { unbindComp(); unbindComp = null; } if (outside) { document.removeEventListener('pointerdown', outside, true); outside = null; } if (pop) { pop.remove(); pop = null; } items = []; hi = -1; composing = false; }
     function commit(v) { if (done) return; done = true; var f = ref.ctx.commit; teardown(); f(v); }
     function cancel() { if (done) return; done = true; var f = ref.ctx.cancel; teardown(); if (f) f(); }

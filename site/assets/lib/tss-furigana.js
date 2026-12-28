@@ -18,6 +18,8 @@
  */
 (function (root) {
   'use strict';
+  // 古い書き方などの [TssGrid] のエラーは、投げる前に Console にも出す（呼ぶ側の try/catch に捨てられても気づけるように）。本体の TssGrid._loud と同じ
+  function _tgLoud(msg) { var G = typeof TssGrid !== 'undefined' ? TssGrid : null; if (G && G._loud) return G._loud(msg); try { console.error(msg); } catch (_) {} return new Error(msg); }
   // ひらがな → カタカナ
   function toKatakana(s) { return s.replace(/[ぁ-ゖ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 0x60); }); }
   // 全部かな（ひら/カタ/長音/濁点）か＝変換前の「読み」かどうか
@@ -56,9 +58,8 @@
       ed.addEventListener('compositionend', onEnd);
 
       // セル確定（onAfterChange）で、source 列が変わっていたら読みを target へ。貼付/フィルは acc 空＝何もしない。
-      var prevAfter = grid.onAfterChange;
-      grid.onAfterChange = function (changes, source) {
-        if (prevAfter) { try { prevAfter.call(grid, changes, source); } catch (e) {} }
+      var offAfter = grid.on('afterChange', function (info) {
+        var changes = info.changes, source = info.source;
         if (source !== 'undo' && source !== 'redo' && acc) {
           for (var i = 0; i < changes.length; i++) {
             var ch = changes[i];
@@ -68,7 +69,7 @@
           }
         }
         acc = ''; seg = ''; lastKey = null;   // コミットでリセット
-      };
+      });
 
       return {
         name: 'furigana',
@@ -76,13 +77,13 @@
           ed.removeEventListener('compositionstart', onStart);
           ed.removeEventListener('compositionupdate', onUpdate);
           ed.removeEventListener('compositionend', onEnd);
-          grid.onAfterChange = prevAfter;
+          offAfter();
         },
       };
     };
   }
   // 0.2.0 から plugins: [TssFurigana.plugin(opts)]。古い付け方（plugins: [TssFurigana({…})]）はエラーで案内（黙って何も起きないのを防ぐ）
-  function TssFurigana() { throw new Error('[TssGrid] TssFurigana は 0.2.0 で plugins: [TssFurigana.plugin({…})] に変わりました'); }
+  function TssFurigana() { throw _tgLoud('[TssGrid] TssFurigana は 0.2.0 で plugins: [TssFurigana.plugin({…})] に変わりました'); }
   TssFurigana.plugin = function (opts) { return make(opts); };
   if (typeof module !== 'undefined' && module.exports) module.exports = TssFurigana;
   else root.TssFurigana = TssFurigana;

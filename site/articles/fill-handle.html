@@ -156,13 +156,13 @@ setCell(r, c, data[sr][sc]);   <span class="c">// (r,c) に対応する元セル
         TssGrid では、フィルで書き換わる<b>全セルを1つの配列にためて、たった1回だけ履歴に積みます</b>。
       </p>
       <pre class="code">doFill(src, target, ctrl) {
-  <span class="t">if</span> (onBeforeAutofill(src, target) === <span class="t">false</span>) <span class="t">return</span>;  <span class="c">// 拒否できるフック</span>
+  <span class="t">if</span> (onBeforeAutofill({ from: src, to: target }) === <span class="t">false</span>) <span class="t">return</span>;  <span class="c">// 拒否できるフック</span>
   <span class="t">const</span> changes = [];                          <span class="c">// ← 変更を全部ここに集める</span>
   <span class="t">if</span> (vertical &amp;&amp; horizontal) tileFill(src, target, changes);
   <span class="t">else</span> <span class="t">if</span> (vertical)         fillVertical(src, target, changes, ctrl);
   <span class="t">else</span>                      fillHorizontal(src, target, changes, ctrl);
   pushCmd(changes, before, after, <span class="s">'fill'</span>);   <span class="c">// ★ ここが唯一の“関所”＝1コマンド=1Undo</span>
-  onAfterAutofill(src, target);
+  onAfterAutofill({ from: src, to: target });
 }</pre>
       <p>
         この <code>pushCmd</code> は、TssGrid のすべての値変更（手入力・貼り付け・削除・フィル）が<b>必ず通る1つの関所</b>です。

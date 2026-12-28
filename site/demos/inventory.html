@@ -73,16 +73,20 @@ TssGrid 1本（＋カレンダープラグイン）で作った<b>在庫管理�
       { data: '在庫', type: 'checkbox' },
       { data: '入荷日', type: 'date', editor: cal, format: 'yyyy/mm/dd' },
     ],
-    onInvalid: (rej) => { const m = rej.map(x => x.message).filter(Boolean); if (m.length) document.getElementById('out').textContent = '⚠ ' + m.join(' / '); },
-    onAfterChange: (changes) => {
+    onInvalid: ({ rejections: rej }) => { const m = rej.map(x => x.message).filter(Boolean); if (m.length) document.getElementById('out').textContent = '⚠ ' + m.join(' / '); },
+    onAfterChange: ({ changes }) => {
       // 金額は setValueRaw（履歴非汚染の派生値）。undo/redo 中も再計算してOK＝金額が独立undoにならず追従
       for (const ch of changes) if (ch.c === C.数量 || ch.c === C.単価) recalc(ch.r);
       updateTotals();
     },
-    onHeaderClick: (c) => {                            // ヘッダクリックで並べ替え（▲▼）
-      sortDir = (sortCol === c && sortDir === 'asc') ? 'desc' : 'asc'; sortCol = c;
-      grid.headers = base.map((h, i) => i === c ? h + (sortDir === 'asc' ? ' ▲' : ' ▼') : h);
-      grid.sortBy(c, sortDir); updateTotals();
+    // ヘッダクリックで並べ替え（▲▼）。並べ替えの状態は本体が持つ（grid.getSortState()）＝Ctrl+Z で戻すと ▲▼ も戻る
+    onHeaderRender: ({ th, c, grid }) => {             // grid は受け取った物を使う（表を作っている最中にも呼ばれる）
+      const s = grid.getSortState()[0];
+      if (s && s.col === c) th.append(s.dir === 'asc' ? ' ▲' : ' ▼');
+    },
+    onBeforeHeaderClick: ({ c }) => {
+      const s = grid.getSortState()[0];
+      grid.sortBy(c, (s && s.col === c && s.dir === 'asc') ? 'desc' : 'asc'); updateTotals();
       return false;                                    // 既定の列選択は抑止
     },
     data: [
@@ -92,12 +96,9 @@ TssGrid 1本（＋カレンダープラグイン）で作った<b>在庫管理�
       { 品番: 'A-004', 商品名: '洗剤', カテゴリ: '日用品', 数量: '36', 単価: '398', 金額: '14328', 在庫: '1', 入荷日: '2026-06-11' },
     ],
   });
-  let sortCol = -1, sortDir = 'asc';
-  function resetSortHeaders() { sortCol = -1; sortDir = 'asc'; grid.headers = base.slice(); }
   document.getElementById('unsort').addEventListener('click', () => {
     if (!grid.isSorted()) return;
-    resetSortHeaders();        // 先に▲▼を消してから
-    grid.clearSort();          // 入力順に戻す（内部で再描画）
+    grid.clearSort();          // 入力順に戻す（内部で再描画＝▲▼ も消える）
     updateTotals();
   });
 

@@ -69,9 +69,9 @@
     ],
     plugins: [
       TssRunningTotal.plugin({ column: 'balance', initial: OPENING,
-        step: (prev, row) => prev + Number(row.deposit || 0) - Number(row.withdraw || 0) }),
+        step: (prev, { values }) => prev + Number(values.deposit || 0) - Number(values.withdraw || 0) }),   // values＝その行の { dataキー: 値 }
       TssTotals.plugin({ columns: { deposit: 'sum', withdraw: 'sum' },
-        onTotals: (t) => { sumGrid.setValueRaw(0, 'deposit', t.deposit); sumGrid.setValueRaw(0, 'withdraw', t.withdraw); } }),
+        onTotals: ({ totals: t }) => { sumGrid.setValueRaw(0, 'deposit', t.deposit); sumGrid.setValueRaw(0, 'withdraw', t.withdraw); } }),
     ],
     data: [
       { date: '06/01', memo: '前月繰越',     deposit: '', withdraw: '' },   // 残高=期首10,000
@@ -86,8 +86,7 @@
   // 残高は最後に sumGrid へも反映（期末残高＝最終行の残高）。
   const lastBalance = () => { for (let r = grid.rowCount - 1; r >= 0; r--) { const v = grid.getValue(r, 'balance'); if (v !== '') return v; } return OPENING; };
   const syncEndBal = () => sumGrid.setValueRaw(0, 'balance', lastBalance());
-  const _after = grid.onAfterChange;
-  grid.onAfterChange = (ch, src) => { if (_after) _after(ch, src); syncEndBal(); };
+  grid.on('afterChange', () => syncEndBal());   // on() は何本でも付けられる（プラグインの分と重ならない）
   syncEndBal();
 </script>
 </body>
