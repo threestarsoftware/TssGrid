@@ -132,6 +132,8 @@ export interface ColumnDef {
   hidePickerOnReadOnly?: boolean;
   /** 矢印（←→）・Tab・Enter の左右の移動でこの列を飛ばす（クリックでは選べる）。左に固定した見出しの列（日・曜など）に。 */
   skipNav?: boolean;
+  /** 編集を始めた時に中身を全部選ぶか（打てば置き換わる）。既定は、クリックで開く部品（`openOnClick`）なら選ぶ・F2 ならつなげる（部品の `selectOnEdit` があればそれ）。`true`＝F2 でも選ぶ・`false`＝クリックでも選ばない。 */
+  selectOnEdit?: boolean;
   /** 入力検証。編集/貼付/フィルの全経路に効く。 */
   validator?: (value: any, ctx: CellCtx) => ValidatorResult;
   /** カスタム編集UI（薄いオブジェクト契約 or それを返す関数）。 */
@@ -532,8 +534,10 @@ export interface EditorDef {
   close?(): void;
   /** セル右端に出すアイコン。 */
   icon?: string;
-  /** シングルクリックで開く（ドロップダウン同様）。 */
+  /** シングルクリックで開く（ドロップダウン同様）。クリックで開いた時は中身を全部選ぶ（打てば置き換わる＝普通の欄と同じ）。 */
   openOnClick?: boolean;
+  /** `true` で F2 で始めた時も中身を全部選ぶ（時刻・日付の部品など）。`false` でクリックで開いた時も選ばない。列の `selectOnEdit` が優先。 */
+  selectOnEdit?: boolean;
   /**
    * `true` で「本体の共有 input に乗るエディタ」＝**打鍵の1文字目・IME 直打ちが素のテキスト列と同じに効く**。
    * 入力は本体（IME 堅牢な共有 input）に任せ、エディタは候補表示等だけを担当する型。text/number 系の列で有効
@@ -688,6 +692,13 @@ export declare class TssGrid {
   /** 並べ替え解除（入力順に戻す）。 */
   clearSort(): void;
   isSorted(): boolean;
+  /** 編集中か（セルに打っている途中・プルダウンや部品の小窓が開いている時に `true`）。 */
+  isEditing(): boolean;
+  /** 打ちかけの値を確定して、開いている部品を閉じる（選ぶ前の小窓は値を変えずに閉じる）。編集中でなければ何もしない。確定・閉じたら `true`。
+   *  表の外のボタン（保存など）を押した時に、打ちかけのセルを入れてから読む、などに。フォーカスは動かさない。 */
+  commitEdit(): boolean;
+  /** 打ちかけを捨てて、開いている部品を閉じる（Esc と同じ・値は変わらない）。編集中でなければ何もしない。閉じたら `true`。フォーカスは動かさない。 */
+  cancelEdit(): boolean;
   /** 今の並べ替え（先頭が第1キー）。並べ替えていない時と `sortRows`（比べ方を渡した並べ替え）の時は `[]`。Undo / Redo で行の順番と一緒に戻る。
    *  自前の ▲▼ は `onHeaderRender` の中でこれを読む（自分で状態を持つと Undo とずれる）。 */
   getSortState(): { col: number; key: string | null; dir: 'asc' | 'desc' }[];

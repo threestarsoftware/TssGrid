@@ -3151,6 +3151,28 @@
       this._clipEv = e;
       try { this.copy(e.type === 'cut'); } finally { this._clipEv = null; }
     }
+    // 編集中か: セルに打っている途中・プルダウンや部品の小窓が開いている時に true。
+    isEditing() { return this.mode === 'edit' || !!this._customEditor || !!(this.select && this.select.style.display !== 'none'); }
+    // 打ちかけの値を確定して、開いている部品を閉じる（選ぶ前の小窓は値を変えずに閉じる）。編集中でなければ何もしない。確定・閉じたら true。
+    // 表の外のボタン（保存など）を押した時に、打ちかけのセルを入れてから読む、などに。フォーカスは動かさない
+    commitEdit() {
+      if (!this.isEditing()) return false;
+      this._commitActive();
+      if (this.mode === 'edit') { this.toNav(); this.updateSelectionUI(); }
+      return true;
+    }
+    // 打ちかけを捨てて、開いている部品を閉じる（Esc と同じ・値は変わらない）。編集中でなければ何もしない。閉じたら true。フォーカスは動かさない
+    cancelEdit() {
+      if (!this.isEditing()) return false;
+      if (this._customEditor) { if (this._customCancel) this._customCancel(); }
+      else if (this.select && this.select.style.display !== 'none') this._closeSelectQuiet();
+      else {
+        const r = this.active.r, c = this.active.c, v = this.data[r][c];
+        this._emit('editEnd', { r, c, key: this._key(c), oldValue: v, newValue: v, canceled: true });
+      }
+      if (this.mode === 'edit') { this.toNav(); this.updateSelectionUI(); }
+      return true;
+    }
     _clickOpenUntouched(ed) { return this.mode === 'edit' && !!this._editByClick && ed === this.editor && this.editor.value === this._editOpenValue; }
     startEdit(value, caretEnd) {
       if (this._isReadOnly(this.active.r, this.active.c)) { this._roAttempt(this.active.r, this.active.c, value); return; }  // 読み取り専用は編集モードに入らない（知らせだけ）
@@ -3936,7 +3958,6 @@
       let ret;
       try { ret = fn(); } finally { h.push = orig; h.clear = origClear; }
       if (batch.length <= 1) { if (batch.length) orig.call(h, batch[0]); return ret; }
-      if (batch.length <= 1) { if (batch.length) orig.call(h, batch[0]); return; }
       orig.call(h, {
         label: this.name,
         apply() { for (const c of batch) c.apply(); },
@@ -4617,6 +4638,13 @@ this._emit('after' + ev, { data: buf, range: { ...sel } });
         });
       });
       this._edMulti.addEventListener('input', () => this._growMultiEditor());   // 入力で内容ぶん伸ばす（multiline のみ）
+      // クリックで開いた編集（中身を全部選んだ＝選んだだけ）の上でダブルクリック＝普通の欄のダブルクリック・F2 と同じ「中身を直す」＝末尾にカーソル。
+      // 1回目のクリックで開いた入力欄の上で起きるので、表（td）のダブルクリックの処理には届かない
+      for (const ed of [this._edInput, this._edMulti]) ed.addEventListener('dblclick', () => {
+        if (!this._clickOpenUntouched(ed)) return;
+        this._editByClick = false;
+        const n = ed.value.length; try { ed.setSelectionRange(n, n); } catch (_) {}
+      });
       this.select.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); this._commitSelect(); this._advance('enter', e.shiftKey); }
         else if (e.key === 'Tab') { e.preventDefault(); this._commitSelect(); this._advance('tab', e.shiftKey); }
@@ -4952,10 +4980,11 @@ this._emit('after' + ev, { data: buf, range: { ...sel } });
       if (t === 'dropdown') { this._openSelect(); return; }
       this._keepMarquee = !!quiet;
       try { this.startEdit(this._editText(r, c), true); } finally { this._keepMarquee = false; }
-      // selectOnEdit: クリック/F2 の編集開始で中身を全選択＝打てば丸ごと置き換わる（時刻/日付ピッカー等）。
-      // 列の selectOnEdit を最優先、無ければエディタ申告（editor.selectOnEdit）に従う。
+      // 中身を全部選ぶ＝打てば丸ごと置き換わる。クリックで開いた編集（openOnClick・quiet）は「セルを選んだだけ」＝普通の欄で打つのと同じに置き換える
+      // （候補の部品などで、打った文字が元の値の後ろにつながっていた）。F2 は普通の欄と同じく末尾につなげる。
+      // selectOnEdit（列が最優先、無ければエディタの申告）が true なら F2 でも全部選ぶ（時刻/日付ピッカー等）、false ならクリックでも選ばない。
       const _se = this.getColumnDef(c).selectOnEdit;
-      if ((_se != null ? _se : (_ed && _ed.selectOnEdit)) && this.editor.select) { try { this.editor.select(); } catch (_) {} }
+      if ((_se != null ? _se : (quiet || (_ed && _ed.selectOnEdit))) && this.editor.select) { try { this.editor.select(); } catch (_) {} }
     }
     // カスタムエディタ口（base-editor 相当）。columns[c].editor = オブジェクト or ()=>オブジェクト。
     // 契約: editor.open({ grid, r, c, value, td, commit(value), cancel() }) / 任意で editor.close()。

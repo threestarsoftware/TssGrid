@@ -268,6 +268,7 @@ flex 列が全部 maxWidth に当たって余った幅は、stretchH があれ�
 <tr><td><code>readOnly</code></td><td><code class="ty">boolean | ((value: any, ctx: CellCtx) =&gt; boolean)</code></td><td>列単位の読み取り専用。関数でセル単位判定も可。</td></tr>
 <tr><td><code>hidePickerOnReadOnly</code></td><td><code class="ty">boolean</code></td><td>読み取り専用のセルでピッカー▾/アイコンを消す（表全体の `hidePickerOnReadOnly` の列版）。</td></tr>
 <tr><td><code>skipNav</code></td><td><code class="ty">boolean</code></td><td>矢印（←→）・Tab・Enter の左右の移動でこの列を飛ばす（クリックでは選べる）。左に固定した見出しの列（日・曜など）に。</td></tr>
+<tr><td><code>selectOnEdit</code></td><td><code class="ty">boolean</code></td><td>編集を始めた時に中身を全部選ぶか（打てば置き換わる）。既定は、クリックで開く部品（`openOnClick`）なら選ぶ・F2 ならつなげる（部品の `selectOnEdit` があればそれ）。`true`＝F2 でも選ぶ・`false`＝クリックでも選ばない。</td></tr>
 <tr><td><code>validator</code></td><td><code class="ty">(value: any, ctx: CellCtx) =&gt; ValidatorResult</code></td><td>入力検証。編集/貼付/フィルの全経路に効く。</td></tr>
 <tr><td><code>editor</code></td><td><code class="ty">EditorDef | (() =&gt; EditorDef)</code></td><td>カスタム編集UI（薄いオブジェクト契約 or それを返す関数）。</td></tr>
 <tr><td><code>unit</code></td><td><code class="ty">'day' | 'month' | 'year'</code></td><td>`type:'date'` の列の細かさ。`'day'`（既定）＝値 `'YYYY-MM-DD'`／`'month'`＝年月・値 `'YYYY-MM'`／`'year'`＝年・値 `'YYYY'`。
@@ -313,7 +314,7 @@ false＝塗らない／true＝チェックの列でも塗る。読み取り専�
 </tbody>
 </table>
 <h2 id="methods">メソッド</h2>
-<p>公開メソッド 100 個。インスタンス <code>grid.xxx(...)</code> で呼べます。</p>
+<p>公開メソッド 103 個。インスタンス <code>grid.xxx(...)</code> で呼べます。</p>
 <h3 id="m-0">データ</h3>
 <div class="api-list">
 <div class="api-m"><code class="sig">getData(): any[][]</code><p>全データを2次元配列で取得（コピー）。</p></div>
@@ -356,6 +357,10 @@ setData で解除。AG Grid の Infinite Row Model 相当を push プリミテ�
 <div class="api-m"><code class="sig">sortRows(cmp: (a: any[], b: any[]) =&gt; number): void</code><p>比較関数で並べ替え。</p></div>
 <div class="api-m"><code class="sig">clearSort(): void</code><p>並べ替え解除（入力順に戻す）。</p></div>
 <div class="api-m"><code class="sig">isSorted(): boolean</code></div>
+<div class="api-m"><code class="sig">isEditing(): boolean</code><p>編集中か（セルに打っている途中・プルダウンや部品の小窓が開いている時に `true`）。</p></div>
+<div class="api-m"><code class="sig">commitEdit(): boolean</code><p>打ちかけの値を確定して、開いている部品を閉じる（選ぶ前の小窓は値を変えずに閉じる）。編集中でなければ何もしない。確定・閉じたら `true`。
+表の外のボタン（保存など）を押した時に、打ちかけのセルを入れてから読む、などに。フォーカスは動かさない。</p></div>
+<div class="api-m"><code class="sig">cancelEdit(): boolean</code><p>打ちかけを捨てて、開いている部品を閉じる（Esc と同じ・値は変わらない）。編集中でなければ何もしない。閉じたら `true`。フォーカスは動かさない。</p></div>
 <div class="api-m"><code class="sig">getSortState(): { col: number; key: string | null; dir: 'asc' | 'desc' }[]</code><p>今の並べ替え（先頭が第1キー）。並べ替えていない時と `sortRows`（比べ方を渡した並べ替え）の時は `[]`。Undo / Redo で行の順番と一緒に戻る。
 自前の ▲▼ は `onHeaderRender` の中でこれを読む（自分で状態を持つと Undo とずれる）。</p></div>
 <div class="api-m"><code class="sig">filter(pred: ((ctx: { row: any[]; index: number; src: any; grid: TssGrid }) =&gt; boolean) | Record&lt;string, any&gt;): void</code><p>非破壊フィルタ。pred(ctx)=&gt;boolean（ctx = { row, index〔全部の行の中の番号〕, src, grid }）、または { 列: 値 | (値, ctx)=&gt;boolean }。
