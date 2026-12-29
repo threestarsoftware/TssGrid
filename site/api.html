@@ -337,6 +337,8 @@ object モードは元レコード(`_src`)から新 columns で再展開、配�
 buildTable 全再描画をせず、スクロール位置・アクティブセル・フォーカス・選択・編集中のエディタと値を保ち、履歴にも積まない。
 「先頭ページを描く→残りを idle で appendRows」して first-paint を早める土台（既存の setData/insertRows 経路は不変）。
 rows は現在のデータと同形（オブジェクトモードはオブジェクト配列／配列モードは行配列）。
+絞り込み中は、全部の行（getAllRows）に足したうえで、今の条件に合う行だけを見える行に入れる（onFilter で件数も知らせる）。
+並べ替え中（sortBy / sortByCols）は、足した行を今の並べ替えの位置に入れる（今の行は動かさない・カーソルは同じ行のまま）。並びの途中に入った時は、それより前の Undo は消える（読み込みの途中に打ち終えた値も戻せない）。並べ替えの後に書き換えて並びから外れた行は、位置を決める時に比べない。編集中（日本語の変換中も）に届いた行は、いったん最後に付き、編集が終わってから並べ替えの位置へ動く（打ちかけを勝手に確定しない）。
 0件の表の仮の空の行は、読み込んだ行に置き換わる。「行を足す」ボタンには insertRow(grid.rowCount - 1, 'below')（Undo でき、0件の表でも1行増える）。</p></div>
 <div class="api-m"><code class="sig">setRowCount(total: number): void</code><p>【実験的】遅延ロード(push・on-demand)。総行数を total に確保し、未取得ぶんを PENDING 行で埋める（virtual 前提）。
 dataComplete=false になり、この間 minSpareRows は自動無効。onViewportChange で「今要る範囲」を受け fillRows で埋める流れ。

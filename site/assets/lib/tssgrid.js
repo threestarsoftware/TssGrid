@@ -412,7 +412,7 @@
       for (let c = 0; c < this.COLS; c++) { const k = this._key(c); out[k != null ? k : this.headers[c]] = rows.map(row => row[c]); }
       return out;
     }
-    setData(rows, opts) { this._align.clear(); this._cellRO.clear(); this._extErr = null; this._unsortedData = null; this._sortState = []; this._allRows = this._allSrc = this._meta = this._filterFn = null; this.dataComplete = true; this._pendingCount = 0; if (this.history) this.history.clear(); this._ingest(rows); this._padToMin(); this._tcReset(); if (opts && opts.original) this._tcApplyOriginal(opts.original); this.buildTable(); const ic = this._resolveInitialCell(); this.setActive(ic[0], ic[1]); this._ensureSpare(); this._dataChanged('setData'); }
+    setData(rows, opts) { this._align.clear(); this._cellRO.clear(); this._extErr = null; this._unsortedData = null; this._sortState = []; this._allRows = this._allSrc = this._meta = this._filterFn = null; this._sortWait = null; this.dataComplete = true; this._pendingCount = 0; if (this.history) this.history.clear(); this._ingest(rows); this._padToMin(); this._tcReset(); if (opts && opts.original) this._tcApplyOriginal(opts.original); this.buildTable(); const ic = this._resolveInitialCell(); this.setActive(ic[0], ic[1]); this._ensureSpare(); this._dataChanged('setData'); }
     // 見出し導出（constructor / setColumns で共用）: 明示 headers > columns の title/data 由来 > A,B,C。
     _deriveHeaders(headersOpt) {
       if (headersOpt) return headersOpt.slice();
@@ -469,7 +469,7 @@
     // 用途: プラグインが「先頭ページを描く→残りを idle で appendRows」して first-paint を早める土台。
     // rows は現在のデータと同形（オブジェクトモードならオブジェクト配列／配列モードなら行配列）。opts は将来用（keepScroll/noHistory は
     // 実装が tbody 差し替えのみ＝スクロール保持・履歴不変を常に満たすため現状は指定不要）。
-    // 注意: フィルタ中(_allRows)はマスタにも積んで desync を防ぐ（部分ロード中のフィルタは想定外だが壊さない）。
+    // 絞り込み中は、全部の行に足したうえで、今の条件に合う行だけを見える行に入れる（onFilter で件数も知らせる）。
     //       非virtual＋minSpareRows では追記行が末尾スペア行の後ろに入る（育成は主に virtual 用途）。
     appendRows(rows, opts = {}) {
       if (!Array.isArray(rows) || !rows.length) return;
@@ -490,25 +490,35 @@
       const n0 = this.ROWS;
       // 0件（emptyRow:false の data:[]）から最初にオブジェクトを足す時は、オブジェクトの表として持つ（隠しフィールドを落とさない）
       if (!n0 && !this._src && rows[0] && !Array.isArray(rows[0]) && typeof rows[0] === 'object') { this._src = []; this._objectMode = true; }
+      const added = [];
       for (const src of rows) {
         const srcIsObj = src && !Array.isArray(src) && typeof src === 'object';
         const srcObj = srcIsObj ? Object.assign({}, src) : {};
         let rowArr;
         if (srcIsObj) rowArr = this._objToRow(src);                                  // オブジェクト→キー列で行配列化
         else { rowArr = Array.isArray(src) ? src.slice(0, this.COLS) : []; while (rowArr.length < this.COLS) rowArr.push(''); }  // 配列は COLS 長に整える
+        added.push(rowArr);
+        if (this._unsortedData) this._unsortedData.push(rowArr);   // 並べ替えを解除した時は、読み込んだ順に最後へ
+        if (this._tc) this._tcAddOrig(rowArr, srcObj);   // 読み込んだ行＝「元」（足した行ではない）
+        if (this._meta) this._meta.set(rowArr, { a: new Map(), ro: new Set(), h: undefined });   // フィルタが張った per-row メタも用意
+        if (this._allRows) {   // 絞り込み中: 全部の行には必ず足し、見える行には今の条件に合う行だけを入れる（読み込みの途中で絞っても、後から届いた行が絞られずに並ばない）
+          const mi = this._allRows.length;
+          this._allRows.push(rowArr); if (this._allSrc) this._allSrc.push(srcObj);
+          if (this._filterFn && !this._filterFn(TssGrid._filterCtx(this, rowArr, mi, this._allSrc ? srcObj : undefined))) continue;
+        }
         this.data.push(rowArr);
         this.rowH.push(undefined);
         if (this._src) this._src.push(srcObj);
-        if (this._tc) this._tcAddOrig(rowArr, srcObj);   // 読み込んだ行＝「元」（足した行ではない）
-        if (this._meta) this._meta.set(rowArr, { a: new Map(), ro: new Set(), h: undefined });   // フィルタが張った per-row メタも用意
-        if (this._allRows) { this._allRows.push(rowArr); if (this._allSrc) this._allSrc.push(srcObj); }   // フィルタ中はマスタも同期
       }
       for (const t of tail) {   // 外した末尾の空行を最後に戻す（同じ行＝Undo の覚えと一致する）
         this.data.push(t.row); this.rowH.push(t.h); if (this._src) this._src.push(t.src || {});
         if (this._allRows) { this._allRows.push(t.row); if (this._allSrc) this._allSrc.push(t.asrc || {}); }
       }
       this.ROWS = this.data.length;
-      if (tail.length && this.table) { this._syncRowHeaderW(true); this.buildTable(); this._syncPaneVars(); this._dataChanged('appendRows'); return; }   // 空行の手前に入れた＝作り直す（足した分だけ末尾に描く近道は使えない）
+      // 知らせ（onDataChange・絞り込み中は onFilter の件数）は描き直した後に出す＝中で行の並びや画面を読んでも、入れた後の状態が見える
+      const done = () => { this._dataChanged('appendRows'); if (this._allRows && this._filterFn) this._emit('filter', { count: this.ROWS, total: this._allRows.length }); };
+      if (this._appendIntoSort(added)) { this._syncRowHeaderW(true); this._syncPaneVars(); done(); return; }
+      if (tail.length && this.table) { this._syncRowHeaderW(true); this.buildTable(); this._syncPaneVars(); done(); return; }   // 空行の手前に入れた＝作り直す（足した分だけ末尾に描く近道は使えない）
       if (!this.table) return;   // 未マウントなら次の buildTable が拾う
       this._syncRowHeaderW(true);   // 桁が上がったら行番号列を広げる（9999→10000 など）
       if (this.virtual) {
@@ -524,7 +534,63 @@
       // （appendRows は既存行を描き直さないため title/disabled が古いまま残るのを消す。floor 超過後は常態＝更新不要）。
       if (this._hasDelCol() && n0 <= Math.max(1, this.minRows)) this._refreshRowDel();
       this._syncPaneVars();   // 固定行の数まで行が増えた時など、固定部分の高さが変わる
-      this._dataChanged('appendRows');
+      done();
+    }
+    // 並べ替え中に appendRows で足した行を、今の並べ替えの位置へ入れる（よく使われる表の部品と同じ）。動かしたら true。
+    // 今の行は動かさず、足した行だけを差し込む（見ている行が跳ねない）。空の行は空の行の所（下）へ。比べ方は sortBy / sortByCols と同じ。
+    // 履歴は「何行目」で覚えている＝途中に入れたら、それより前の Undo は消す（別の行に当たらないように。絞り込みをかけた時と同じ扱い）。
+    // 編集中（日本語の変換中も）は行を動かさない＝いったん最後に付けて、編集が終わってから並べ直す（打ちかけを勝手に確定しない・変換を切らない）。
+    _appendIntoSort(added) {
+      if (!added.length || !this.dataComplete) return false;
+      const keys = (this._sortState || []).filter(k => k.c >= 0 && k.c < this.COLS);
+      if (!keys.length) return false;   // 並べ替えていない・sortRows（比べ方を渡した並べ替え）の時は最後のまま
+      if (this.isEditing() || this._imeOn) { (this._sortWait || (this._sortWait = [])).push(...added); return false; }
+      const master = this._allRows || this.data, newSet = new Set(added);
+      let end = master.length; const sp = this._spareRows;
+      while (end > 0 && sp && sp.has(master[end - 1]) && master[end - 1].every(v => v === '' || v == null)) end--;   // 末尾の入力用の空行はそのまま最後
+      const empty = (row) => row.every(v => v === '' || v == null);
+      const cmp = (a, b) => { for (const k of keys) { const va = a[k.c], vb = b[k.c], na = TssGrid.toNum(va), nb = TssGrid.toNum(vb); const d = (na !== null && nb !== null) ? na - nb : String(va).localeCompare(String(vb)); if (d) return k.dir === 'desc' ? -d : d; } return 0; };
+      const seq = [];
+      for (let i = 0; i < end; i++) if (!newSet.has(master[i])) seq.push(master[i]);
+      let lim = seq.length; while (lim > 0 && empty(seq[lim - 1])) lim--;   // 空の行（並べ替えで下に集めた行）の手前まで
+      // 位置を決める時の比べる相手は、並びどおりの行だけ（並べ替えの後に値を書き換えた行は、並びから外れている＝当たると反対側へ進んでずれた所に入っていた）。
+      // 並びどおりに残せる行を最も多く残す（最長の昇順の並び）＝外れるのはほぼ書き換えた行だけ。O(n log n)
+      const tails = [], prev = new Array(lim);
+      for (let i = 0; i < lim; i++) {
+        let lo = 0, hi = tails.length;
+        while (lo < hi) { const m = (lo + hi) >> 1; if (cmp(seq[tails[m]], seq[i]) <= 0) lo = m + 1; else hi = m; }
+        prev[i] = lo ? tails[lo - 1] : -1; tails[lo] = i;
+      }
+      const clean = [];
+      for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) clean.push(seq[i]);
+      clean.reverse();
+      for (const row of added) {
+        if (empty(row)) { seq.push(row); continue; }
+        let lo = 0, hi = clean.length;   // 同じ値の行の後ろ（安定）
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (cmp(clean[mid], row) <= 0) lo = mid + 1; else hi = mid; }
+        const at = lo > 0 ? seq.indexOf(clean[lo - 1]) + 1 : 0;   // 並びどおりの行のすぐ後ろ（先頭より前なら一番上）
+        seq.splice(at, 0, row); clean.splice(lo, 0, row);
+      }
+      for (let i = end; i < master.length; i++) seq.push(master[i]);
+      const idx = new Map(master.map((row, i) => [row, i])), order = seq.map(row => idx.get(row));
+      if (order.every((o, i) => o === i)) return false;   // 全部が最後に入った＝今までどおり
+      if (this._allRows) this._applyMasterOrder(order, true); else this._applyRowOrder(order, true);
+      if (this.history) this.history.clear();
+      return true;
+    }
+    // 編集の間に待たせた行を、編集が終わってから並べ替えの位置へ（編集の締め＝toNav・部品を閉じた時に呼ぶ。続けて次の編集に入っていたらまた待つ）
+    _sortWaitLater() {
+      if (!this._sortWait || this._sortWaitT) return;
+      this._sortWaitT = setTimeout(() => {
+        this._sortWaitT = 0;
+        if (!this._sortWait) return;
+        if (this.isEditing() || this._imeOn) return;   // まだ編集中＝次の締めで
+        const master = new Set(this._allRows || this.data), rows = this._sortWait.filter(r => master.has(r));
+        this._sortWait = null;
+        if (!this.table || !this._appendIntoSort(rows)) return;
+        this._syncPaneVars(); this._dataChanged('appendRows');
+        if (this._allRows && this._filterFn) this._emit('filter', { count: this.ROWS, total: this._allRows.length });
+      }, 0);
     }
     // 遅延ロード(push・Phase B): 総行数を total に確保する。現行の行はそのまま・不足分を PENDING 行で埋め、超過は切る。
     // dataComplete=false になり、この間 minSpareRows は自動無効（末尾スペアと PENDING tail は両立不可）。
@@ -671,7 +737,7 @@
 
     // ---- 並べ替え（A方式: データ実体を並べ替え。Undo には積まない／状態は行に追従） ----
     // 行を order(=新しい並びの「元index配列」)で再配置。data/rowH/_src と セル状態(整列/cellRO)も行ごと追従。
-    _applyRowOrder(order) {
+    _applyRowOrder(order, keep) {   // keep: カーソルを動かさない（選択は同じ行に付いて動く・フォーカスも取らない）＝背景の appendRows 用
       // 覚えた並び順より行が多い＝その後に appendRows（履歴に積まない・末尾に足す）で増えた。増えた行は末尾のまま（並べ替え・行の移動の Undo で行が消えていた）
       if (order.length < this.data.length) { order = order.slice(); for (let r = order.length; r < this.data.length; r++) order.push(r); }
       this.data = order.map(r => this.data[r]);
@@ -681,7 +747,14 @@
       this._align = this._mapCellKeys(this._align, (r, c) => pos.has(r) ? [pos.get(r), c] : null);
       this._cellRO = this._mapCellKeys(this._cellRO, (r, c) => pos.has(r) ? [pos.get(r), c] : null);
       if (this._merges && !this._hasVMerge()) this._merges.forEach(m => { m.r = pos.get(m.r); });   // 横結合のみ行順追従（縦結合時はそもそも move/sort をロック済み）
+      if (keep) { this._keepSelRows(pos.get(this.active.r), pos.get(this.extent.r)); return; }
       this.buildTable(); this.setActive(0, 0);
+    }
+    // 行の並びが変わった後も、カーソルと選択を同じ行に付けたまま描き直す（フォーカスを取らない・見ている所へ飛ばない）
+    _keepSelRows(ra, re) {   // ra / re: カーソルと選択の端の行の、新しい位置（見つからない時は undefined＝今の位置のまま）
+      const mv = (p, r) => ({ r: r == null ? Math.min(p.r, Math.max(0, this.ROWS - 1)) : r, c: p.c });
+      this.active = mv(this.active, ra); this.extent = mv(this.extent, re);
+      this.buildTable(); this.updateSelectionUI();
     }
     // 未入力（空）行はソート対象外＝最下部へ固定。[並べ替える行index, 末尾固定する空行index]
     _sortBuckets() {
@@ -799,16 +872,17 @@
       try { return fn(); } finally { [this.data, this._src, this.ROWS] = sv; }
     }
     // 絞り込み中に全部の行の順番を変える。見えている行は同じ行のまま、新しい順番に並ぶ（行の高さ・整列などは行に付いて動く）
-    _applyMasterOrder(order) {
+    _applyMasterOrder(order, keep) {
       const all = this._allRows;
       if (order.length < all.length) { order = order.slice(); for (let r = order.length; r < all.length; r++) order.push(r); }   // 後から appendRows で増えた行は末尾のまま
       this._metaSyncFromView();
-      const shown = new Set(this.data);
+      const shown = new Set(this.data), refA = this.data[this.active.r], refE = this.data[this.extent.r];
       this._allRows = order.map(i => all[i]);
       if (this._allSrc) { const src = this._allSrc; this._allSrc = order.map(i => src[i]); }
       const view = [], vsrc = this._allSrc ? [] : null;
       this._allRows.forEach((row, i) => { if (shown.has(row)) { view.push(row); if (vsrc) vsrc.push(this._allSrc[i]); } });
       this._src = vsrc; this._metaApply(view);
+      if (keep) { const at = new Map(view.map((row, i) => [row, i])); this._keepSelRows(at.get(refA), at.get(refE)); return; }
       this.buildTable(); this.setActive(0, 0);
     }
     isSorted() { return !!this._unsortedData; }
@@ -3119,6 +3193,7 @@
       if (this.editor === this._edInput) this.editor.type = 'text';   // type は input 専用（textarea は readonly で throw する）
       this.editor.value = '';
       if (this.select) this.select.style.display = 'none';
+      if (this._sortWait) this._sortWaitLater();
     }
     // 読み取り専用セルで「変えようとした」操作（打鍵・F2・ダブルクリック・チェックのトグル）を onReadOnly で知らせる。
     // 値は変わらない＝通知だけ。打鍵は beforeinput と compositionstart の両方から来るので同じセルの連続は1回に畳む。
@@ -4579,7 +4654,7 @@ this._emit('after' + ev, { data: buf, range: { ...sel } });
         // クリックで開いた編集（マーキーを残した）で打ち始めたら、ここでコピー/カットの点線を消す（Excel もセルに打つと切り取りが取り消される）
         ed.addEventListener('input', () => { if (this.mode === 'edit' && ed === this.editor && (this.pendingCut || this.copybox.style.display !== 'none')) this.clearCopyMarquee(); });
         ed.addEventListener('compositionstart', () => { this._imeOn = true; });
-        ed.addEventListener('compositionend', () => { this._imeOn = false; chars(null); });
+        ed.addEventListener('compositionend', () => { this._imeOn = false; chars(null); if (this._sortWait) this._sortWaitLater(); });
         // 貼り付けの主経路＝ネイティブ paste イベント（clipboardData.getData）。Ctrl+V のジェスチャー内で
         // 同期に読める＝許可プロンプト不要＋堅牢（readText の権限/非セキュア/非フォーカスで落ちる問題を回避）。
         // nav 中の editor は focus 代理なので native 挿入は常に止める（copyPaste=false でも挿入させない）。
@@ -5010,7 +5085,7 @@ this._emit('after' + ev, { data: buf, range: { ...sel } });
         if (e.type === 'paste') this._pasteOverPicker(e); else this._copyOverPicker(e);   // コピー・切り取りも同じ（表の入力欄に来たキーは本体の keydown が処理済み＝ここへは来ない）
       };
       for (const t of ['paste', 'copy', 'cut']) document.addEventListener(t, onPaste, true);
-      const finish = () => { done = true; for (const t of ['paste', 'copy', 'cut']) document.removeEventListener(t, onPaste, true); if (ed.close) { try { ed.close(); } catch (_) {} } this._customEditor = null; this._customCell = null; this._customKeepHandle = false; this.mode = 'nav'; };
+      const finish = () => { done = true; for (const t of ['paste', 'copy', 'cut']) document.removeEventListener(t, onPaste, true); if (ed.close) { try { ed.close(); } catch (_) {} } this._customEditor = null; this._customCell = null; this._customKeepHandle = false; this.mode = 'nav'; if (this._sortWait) this._sortWaitLater(); };
       const commit = (val) => {
         if (done) return; finish();
         const before = this.snapSel(), changes = [], oldValue = this.data[r][c];   // 前の値は書き換える前に取る（新しい値で知らせていた）
