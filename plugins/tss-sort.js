@@ -10,19 +10,27 @@
  *    TssSort.plugin({ columns: ['createdAt', 'workDate'] });                           // 対象列を限定（data キー or index）
  *    TssSort.plugin({ initial: { col: 'createdAt', dir: 'desc' } });                   // 初期の並び
  *    TssSort.plugin({ iconOnly: true });                                               // ▲▼ の所だけで並べ替え（本体クリックは純粋に選択）
+ *    TssSort.plugin({ cycle: ['desc', 'asc'] });                                       // 押すたびに ▼ と ▲ を入れ替える（元の順には戻らない）
  *    grid.getPlugin('sort').clear();                                                   // 並べ替え解除（入力順へ）
  *    grid.getPlugin('sort').getState();                                               // { col, dir } または null
  *
- *  opts: columns（対象列の配列・省略=全リーフ列） / initial（{col, dir:'asc'|'desc'}） / iconOnly（既定 false）。
+ *  opts: columns（対象列の配列・省略=全リーフ列） / initial（{col, dir:'asc'|'desc'}） / iconOnly（既定 false） /
+ *        cycle（押すたびに回る順。'asc' | 'desc' | 'none'〔元の順〕の配列。既定 ['asc', 'desc', 'none']）。
  *  メモ: 単一列ソート（多段は grid.sortByCols を直接）。grid.on('beforeHeaderClick') / grid.on('headerRender') で付ける
  *        （利用者の onBeforeHeaderClick / onHeaderRender はそのまま）。sortBy→再描画→headerRender 再実行で ▲▼ の点灯も自動更新。
  */
 (function (root) {
   'use strict';
+  function _tgLoud(msg) { var G = typeof TssGrid !== 'undefined' ? TssGrid : null; if (G && G._loud) return G._loud(msg); try { console.error(msg); } catch (_) {} return new Error(msg); }
 
   function plugin(opts) {
     opts = opts || {};
     const iconOnly = !!opts.iconOnly;
+    // 押すたびに回る順。届くデータがもともと新しい順（降順）の時などに ['desc', 'asc'] にすると、「元の順」へ戻した時に何も変わらないように見えるのを避けられる
+    const order = opts.cycle == null ? ['asc', 'desc', 'none'] : opts.cycle;
+    if (!Array.isArray(order) || !order.length || order.some(x => x !== 'asc' && x !== 'desc' && x !== 'none') || !order.some(x => x !== 'none') || new Set(order).size !== order.length) {
+      throw _tgLoud("[TssGrid] TssSort の cycle は 'asc'・'desc'・'none'（元の順）を重ねずに並べた配列です（例: ['desc', 'asc']）。受け取った値: " + JSON.stringify(opts.cycle));
+    }
     return function (grid) {
       // 並べ替えの状態は本体（grid.getSortState()）が持つ＝Undo / Redo・grid.sortBy を直接呼んだ時も ▲▼ が行の順番と合う
       const cur = () => { const st = grid.getSortState(); return st.length === 1 ? { col: st[0].col, dir: st[0].dir } : { col: -1, dir: null }; };
@@ -36,12 +44,13 @@
       })();
       const isTarget = c => !targets || targets.has(c);
 
-      // 昇順 → 降順 → 元の順（clearSort）を1列で循環。
+      // 押すたびに cycle の順で回す（既定: 昇順 → 降順 → 元の順）。今この列で並べていなければ「元の順」の次から
       function cycle(c) {
-        const s = cur();
-        if (s.col !== c) grid.sortBy(c, 'asc');
-        else if (s.dir === 'asc') grid.sortBy(c, 'desc');
-        else if (!grid.clearSort()) grid.redraw();
+        const s = cur(), now = s.col === c ? s.dir : 'none';
+        let i = order.indexOf(now);
+        const next = i < 0 ? order[0] : order[(i + 1) % order.length];
+        if (next === 'none') { if (!grid.clearSort()) grid.redraw(); }
+        else grid.sortBy(c, next);
       }
 
       // ---- クリック（grid.on('beforeHeaderClick')）。列の選択は今までどおり通す（false を返さない）----

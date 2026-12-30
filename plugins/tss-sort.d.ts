@@ -1,4 +1,4 @@
-// TssSort — 見出しクリックで「昇順 → 降順 → 元の順」。▲▼ を見出しに出す。
+// TssSort — 見出しクリックで「昇順 → 降順 → 元の順」（cycle で変えられる）。▲▼ を見出しに出す。
 import { TssGrid } from '../src/tssgrid';
 
 export = TssSort;
@@ -21,6 +21,12 @@ declare namespace TssSort {
     initial?: { col: ColKey; dir?: Dir };
     /** ▲▼ の所だけで並べ替える（見出しの他の所は選択だけ）。既定 false。 */
     iconOnly?: boolean;
+    /**
+     * 見出しを押すたびに回る順。`'none'` は元の順（並べ替えの解除）。既定 `['asc', 'desc', 'none']`。
+     * 届くデータがもともと新しい順の時などに `['desc', 'asc']` にすると、押すたびに ▼ と ▲ が入れ替わる（元の順へは戻らない）。
+     * 同じ物を重ねる・'asc' も 'desc' も無い・知らない値は、作る時にエラー。
+     */
+    cycle?: ('asc' | 'desc' | 'none')[];
   }
 
   interface Controller {

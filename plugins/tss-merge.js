@@ -33,8 +33,15 @@
       grid._tssMergeInstalled = true;
 
       function cp(m) { return { r: m.r, c: m.c, colspan: m.colspan, rowspan: m.rowspan || 1 }; }
-      function snapshot() { return grid._merges ? grid._merges.map(cp) : null; }
-      function restore(snap) { grid._merges = snap ? snap.map(cp) : null; }
+      // Undo の覚えは行そのもの（コアと同じ）: 並べ替え・絞り込み・appendRows で何行目が変わっても、同じ行に戻す
+      function rowAt(r) { return grid.data[r] || null; }
+      function indexOfRow(row, fb) { var i = row ? grid.data.indexOf(row) : -1; return i >= 0 ? i : fb; }
+      function snapshot() { return grid._merges ? grid._merges.map(function (m) { var x = cp(m); x.row = rowAt(m.r); return x; }) : null; }
+      function restore(snap) {
+        if (!snap) { grid._merges = null; return; }
+        var out = []; snap.forEach(function (x) { var r = indexOfRow(x.row, -1); if (r >= 0) out.push({ r: r, c: x.c, colspan: x.colspan, rowspan: x.rowspan }); });
+        grid._merges = out.length ? out : null;
+      }
       // 矩形の正規化（範囲外/1x1 は null）。重なり判定はせず、呼び出し側で扱う。
       function rectOf(r, c, colspan, rowspan) {
         r |= 0; c |= 0; colspan |= 0; rowspan = rowspan ? rowspan | 0 : 1;
@@ -62,13 +69,16 @@
       }
       // do/undo を実行＋履歴へ。コア _structCmd と同形（手動実行→push、apply=redo / revert=undo）。
       // name / changed: 値が変わる時（結合で覆われたセルを空にする時）は onDataChange で知らせる（reason はメソッドの名前・Undo は 'undo' / やり直しは 'redo'）
+      // 結合と絞り込みは一緒に使えない＝絞り込み中に結合の Undo / Redo が来たら、絞り込みを外してから（全部の行で戻す）
       function commit(doFn, undoFn, selR, selC, name, changed) {
         var tell = function (reason) { if (changed && grid._dataChanged) grid._dataChanged(reason); };
+        var selRow = rowAt(selR);
+        var whole = function () { if (grid.isFiltered && grid.isFiltered()) grid.clearFilter(); };
         doFn(); grid.buildTable(); grid.setActive(selR, selC); tell(name);
         grid.history.push({
           label: grid.name || 'merge',
-          apply: function () { doFn(); grid.buildTable(); grid.setActive(selR, selC); tell('redo'); },
-          revert: function () { undoFn(); grid.buildTable(); grid.setActive(selR, selC); tell('undo'); },
+          apply: function () { whole(); doFn(); grid.buildTable(); grid.setActive(indexOfRow(selRow, selR), selC); tell('redo'); },
+          revert: function () { whole(); undoFn(); grid.buildTable(); grid.setActive(indexOfRow(selRow, selR), selC); tell('undo'); },
         });
       }
 
@@ -77,16 +87,17 @@
       grid.setMerge = function (r, c, colspan, rowspan, absorb) {
         var m = rectOf(r, c, colspan, rowspan); if (!m) return false;
         if (overlapping(m).length && !absorb) return false;   // 重なりは既定では拒否（従来挙動）
-        var before = snapshot(), cleared = [];   // 従属セルの値クリア＝undo で復元
-        coveredOf(m).forEach(function (p) { if (grid.data[p.r][p.c] !== '') cleared.push({ r: p.r, c: p.c, val: grid.data[p.r][p.c] }); });
+        var before = snapshot(), cleared = [], mRow = rowAt(m.r);   // 従属セルの値クリア＝undo で復元（行そのもので覚える）
+        coveredOf(m).forEach(function (p) { if (grid.data[p.r][p.c] !== '') cleared.push({ row: grid.data[p.r], c: p.c, val: grid.data[p.r][p.c] }); });
         commit(
           function () {
-            var hh = overlapping(m);   // 飲み込む結合は do の度に現在の _merges から再計算（undo→redo でも正しい）
+            var mm = cp(m); mm.r = indexOfRow(mRow, m.r);
+            var hh = overlapping(mm);   // 飲み込む結合は do の度に現在の _merges から再計算（undo→redo でも正しい）
             if (hh.length) grid._merges = (grid._merges || []).filter(function (x) { return hh.indexOf(x) < 0; });
-            for (var k = 0; k < cleared.length; k++) grid.data[cleared[k].r][cleared[k].c] = '';
-            (grid._merges || (grid._merges = [])).push(cp(m));
+            for (var k = 0; k < cleared.length; k++) cleared[k].row[cleared[k].c] = '';
+            (grid._merges || (grid._merges = [])).push(mm);
           },
-          function () { restore(before); for (var k = 0; k < cleared.length; k++) grid.data[cleared[k].r][cleared[k].c] = cleared[k].val; },
+          function () { restore(before); for (var k = 0; k < cleared.length; k++) cleared[k].row[cleared[k].c] = cleared[k].val; },
           m.r, m.c, 'setMerge', cleared.length > 0);
         return true;
       };
@@ -97,9 +108,9 @@
         var hit = null;
         for (var i = 0; i < grid._merges.length; i++) { var m = grid._merges[i], mrs = m.rowspan || 1; if (r >= m.r && r < m.r + mrs && c >= m.c && c < m.c + m.colspan) { hit = m; break; } }
         if (!hit) return false;
-        var before = snapshot(), key = cp(hit);
+        var before = snapshot(), key = cp(hit), keyRow = rowAt(hit.r);
         commit(
-          function () { grid._merges = (grid._merges || []).filter(function (m) { return !(m.r === key.r && m.c === key.c && m.colspan === key.colspan && (m.rowspan || 1) === key.rowspan); }); if (!grid._merges.length) grid._merges = null; },
+          function () { var kr = indexOfRow(keyRow, key.r); grid._merges = (grid._merges || []).filter(function (m) { return !(m.r === kr && m.c === key.c && m.colspan === key.colspan && (m.rowspan || 1) === key.rowspan); }); if (!grid._merges.length) grid._merges = null; },
           function () { restore(before); },
           r, c);
         return true;

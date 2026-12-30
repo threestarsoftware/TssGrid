@@ -362,7 +362,9 @@
     _takePlaceholder() {
       const ph = this._phRow; this._phRow = null;
       if (!ph || this.ROWS !== 1 || this.data[0] !== ph || !ph.every(v => v === '')) return false;
+      if (this.isEditing() || this._imeOn) return false;   // 仮の行に打っている最中＝もう触った行（外すと打ちかけの行が無くなり、確定で例外になっていた）
       this.data.length = 0; this.rowH.length = 0; if (this._src) this._src.length = 0; this.ROWS = 0;
+      if (this._allRows) { const i = this._allRows.indexOf(ph); if (i >= 0) { this._allRows.splice(i, 1); if (this._allSrc) this._allSrc.splice(i, 1); } }   // 絞り込み中は全部の行からも外す（残すと解除した時に仮の行が出てきた）
       if (this._tc) this._tcReset();
       return true;
     }
@@ -473,10 +475,12 @@
     //       非virtual＋minSpareRows では追記行が末尾スペア行の後ろに入る（育成は主に virtual 用途）。
     appendRows(rows, opts = {}) {
       if (!Array.isArray(rows) || !rows.length) return;
+      const rowsBefore = this.data.slice();   // セル単位の状態を同じ行に付け直す用（空行を外して戻す・仮の行を外す）
       if (this._takePlaceholder()) this.buildTable();   // 空の表に足す時、仮の空の行を残さない
       // 末尾の空行（minSpareRows＝次に打ち込む行）は表の最後のまま＝読み込んだ行はその手前に足す
       // （後ろに足すと空行が途中に挟まり、最後の行に空行が無くなっていた）
       const tail = [];
+      const selA = this.ROWS ? this.data[this.active.r] : null, selE = this.ROWS ? this.data[this.extent.r] : null;   // カーソルと選択の端の行（空行を外して戻すと「何行目」がずれる＝行で覚える）
       if (this.minSpareRows) {
         // 動かすのは本体が足した入力用の空行（_spareRows・まだ誰も打っていない）だけ。利用者が足した行や打った行は履歴に「何行目」で入っている＝動かすと Undo が別の行に当たる
         const sp = this._spareRows;
@@ -515,10 +519,20 @@
         if (this._allRows) { this._allRows.push(t.row); if (this._allSrc) this._allSrc.push(t.asrc || {}); }
       }
       this.ROWS = this.data.length;
+      if (tail.length || !rowsBefore.length || this.data[0] !== rowsBefore[0]) this._rekeyCellState(rowsBefore);
+      if (tail.length && selA) {   // カーソル・選択を同じ行に付け直す（空行にいたのに、届いた行に移っていた）
+        const a = this.data.indexOf(selA), e = this.data.indexOf(selE);
+        if (a >= 0) this.active = { r: a, c: this.active.c };
+        if (e >= 0) this.extent = { r: e, c: this.extent.c };
+      }
       // 知らせ（onDataChange・絞り込み中は onFilter の件数）は描き直した後に出す＝中で行の並びや画面を読んでも、入れた後の状態が見える
       const done = () => { this._dataChanged('appendRows'); if (this._allRows && this._filterFn) this._emit('filter', { count: this.ROWS, total: this._allRows.length }); };
       if (this._appendIntoSort(added)) { this._syncRowHeaderW(true); this._syncPaneVars(); done(); return; }
-      if (tail.length && this.table) { this._syncRowHeaderW(true); this.buildTable(); this._syncPaneVars(); done(); return; }   // 空行の手前に入れた＝作り直す（足した分だけ末尾に描く近道は使えない）
+      if (tail.length && this.table) {
+        this._syncRowHeaderW(true); this.buildTable(); this.updateSelectionUI();
+        if (this.mode === 'edit') this.place(this.editor, this.activeTd());   // 打ちかけの入力欄も同じセルの上へ
+        this._syncPaneVars(); done(); return;
+      }   // 空行の手前に入れた＝作り直す（足した分だけ末尾に描く近道は使えない）
       if (!this.table) return;   // 未マウントなら次の buildTable が拾う
       this._syncRowHeaderW(true);   // 桁が上がったら行番号列を広げる（9999→10000 など）
       if (this.virtual) {
@@ -538,7 +552,7 @@
     }
     // 並べ替え中に appendRows で足した行を、今の並べ替えの位置へ入れる（よく使われる表の部品と同じ）。動かしたら true。
     // 今の行は動かさず、足した行だけを差し込む（見ている行が跳ねない）。空の行は空の行の所（下）へ。比べ方は sortBy / sortByCols と同じ。
-    // 履歴は「何行目」で覚えている＝途中に入れたら、それより前の Undo は消す（別の行に当たらないように。絞り込みをかけた時と同じ扱い）。
+    // Undo は行そのもので覚えている＝途中に入れても、前の Undo はそのまま同じ行に当たる（履歴は消さない）。
     // 編集中（日本語の変換中も）は行を動かさない＝いったん最後に付けて、編集が終わってから並べ直す（打ちかけを勝手に確定しない・変換を切らない）。
     _appendIntoSort(added) {
       if (!added.length || !this.dataComplete) return false;
@@ -549,20 +563,26 @@
       let end = master.length; const sp = this._spareRows;
       while (end > 0 && sp && sp.has(master[end - 1]) && master[end - 1].every(v => v === '' || v == null)) end--;   // 末尾の入力用の空行はそのまま最後
       const empty = (row) => row.every(v => v === '' || v == null);
-      const cmp = (a, b) => { for (const k of keys) { const va = a[k.c], vb = b[k.c], na = TssGrid.toNum(va), nb = TssGrid.toNum(vb); const d = (na !== null && nb !== null) ? na - nb : String(va).localeCompare(String(vb)); if (d) return k.dir === 'desc' ? -d : d; } return 0; };
+      const msrc = this._allRows ? this._allSrc : this._src; let mpos = null, vpos = null;   // 行の位置の表は sortValue を呼ぶ時だけ作る
+      const mAt = row => (mpos || (mpos = new Map(master.map((x, i) => [x, i])))).get(row);
+      const vAt = row => { if (!this._allRows) return mAt(row); if (!vpos) vpos = new Map(this.data.map((x, r) => [x, r])); return vpos.has(row) ? vpos.get(row) : -1; };
+      const kv = this._sortKeyFn(keys.map(k => k.c), row => row, row => msrc ? msrc[mAt(row)] || null : null, vAt);
+      const cmp = (a, b) => { for (const k of keys) { const d = TssGrid._cmpSort(kv ? kv(a, k.c) : a[k.c], kv ? kv(b, k.c) : b[k.c], k.dir === 'desc' ? -1 : 1); if (d) return d; } return 0; };
       const seq = [];
       for (let i = 0; i < end; i++) if (!newSet.has(master[i])) seq.push(master[i]);
       let lim = seq.length; while (lim > 0 && empty(seq[lim - 1])) lim--;   // 空の行（並べ替えで下に集めた行）の手前まで
       // 位置を決める時の比べる相手は、並びどおりの行だけ（並べ替えの後に値を書き換えた行は、並びから外れている＝当たると反対側へ進んでずれた所に入っていた）。
       // 並びどおりに残せる行を最も多く残す（最長の昇順の並び）＝外れるのはほぼ書き換えた行だけ。O(n log n)
-      const tails = [], prev = new Array(lim);
-      for (let i = 0; i < lim; i++) {
+      // 途中の空の行（並べ替えの後に利用者が足した行）は並びに入っていない＝比べる相手にしない
+      const cand = []; for (let i = 0; i < lim; i++) if (!empty(seq[i])) cand.push(seq[i]);
+      const tails = [], prev = new Array(cand.length);
+      for (let i = 0; i < cand.length; i++) {
         let lo = 0, hi = tails.length;
-        while (lo < hi) { const m = (lo + hi) >> 1; if (cmp(seq[tails[m]], seq[i]) <= 0) lo = m + 1; else hi = m; }
+        while (lo < hi) { const m = (lo + hi) >> 1; if (cmp(cand[tails[m]], cand[i]) <= 0) lo = m + 1; else hi = m; }
         prev[i] = lo ? tails[lo - 1] : -1; tails[lo] = i;
       }
       const clean = [];
-      for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) clean.push(seq[i]);
+      for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) clean.push(cand[i]);
       clean.reverse();
       for (const row of added) {
         if (empty(row)) { seq.push(row); continue; }
@@ -574,8 +594,7 @@
       for (let i = end; i < master.length; i++) seq.push(master[i]);
       const idx = new Map(master.map((row, i) => [row, i])), order = seq.map(row => idx.get(row));
       if (order.every((o, i) => o === i)) return false;   // 全部が最後に入った＝今までどおり
-      if (this._allRows) this._applyMasterOrder(order, true); else this._applyRowOrder(order, true);
-      if (this.history) this.history.clear();
+      if (this._allRows) this._applyMasterOrder(order, true); else this._applyRowOrder(order, true);   // Undo は行そのもので覚えている＝履歴は消さない
       return true;
     }
     // 編集の間に待たせた行を、編集が終わってから並べ替えの位置へ（編集の締め＝toNav・部品を閉じた時に呼ぶ。続けて次の編集に入っていたらまた待つ）
@@ -763,13 +782,29 @@
     }
     // 初回ソート時に「入力順（行参照の並び）」を記録。編集ではズレず、clearSort() で戻せる。
     _rememberOrder() { if (!this._unsortedData) this._unsortedData = (this._allRows || this.data).slice(); }   // 絞り込み中は全部の行の順番
-    // 行 index a,b を列 ci の値で比較（数値同士なら数値・でなければロケール文字列）。符号(asc/desc)は呼び側で掛ける。
-    // sortBy / sortByCols で共有＝単一列と多段で並び規則を完全一致させる。
-    _cmpCell(a, b, ci) {
-      const va = this.data[a][ci], vb = this.data[b][ci];
-      const na = TssGrid.toNum(va), nb = TssGrid.toNum(vb);
-      return (na !== null && nb !== null) ? na - nb : String(va).localeCompare(String(vb));
+    // 行 index a,b を列 ci の値で比較（sgn: 1=昇順 / -1=降順）。sortBy / sortByCols / appendRows の位置で共有＝並び規則を完全一致させる。
+    _cmpCell(a, b, ci, sgn, kv) { return TssGrid._cmpSort(kv ? kv(a, ci) : this.data[a][ci], kv ? kv(b, ci) : this.data[b][ci], sgn); }
+    // 列の sortValue（並べ替えに使う値）。cols の中に sortValue の列が無ければ null＝セルの値そのもので比べる。
+    // 有る時は (i, ci) → 値 を返す関数。1行1列につき1回だけ呼ぶ（比べるたびに呼ばない）。Date は時刻の数に直す。
+    // rowOf(i)＝行の配列・srcOf(i)＝元のオブジェクト・rOf(i)＝今の行番号（絞り込みで隠れた行は -1）
+    _sortKeyFn(cols, rowOf, srcOf, rOf) {
+      const fns = new Map();
+      for (const ci of cols) { const f = this.getColumnDef(ci).sortValue; if (f != null && typeof f !== 'function') throw _tgLoud('[TssGrid] columns の sortValue は関数です（例: sortValue: (v, { src }) => src.createdAt）。受け取った値: ' + JSON.stringify(f)); if (f) fns.set(ci, f); }
+      if (!fns.size) return null;
+      const memo = new Map();
+      return (i, ci) => {
+        const f = fns.get(ci), row = rowOf(i);
+        if (!f) return row[ci];
+        let m = memo.get(row); if (!m) memo.set(row, m = new Map());
+        if (m.has(ci)) return m.get(ci);
+        let v; try { v = f(row[ci], { r: rOf(i), c: ci, key: this._key(ci), row, src: srcOf(i), grid: this }); } catch (e) { TssGrid._fnError('sortValue', f, e); v = row[ci]; }
+        if (v instanceof Date) v = isNaN(v.getTime()) ? '' : v.getTime();
+        if (v == null) v = '';
+        m.set(ci, v); return v;
+      };
     }
+    // 見えている行（data の行番号）で比べる時の _sortKeyFn
+    _viewKeyFn(cols) { return this._sortKeyFn(cols, r => this.data[r], r => this._src ? this._src[r] : null, r => r); }
     // 遅延ロード(push): sort/filter は「グリッドが計算しない・サーバ再フェッチ」(AG Grid ポリシー)。
     // 状態を onSortFilterChange で通知し、ロード済みを PENDING へ戻す(パージ)＝プラグインが新順で取り直す。
     // 通知先が未設定なら破壊せず no-op（パージで画面を空にしない安全側）。呼び側は !dataComplete で本メソッドを使う。
@@ -797,7 +832,7 @@
       if (this._sortLocked()) return;   // 結合中はソート禁止（値による組み替えで結合帯が散らばる）
       const ci = this._resolveCol(c); if (ci < 0) return;
       const sgn = dir === 'desc' ? -1 : 1;
-      this._sortCmd('sortBy', () => { const [full, empty] = this._sortBuckets(); full.sort((a, b) => this._cmpCell(a, b, ci) * sgn); return full.concat(empty); }, [{ c: ci, dir: sgn < 0 ? 'desc' : 'asc' }]);
+      this._sortCmd('sortBy', () => { const [full, empty] = this._sortBuckets(), kv = this._viewKeyFn([ci]); full.sort((a, b) => this._cmpCell(a, b, ci, sgn, kv)); return full.concat(empty); }, [{ c: ci, dir: sgn < 0 ? 'desc' : 'asc' }]);
     }
     // 多段（複数列）ソート。specs=[{col, dir}] を優先順（先頭=第1キー）に。col=index か data キー、dir='asc'(既定)|'desc'。
     // 各段は sortBy と同じセル比較。前段が同値のときだけ次段で決める（安定ソート＝残った同値は現在の並びを保つ）。空行は最下部固定。
@@ -809,9 +844,9 @@
         .filter(k => k.ci >= 0);
       if (!keys.length) return;
       this._sortCmd('sortByCols', () => {
-        const [full, empty] = this._sortBuckets();
+        const [full, empty] = this._sortBuckets(), kv = this._viewKeyFn(keys.map(k => k.ci));
         full.sort((a, b) => {
-          for (const k of keys) { const d = this._cmpCell(a, b, k.ci); if (d) return d * k.sgn; }
+          for (const k of keys) { const d = this._cmpCell(a, b, k.ci, k.sgn, kv); if (d) return d; }
           return 0;
         });
         return full.concat(empty);
@@ -835,8 +870,7 @@
       }, []);
       return true;
     }
-    // 並べ替えを Undo できる1つの操作にする（行の移動と同じ「順番の入れ替え」）。
-    // 履歴は「何行目」で覚えている＝並べ替えが履歴の外で行の順番を変えると、その前の Undo が別の行に当たっていた（列を消す→並べ替え→Undo で値が別の行に入る）。
+    // 並べ替えを Undo できる1つの操作にする（行の移動と同じ「順番の入れ替え」）。前後の並びは行そのもので覚える（_reorderTo）。
     // 並べ替えの状態（どの列をどの向きで）も本体が持つ＝Undo / Redo で行の順番と一緒に戻る（見出しの ▲▼ が行とずれない）。
     _sortCmd(name, computeOrder, spec) {
       if (this.mode === 'edit') this._commitActive();
@@ -855,13 +889,13 @@
         this.history.push({ label: this.name, apply() { setState(sAfter, uAfter); }, revert() { setState(sBefore, uBefore); } });
         return;
       }
-      const inv = new Array(order.length); order.forEach((o, n) => { inv[o] = n; });
-      const grid = this, selBefore = this.snapSel();
+      const grid = this, selBefore = this._selRef(), rowsBefore = (master || this.data).slice();
       this._sortState = sAfter; this._unsortedData = uAfter; applyOrder(order);
+      const rowsAfter = (this._allRows || this.data).slice();
       this.history.push({
         label: this.name,
-        apply() { grid._sortState = sAfter; grid._unsortedData = uAfter; applyOrder(order); grid._dataChanged('redo'); },
-        revert() { grid._sortState = sBefore; grid._unsortedData = uBefore; applyOrder(inv); grid.focusAndSelect(selBefore); grid._dataChanged('undo'); },
+        apply() { grid._sortState = sAfter; grid._unsortedData = uAfter; grid._reorderTo(rowsAfter); grid._dataChanged('redo'); },
+        revert() { grid._sortState = sBefore; grid._unsortedData = uBefore; grid._reorderTo(rowsBefore); grid.focusAndSelect(grid._selAt(selBefore)); grid._dataChanged('undo'); },
       });
       this._dataChanged(name);
     }
@@ -893,7 +927,7 @@
     // フィルタ中も全行は _allRows に保持。this.data は可視部分集合（同じ行参照）＝編集は参照共有でマスタへ自動反映。
     // 選択/ナビ/結合/幾何は this.data(ビュー)と ROWS のまま無改変＝フィルタ未使用なら _allRows===null でゼロコスト。
     // 行ごとの可変状態(rowH/整列/セルRO)は行参照キーの _meta に退避して非破壊に往復。
-    // フィルタ中も「行の挿入削除」は可（_allRows をマスタ追従＋Undo・同一フィルタ内）。filter/clearFilter は履歴クリア
+    // フィルタ中も「行の挿入削除」は可（_allRows をマスタ追従＋Undo・同一フィルタ内）。filter/clearFilter をはさんでも Undo できる（行そのもので覚える）
     // （ビューindex基準の履歴が境界跨ぎで不整合になるため）。制限: 列の挿入削除・行移動・セル結合はロック。
     isFiltered() { return !!this._allRows; }
     // pred を関数化。関数はそのまま / {col: value|fn} は AND 条件（col は index か data キー） / falsy は解除。
@@ -940,7 +974,6 @@
       if (this.minSpareRows) while (tail > 0 && this._allRows[tail - 1].every(v => v === '')) tail--;
       for (let i = 0; i < this._allRows.length; i++) { const row = this._allRows[i], src = this._allSrc ? this._allSrc[i] : undefined; if (i >= tail || fn(TssGrid._filterCtx(this, row, i, src))) { view.push(row); if (vsrc) vsrc.push(src); } }
       this._src = vsrc; this._metaApply(view);   // 並べ替えの状態と入力順は残す（全部の行は並べ替えた順のまま）
-      this.history.clear();   // ビューindex基準の履歴がフィルタ境界を跨ぐと不整合＝境界で履歴クリア（v1）
       this.buildTable();
       this._afterFilterSelect();
       this._emit('filter', { count: view.length, total: this._allRows.length });
@@ -954,7 +987,6 @@
       this._src = this._allSrc ? this._allSrc.slice() : null;
       this._metaApply(this._allRows.slice());
       this._allRows = this._allSrc = this._meta = this._filterFn = null;   // 並べ替えの状態と入力順は残す
-      this.history.clear();   // フィルタ境界で履歴クリア（境界跨ぎの undo 不整合を回避・v1）
       this._padToMin(); this.buildTable(); this._ensureSpare();
       this._afterFilterSelect();
       this._emit('filter', { count: this.ROWS, total: this.ROWS, cleared: true });
@@ -1421,8 +1453,61 @@
       }
       return out;
     }
-    _cloneCellState() { return { align: new Map(this._align), ro: new Set(this._cellRO) }; }
-    _restoreCellState(s) { this._align = s.align; this._cellRO = s.ro; }
+    // セル単位の状態（整列・読み取り専用）の Undo 用の覚え: 行そのもの＋列（行の並びや数が変わっても同じ行に戻す）
+    _cloneCellState() {
+      const s = { align: [], ro: [] }, rowOf = (k) => { const j = k.indexOf(','); return [this.data[+k.slice(0, j)], +k.slice(j + 1)]; };
+      this._align.forEach((v, k) => { const [row, c] = rowOf(k); if (row) s.align.push([row, c, { ...v }]); });
+      this._cellRO.forEach(k => { const [row, c] = rowOf(k); if (row) s.ro.push([row, c]); });
+      return s;
+    }
+    _restoreCellState(s) {
+      const pos = new Map(this.data.map((row, i) => [row, i]));
+      this._align = new Map(); this._cellRO = new Set();
+      for (const [row, c, v] of s.align) { const i = pos.get(row); if (i !== undefined) this._align.set(i + ',' + c, { ...v }); else this._cellMeta(row, m => m.a.set(c, { ...v })); }
+      for (const [row, c] of s.ro) { const i = pos.get(row); if (i !== undefined) this._cellRO.add(i + ',' + c); else this._cellMeta(row, m => m.ro.add(c)); }
+    }
+    // 絞り込み中に、隠れている行を見えるようにする（全部の行の順番のまま）。行の高さ・セル単位の状態は行ごとの覚え（_meta）から
+    _revealRows(rows) {
+      if (!this._allRows || !rows.length) return;
+      const before = this.data.slice(), vis = new Set(this.data), add = new Set(rows), hOf = new Map(), srcOf = new Map();
+      for (const row of rows) vis.add(row);
+      this.data.forEach((row, i) => { hOf.set(row, this.rowH[i]); if (this._src) srcOf.set(row, this._src[i]); });
+      if (this._allSrc) this._allRows.forEach((row, i) => { if (!srcOf.has(row)) srcOf.set(row, this._allSrc[i]); });
+      const meta = (row) => this._meta && this._meta.get(row);
+      this.data = this._allRows.filter(row => vis.has(row));
+      this.rowH = this.data.map(row => hOf.has(row) ? hOf.get(row) : (meta(row) ? meta(row).h : undefined));
+      if (this._src) this._src = this.data.map(row => srcOf.get(row) || {});
+      this.ROWS = this.data.length;
+      this._rekeyCellState(before);
+      this.data.forEach((row, i) => { if (!add.has(row)) return; const m = meta(row); if (!m) return; m.a.forEach((v, c) => this._align.set(i + ',' + c, v)); m.ro.forEach(c => this._cellRO.add(i + ',' + c)); });
+      if (this.table) this.buildTable();
+    }
+    // 絞り込みで隠れている行の状態は行ごとの覚え（_meta）へ（解除した時に戻る）
+    _cellMeta(row, fn) {
+      if (!row || !this._meta || !this._allRows || !this._allRows.includes(row)) return;
+      let m = this._meta.get(row); if (!m) this._meta.set(row, m = { a: new Map(), ro: new Set(), h: undefined });
+      fn(m);
+    }
+    // 行の並びや数が変わった後に、セル単位の状態を同じ行に付け直す（before: 変わる前の見えている行）。見えなくなった行の分は _meta へ
+    // 全部の行から外れた行（消した行・Undo で外した行）の状態は、その行に付けて取っておく（Undo / Redo で戻った時に付け直す）
+    _rekeyCellState(before) {
+      const gone = this._goneCell || (this._goneCell = new WeakMap());
+      const pos = new Map(this.data.map((row, i) => [row, i])), na = new Map(), nro = new Set();
+      const M = this._allRows ? new Set(this._allRows) : null;
+      const stash = (row) => { let x = gone.get(row); if (!x) gone.set(row, x = { a: new Map(), ro: new Set() }); return x; };
+      const lost = (row, put) => { if (M && M.has(row)) this._cellMeta(row, put); else if (row && !(M ? M.has(row) : pos.has(row))) put(stash(row)); };
+      if (this._align.size || this._cellRO.size) {
+        const at = (k) => { const j = k.indexOf(','), row = before[+k.slice(0, j)]; return [row, +k.slice(j + 1), row ? pos.get(row) : undefined]; };
+        this._align.forEach((v, k) => { const [row, c, i] = at(k); if (i !== undefined) na.set(i + ',' + c, v); else lost(row, m => m.a.set(c, v)); });
+        this._cellRO.forEach(k => { const [row, c, i] = at(k); if (i !== undefined) nro.add(i + ',' + c); else lost(row, m => m.ro.add(c)); });
+      }
+      const was = new Set(before);
+      this.data.forEach((row, i) => {   // 戻ってきた行: 取っておいた状態を付け直す
+        if (was.has(row)) return; const x = gone.get(row); if (!x) return;
+        x.a.forEach((v, c) => na.set(i + ',' + c, v)); x.ro.forEach(c => nro.add(i + ',' + c)); gone.delete(row);
+      });
+      this._align = na; this._cellRO = nro;
+    }
     _remapCellState(fn) { this._align = this._mapCellKeys(this._align, fn); this._cellRO = this._mapCellKeys(this._cellRO, fn); }
     // info.type → キー追従関数（行/列の挿入・削除）。
     _structRemapFn(info) {
@@ -3561,15 +3646,14 @@
       for (let r = 0; r < this.ROWS; r++) (r >= r0 && r <= r1 ? block : rest).push(r);
       const ins = rest.filter(r => r < to).length;         // to より前に残る行数＝挿入位置
       const order = rest.slice(); order.splice(ins, 0, ...block);            // 適用順列 order[newRow]=oldRow
-      const inv = new Array(order.length); order.forEach((o, n) => inv[o] = n);  // 逆順列（undo 用）
-      const grid = this, n = block.length, selBefore = this.snapSel();
+      const grid = this, n = block.length, selBefore = this._selRef(), rowsBefore = this.data.slice();
       const fire = (from, to, source) => { grid._emit('rowMove', Object.assign({ from, to, count: n }, source ? { source } : null)); grid._dataChanged(source || 'moveRows'); };
-      const doMove = () => { grid._applyRowOrder(order); grid.selectRect(ins, 0, ins + n - 1, grid.COLS - 1); };
-      doMove();
+      grid._applyRowOrder(order); grid.selectRect(ins, 0, ins + n - 1, grid.COLS - 1);
+      const rowsAfter = this.data.slice(), first = rowsAfter[ins];   // 前後の並びは行そのもので覚える
       this.history.push({
         label: this.name,
-        apply() { doMove(); fire(r0, ins, 'redo'); },                       // redo
-        revert() { grid._applyRowOrder(inv); grid.focusAndSelect(selBefore); fire(ins, r0, 'undo'); }, // undo（戻した移動も知らせる＝合計/累計/並び順の保存が追従）
+        apply() { grid._reorderTo(rowsAfter); const i = Math.max(0, grid.data.indexOf(first)); grid.selectRect(i, 0, Math.min(grid.ROWS - 1, i + n - 1), grid.COLS - 1); fire(r0, ins, 'redo'); },   // redo
+        revert() { grid._reorderTo(rowsBefore); grid.focusAndSelect(grid._selAt(selBefore)); fire(ins, r0, 'undo'); }, // undo（戻した移動も知らせる＝合計/累計/並び順の保存が追従）
       });
       fire(r0, ins);
     }
@@ -3617,6 +3701,55 @@
 
     // ---- 変更 → コマンド化して history に積む ----
     snapSel() { return { active: { ...this.active }, extent: { ...this.extent } }; }
+    // ---- Undo の覚え: 行は「何行目」でなく行そのもの（行の配列）で覚える ----
+    // 並べ替え・絞り込み・appendRows（履歴の外）で何行目が変わっても、Undo / Redo は同じ行に当たる。履歴を消さずに済む。
+    // カーソルと選択の端: 行そのもの＋見つからない時の何行目
+    _selRef(sel) { const s = sel || this.snapSel(); return { a: this.data[s.active.r] || null, ac: s.active.c, ar: s.active.r, e: this.data[s.extent.r] || null, ec: s.extent.c, er: s.extent.r }; }
+    _selAt(s) {
+      const at = (ref, fb) => { const i = ref ? this.data.indexOf(ref) : -1; return i >= 0 ? i : Math.max(0, Math.min(fb, this.ROWS - 1)); };
+      return { active: { r: at(s.a, s.ar), c: s.ac }, extent: { r: at(s.e, s.er), c: s.ec } };
+    }
+    // 並びを refs の順にする（並べ替え・行の移動の Undo / Redo）。refs に無い行（その後に appendRows で届いた行）は今の場所のまま、
+    // refs の行だけを、その行たちが今いる場所の中で並べ替える＝Undo して Redo すると元どおり。絞り込み中は全部の行で
+    _reorderTo(refs) {
+      const M = this._allRows || this.data, pos = new Map(M.map((r, i) => [r, i]));
+      const seq = refs.filter(r => pos.has(r)), want = new Set(seq), order = M.map((_, i) => i);
+      let k = 0; for (let i = 0; i < M.length; i++) if (want.has(M[i])) order[i] = pos.get(seq[k++]);
+      if (this._allRows) this._applyMasterOrder(order); else this._applyRowOrder(order);
+    }
+    // 行を外す（見えている行・全部の行の両方から）。戻す手がかり（全部の行の中ですぐ後ろにあった行・高さ・元のレコード）を返す
+    _takeRows(refs) {
+      const M = this._allRows || this.data, set = new Set(refs), mpos = new Map(M.map((r, i) => [r, i]));
+      const keep = { rows: refs.filter(r => mpos.has(r)).sort((a, b) => mpos.get(a) - mpos.get(b)), next: new Map(), h: new Map(), src: new Map(), hidden: new Set() };
+      if (this._allRows) { const vis = new Set(this.data); for (const row of keep.rows) if (!vis.has(row)) keep.hidden.add(row); }   // 絞り込みで隠れていた行（戻す時も隠れたまま）
+      for (const row of keep.rows) { const i = mpos.get(row); keep.next.set(row, i + 1 < M.length ? M[i + 1] : null); if (this._allSrc) keep.src.set(row, this._allSrc[i]); }
+      const d = [], h = [], sr = this._src ? [] : null;
+      this.data.forEach((row, i) => { if (set.has(row)) { keep.h.set(row, this.rowH[i]); if (this._src && !keep.src.has(row)) keep.src.set(row, this._src[i]); } else { d.push(row); h.push(this.rowH[i]); if (sr) sr.push(this._src[i]); } });
+      this.data = d; this.rowH = h; if (sr) this._src = sr; this.ROWS = d.length;
+      if (this._allRows) { const m = [], ms = this._allSrc ? [] : null; this._allRows.forEach((row, i) => { if (!set.has(row)) { m.push(row); if (ms) ms.push(this._allSrc[i]); } }); this._allRows = m; if (ms) this._allSrc = ms; }
+      return keep;
+    }
+    // _takeRows で外した行を元の場所（すぐ後ろにあった行の手前）へ戻す。外した時に見えていた行は見える・隠れていた行は隠れたまま
+    _putRows(keep) {
+      const back = new Set(keep.rows), before = new Map();   // すぐ後ろにあった行 → その手前に入れる行（元の順）
+      for (const row of keep.rows) { let a = keep.next.get(row); while (a && back.has(a)) a = keep.next.get(a); (before.get(a) || before.set(a, []).get(a)).push(row); }
+      const M = this._allRows || this.data, out = [], seen = new Set(M);
+      for (const row of M) { const b = before.get(row); if (b) out.push(...b); out.push(row); }
+      for (const [a, b] of before) if (a === null || !seen.has(a)) out.push(...b);   // 後ろの行が無い・もう無い＝最後
+      const srcOf = new Map(), hOf = new Map();
+      if (this._allRows) { if (this._allSrc) this._allRows.forEach((row, i) => srcOf.set(row, this._allSrc[i])); }
+      else if (this._src) this.data.forEach((row, i) => srcOf.set(row, this._src[i]));
+      this.data.forEach((row, i) => hOf.set(row, this.rowH[i]));
+      for (const row of keep.rows) { if (!srcOf.has(row)) srcOf.set(row, keep.src.get(row) || {}); hOf.set(row, keep.h.get(row)); if (this._meta && !this._meta.has(row)) this._meta.set(row, { a: new Map(), ro: new Set(), h: undefined }); }
+      const src = (row) => srcOf.get(row) || {};
+      if (this._allRows) {
+        const vis = new Set(this.data); for (const row of keep.rows) if (!keep.hidden.has(row)) vis.add(row);
+        this._allRows = out; if (this._allSrc) this._allSrc = out.map(src);
+        this.data = out.filter(row => vis.has(row));
+      } else this.data = out;
+      this.rowH = this.data.map(row => hOf.get(row)); if (this._src) this._src = this.data.map(src);
+      this.ROWS = this.data.length;
+    }
     setCell(r, c, val, changes) {
       if (this.data[r] === TssGrid.PENDING) return;   // 遅延ロードの読み込み中の行は書けない（「未取得のセルは編集不可」。setValue / setCells で例外になっていた）
       if (this.data[r][c] === val) return;
@@ -3633,16 +3766,32 @@
       // 大量（大きな貼り付けの Undo 等）は1セルずつ描かず、最後に表を1回描く（1セルずつ＝1万行×10列で100秒超かかっていた）
       const big = !this._renderPaused && changes.length >= 200 && changes.length * 10 >= this.ROWS;
       if (big) this._renderPaused = true;
-      try { for (const ch of changes) { if (this._tc) this._tcTouch(this.data[ch.r]); this.data[ch.r][ch.c] = ch[key]; this._renderCell(ch.r, ch.c); } }
+      // 行そのもの（ch.row）で覚えた変更は、その行の今の何行目へ。絞り込みで隠れている行は見えるようにしてから戻す
+      // （何が戻ったか見える・ふつうの変更と同じ一覧で知らせる＝変更の一覧で動くプラグイン〔ふりがな・共有・式〕にも届く）
+      let revealed = false;
+      if (this._allRows && changes.some(ch => ch.row)) {
+        const vis = new Set(this.data), all = new Set(this._allRows), back = [];
+        for (const ch of changes) if (ch.row && !vis.has(ch.row) && all.has(ch.row) && !back.includes(ch.row)) back.push(ch.row);
+        if (back.length) { this._revealRows(back); revealed = true; }
+      }
+      const pos = changes.some(ch => ch.row) ? new Map(this.data.map((row, i) => [row, i])) : null, shown = [];
+      let hidden = false;   // もう全部の行に無い行（値だけ書く）
+      try {
+        for (const ch of changes) {
+          if (ch.row) { const i = pos.get(ch.row); if (i === undefined) { if (this._tc) this._tcTouch(ch.row); ch.row[ch.c] = ch[key]; hidden = true; continue; } ch.r = i; }
+          if (this._tc) this._tcTouch(this.data[ch.r]); this.data[ch.r][ch.c] = ch[key]; this._renderCell(ch.r, ch.c); shown.push(ch);
+        }
+      }
       finally { if (big) { this._renderPaused = false; this._renderDirty = false; this.buildTable(); } }
       this._syncHeaderCheckboxes();   // undo/redo でもヘッダ全選択を同期
       this.renderDump();
       if (source) {
         const fromKey = key === 'neu' ? 'old' : 'neu';
-        const pub = changes.map(ch => ({ r: ch.r, c: ch.c, key: this._key(ch.c), oldValue: ch[fromKey], newValue: ch[key] }));
-        if (this._has('afterChange')) this._emit('afterChange', { changes: pub, source });
-        this._dataChanged(source, pub);
+        const pub = shown.map(ch => ({ r: ch.r, c: ch.c, key: this._key(ch.c), oldValue: ch[fromKey], newValue: ch[key] }));
+        if (this._has('afterChange') && pub.length) this._emit('afterChange', { changes: pub, source });
+        this._dataChanged(source, hidden ? null : pub);   // 隠れている行も変わった＝一覧を付けない（全部を見直す）
       }
+      if (revealed && this._allRows) this._emit('filter', { count: this.ROWS, total: this._allRows.length });   // 見える行が増えた＝件数（○件中△件）も知らせる
     }
     // 変更の1件（公開の形）: { r, c, key, oldValue, newValue }。source は info の側に1つ
     _pubChanges(changes) { return changes.map(ch => ({ r: ch.r, c: ch.c, key: this._key(ch.c), oldValue: ch.old, newValue: ch.neu })); }
@@ -3704,11 +3853,14 @@
       const grid = this;
       // minSpareRows: この編集で末尾スペア行が自動追加された分を、履歴コマンドに畳み込む
       // （undo で編集値と一緒に追加行も外す／redo で戻す）＝「自動行追加が undo で消えない」不具合の解消。
+      for (const ch of changes) ch.row = this.data[ch.r];   // Undo は行そのものに当てる（何行目は変わることがある）
+      const selB = this._selRef(selBefore), selA = this._selRef(selAfter);
       const spareAdded = this._ensureSpare();
+      let spareKept = null;
       this.history.push({
         label: this.name,
-        apply() { grid._applyCells(changes, 'neu', 'redo'); grid._addSpareRows(spareAdded); grid.focusAndSelect(selAfter); },
-        revert() { grid._applyCells(changes, 'old', 'undo'); grid._removeSpareRows(spareAdded); grid.focusAndSelect(selBefore); },
+        apply() { grid._applyCells(changes, 'neu', 'redo'); grid._addSpareRows(spareAdded, spareKept); grid.focusAndSelect(grid._selAt(selA)); },
+        revert() { grid._applyCells(changes, 'old', 'undo'); spareKept = grid._removeSpareRows(spareAdded); grid.focusAndSelect(grid._selAt(selB)); },
       });
       const pub = (this._has('afterChange') || this._has('dataChange')) ? this._pubChanges(changes) : null;
       if (this._has('afterChange')) this._emit('afterChange', { changes: pub, source });
@@ -3819,20 +3971,25 @@
       return added;
     }
     // pushCmd の undo/redo 用: minSpareRows で自動追加された末尾空行 n 行を、編集の取消/やり直しと一緒に外す/戻す。
-    _addSpareRows(rows) {
+    // Undo で外した空行は、外した時の場所（全部の行の中ですぐ後ろにあった行の手前）へ戻す。
+    // 最後に付け直すと、その間に appendRows で届いた行の後ろに入り、並びが変わっていた
+    _addSpareRows(rows, kept) {
       if (!rows || !rows.length) return;
-      for (const row of rows) this._pushSpareRow(row);   // 同じ行（参照）を末尾に戻す
+      const before = this.data.slice();
+      if (kept) { for (const row of kept.rows) { row.length = 0; for (let c = 0; c < this.COLS; c++) row.push(''); (this._spareRows || (this._spareRows = new WeakSet())).add(row); } this._putRows(kept); }
+      else for (const row of rows) this._pushSpareRow(row);   // 同じ行（参照）を末尾に戻す
+      this._rekeyCellState(before);   // 途中に戻した時、後ろの行のセル単位の状態も同じ行に
       this.buildTable();
     }
+    // 外した手がかりを返す（_addSpareRows に渡す）。全部の行が1行も無くならないように（見えている行は0行になってよい＝絞り込み中）
     _removeSpareRows(rows) {
-      if (!rows || !rows.length) return;
-      for (const ref of rows) {
-        if (this.ROWS <= 1) break;   // 最低1行は残す（防御）
-        const r = this.data.lastIndexOf(ref);
-        if (r >= 0) { this.data.splice(r, 1); this.rowH.splice(r, 1); if (this._src) this._src.splice(r, 1); this.ROWS--; }
-        if (this._allRows) { const i = this._allRows.lastIndexOf(ref); if (i >= 0) { this._allRows.splice(i, 1); if (this._allSrc) this._allSrc.splice(i, 1); } }
-      }   // 絞り込み中は全件からも外す
+      if (!rows || !rows.length) return null;
+      const M = this._allRows || this.data, has = new Set(M), take = rows.filter(r => has.has(r));
+      while (take.length && M.length - take.length < 1) take.pop();
+      const before = this.data.slice(), kept = take.length ? this._takeRows(take) : null;
+      if (kept) this._rekeyCellState(before);
       this.buildTable();
+      return kept;
     }
     // 末尾に空の入力行を1行足す（絞り込み中は全件の最後にも同じ行を足す＝外した時の並びでも最後）
     _pushSpareRow(row) {
@@ -3849,21 +4006,24 @@
     _structCmd(doIt, undoIt, selAfterFn, selBefore, info) {
       // 挿入/削除の「前」フック。false で中止（履歴にも積まない）。redo では呼ばれない（確定済みの再実行）。
       if (!this._skipBeforeStruct && !this._emit('beforeStructureChange', Object.assign({}, info))) return;   // 一括(飛び飛びの deleteRows([…]) 等)は呼び出し側で1回だけ
-      const grid = this, remap = this._structRemapFn(info);
+      const grid = this, remap = this._structRemapFn(info), selB = this._selRef(selBefore);
       const cellBefore = this._cloneCellState();   // セル状態(整列/RO)の undo 用スナップショット
       const mergeBefore = this._merges ? this._merges.map(m => ({ ...m })) : null;   // 結合の undo 用スナップショット
-      const run = () => { doIt(); if (remap) grid._remapCellState(remap); grid._remapMerges(info); };   // 構造変更＋セル状態キー＋結合座標を追従
-      run(); this.buildTable(); const selAfter = selAfterFn();
+      const rowOp = info.type === 'insertRow' || info.type === 'insertRows' || info.type === 'deleteRows';
+      // 構造変更＋セル状態キー＋結合座標を追従。行の追加・削除は行そのもので付け直す（Redo で入る場所が最初と違うことがある＝何行目でずらさない）
+      const run = () => { const before = grid.data.slice(); doIt(); if (rowOp) grid._rekeyCellState(before); else if (remap) grid._remapCellState(remap); grid._remapMerges(info); };
+      run(); this.buildTable(); const selAfter = selAfterFn(), selA = this._selRef(selAfter);
       this.focusAndSelect(selAfter);
       // 末尾の空行確保（minSpareRows）。足した分は同じ Undo に畳む（値の変更の pushCmd と同じ）＝空行を消して Undo すると空行が2つになっていた
       const spareAdded = this._ensureSpare();
+      let spareKept = null;
       // 後の知らせ。やり直し・取り消しは info.source = 'redo' / 'undo'（行の移動・値の変更と同じ）
       const after = (source) => { grid._emit('afterStructureChange', Object.assign({}, info, source ? { source } : null)); grid._dataChanged(source || info.type); };
       after();
       this.history.push({
         label: this.name,
-        apply() { run(); grid.buildTable(); grid._addSpareRows(spareAdded); grid.focusAndSelect(selAfter); after('redo'); },
-        revert() { grid._removeSpareRows(spareAdded); undoIt(); grid._restoreCellState(cellBefore); grid._merges = mergeBefore ? mergeBefore.map(m => ({ ...m })) : null; grid.buildTable(); grid.focusAndSelect(selBefore); after('undo'); },
+        apply() { run(); grid.buildTable(); grid._addSpareRows(spareAdded, spareKept); grid.focusAndSelect(grid._selAt(selA)); after('redo'); },
+        revert() { spareKept = grid._removeSpareRows(spareAdded); const before = grid.data.slice(); undoIt(); if (rowOp) grid._rekeyCellState(before); else grid._restoreCellState(cellBefore); grid._merges = mergeBefore ? mergeBefore.map(m => ({ ...m })) : null; grid.buildTable(); grid.focusAndSelect(grid._selAt(selB)); after('undo'); },
       });
     }
     // フィルタ中の挿入位置をマスタ(_allRows)へ写像。at=挿入後のビュー位置(data[at]=新行)。
@@ -3885,10 +4045,11 @@
       this._normalizeArrays();
       const at = Math.max(0, Math.min(this.ROWS, where === 'below' ? ri + 1 : ri));
       const before = this.snapSel(), grid = this, c = this.active.c, frozenBump = at < this.frozenRows;
-      let refs;   // 挿入した行参照の配列（フィルタ中の _allRows 追従・undo 用に保持）
+      let refs = null, kept = null;   // 足した行そのもの・Undo で外した時の戻す手がかり（Redo は同じ行を同じ場所へ）
       const doIt = () => {
-        refs = []; const hs = [], srcs = grid._src ? [] : null;
-        for (let k = 0; k < count; k++) { refs.push(new Array(grid.COLS).fill('')); hs.push(undefined); if (srcs) srcs.push({}); }
+        if (kept) { grid._putRows(kept); if (frozenBump) grid.frozenRows += count; return; }   // Redo
+        refs = []; const hs = [], srcs = [];
+        for (let k = 0; k < count; k++) { refs.push(new Array(grid.COLS).fill('')); hs.push(undefined); srcs.push({}); }
         // マスタ挿入位置は data を splice する前の位置関係から決める（_masterInsertIndex と同じ規則をバッチ用に）
         let mi = -1;
         if (grid._allRows) {
@@ -3897,14 +4058,10 @@
           else if (at - 1 >= 0) { const i = grid._allRows.indexOf(grid.data[at - 1]); if (i >= 0) mi = i + 1; }
         }
         grid.data.splice(at, 0, ...refs); grid.rowH.splice(at, 0, ...hs); if (grid._src) grid._src.splice(at, 0, ...srcs); grid.ROWS += count;
-        if (grid._allRows) { grid._allRows.splice(mi, 0, ...refs); if (grid._allSrc) grid._allSrc.splice(mi, 0, ...refs.map(() => ({}))); }   // マスタにも一括挿入
+        if (grid._allRows) { grid._allRows.splice(mi, 0, ...refs); if (grid._allSrc) grid._allSrc.splice(mi, 0, ...srcs); }   // マスタにも一括挿入（元のレコードは見えている行と同じ物）
         if (frozenBump) grid.frozenRows += count;
       };
-      const undoIt = () => {
-        grid.data.splice(at, count); grid.rowH.splice(at, count); if (grid._src) grid._src.splice(at, count); grid.ROWS -= count;
-        if (grid._allRows && refs) { for (const ref of refs) { const i = grid._allRows.indexOf(ref); if (i >= 0) { grid._allRows.splice(i, 1); if (grid._allSrc) grid._allSrc.splice(i, 1); } } }
-        if (frozenBump) grid.frozenRows -= count;
-      };
+      const undoIt = () => { kept = grid._takeRows(refs); if (frozenBump) grid.frozenRows -= count; };
       const type = count === 1 ? 'insertRow' : 'insertRows';   // 単行は従来どおり type:'insertRow'（後方互換）／複数は 'insertRows'
       this._structCmd(doIt, undoIt, () => ({ active: { r: at, c }, extent: { r: at + count - 1, c } }), before, { type, at, count });
     }
@@ -3918,20 +4075,9 @@
       this._normalizeArrays();
       const before = this.snapSel(), grid = this, c = this.active.c;
       const frozenDelta = Math.max(0, Math.min(r1, this.frozenRows - 1) - r0 + 1);   // 固定行内で消える行数
-      let saved;
-      const doIt = () => {
-        saved = { rows: grid.data.splice(r0, n), hs: grid.rowH.splice(r0, n), src: grid._src ? grid._src.splice(r0, n) : null }; grid.ROWS -= n; grid.frozenRows -= frozenDelta;
-        if (grid._allRows) {   // マスタからも参照で除去（master index を undo 用に記録）
-          saved.mis = []; saved.msrc = grid._allSrc ? [] : null;
-          for (const ref of saved.rows) { const i = grid._allRows.indexOf(ref); if (i >= 0) { saved.mis.push(i); grid._allRows.splice(i, 1); if (grid._allSrc) { saved.msrc.push(grid._allSrc[i]); grid._allSrc.splice(i, 1); } } else saved.mis.push(-1); }
-        }
-      };
-      const undoIt = () => {
-        grid.data.splice(r0, 0, ...saved.rows); grid.rowH.splice(r0, 0, ...saved.hs); if (grid._src) grid._src.splice(r0, 0, ...saved.src); grid.ROWS += n; grid.frozenRows += frozenDelta;
-        if (grid._allRows && saved.mis) {   // 記録 index へ逆順で戻す（前から戻すと index がズレるため）
-          for (let k = saved.mis.length - 1; k >= 0; k--) { const mi = saved.mis[k]; if (mi < 0) continue; grid._allRows.splice(mi, 0, saved.rows[k]); if (grid._allSrc) grid._allSrc.splice(mi, 0, saved.msrc[k]); }
-        }
-      };
+      let refs = null, kept = null;   // 消した行そのもの・戻す手がかり（全部の行の中ですぐ後ろにあった行）。Redo は同じ行を外す
+      const doIt = () => { if (!refs) refs = grid.data.slice(r0, r0 + n); kept = grid._takeRows(refs); grid.frozenRows -= frozenDelta; };
+      const undoIt = () => { grid._putRows(kept); grid.frozenRows += frozenDelta; };
       this._structCmd(doIt, undoIt, () => { const rr = Math.min(r0, grid.ROWS - 1); return { active: { r: rr, c }, extent: { r: rr, c } }; }, before, { type: 'deleteRows', r0, r1 });
     }
     // 右端🗑の「最後の1行」用: 0行にはできない（削除ガード）ので、行は残して中身だけ空にする
@@ -3954,14 +4100,14 @@
       const label = TssGrid._colLabel(this.COLS), frozenBump = at < this.frozenCols;
       const doIt = () => {
         grid.headers.splice(at, 0, label); grid.columns.splice(at, 0, undefined); grid.colW.splice(at, 0, undefined);
-        for (const row of grid.data) row.splice(at, 0, '');
+        for (const row of (grid._allRows || grid.data)) row.splice(at, 0, '');   // 絞り込みで隠れている行も（Undo / Redo は絞り込み中にも来る）
         grid.COLS++; if (frozenBump) grid.frozenCols++;
         grid.hiddenCols = new Set([...grid.hiddenCols].map(h => h >= at ? h + 1 : h));   // 隠し列インデックスをずらす
         grid._sortState = grid._sortState.map(s => s.c >= at ? { c: s.c + 1, dir: s.dir } : s);   // 並べ替えの列も
       };
       const undoIt = () => {
         grid.headers.splice(at, 1); grid.columns.splice(at, 1); grid.colW.splice(at, 1);
-        for (const row of grid.data) row.splice(at, 1);
+        for (const row of (grid._allRows || grid.data)) row.splice(at, 1);
         grid.COLS--; if (frozenBump) grid.frozenCols--;
         grid.hiddenCols = new Set([...grid.hiddenCols].map(h => h > at ? h - 1 : h));
         grid._sortState = grid._sortState.map(s => s.c > at ? { c: s.c - 1, dir: s.dir } : s);
@@ -3981,7 +4127,8 @@
       const frozenDelta = Math.max(0, Math.min(c1, this.frozenCols - 1) - c0 + 1);
       let saved;
       const doIt = () => {
-        saved = { headers: grid.headers.splice(c0, m), cfgs: grid.columns.splice(c0, m), ws: grid.colW.splice(c0, m), cells: grid.data.map(row => row.splice(c0, m)), hidden: [...grid.hiddenCols], sort: grid._sortState };
+        const cells = new Map(); for (const row of (grid._allRows || grid.data)) cells.set(row, row.splice(c0, m));   // 消した列の値は行そのもので覚える（隠れている行も）
+        saved = { headers: grid.headers.splice(c0, m), cfgs: grid.columns.splice(c0, m), ws: grid.colW.splice(c0, m), cells, hidden: [...grid.hiddenCols], sort: grid._sortState };
         grid.COLS -= m; grid.frozenCols -= frozenDelta;
         grid.hiddenCols = new Set(saved.hidden.filter(h => h < c0 || h > c1).map(h => h > c1 ? h - m : h));   // 削除分を除き残りをずらす
         grid._sortState = saved.sort.filter(s => s.c < c0 || s.c > c1).map(s => s.c > c1 ? { c: s.c - m, dir: s.dir } : s);   // 消した列の並べ替えは外す
@@ -3989,7 +4136,7 @@
       const undoIt = () => {
         grid.headers.splice(c0, 0, ...saved.headers); grid.columns.splice(c0, 0, ...saved.cfgs); grid.colW.splice(c0, 0, ...saved.ws);
         // 消した後に appendRows（履歴に積まない）で行が増えていても落ちない＝増えた行の消した列は空で戻す
-        grid.data.forEach((row, i) => row.splice(c0, 0, ...(saved.cells[i] || new Array(m).fill(''))));
+        for (const row of (grid._allRows || grid.data)) row.splice(c0, 0, ...(saved.cells.get(row) || new Array(m).fill('')));
         grid.COLS += m; grid.frozenCols += frozenDelta;
         grid.hiddenCols = new Set(saved.hidden);   // 隠し状態を完全復元
         grid._sortState = saved.sort;
@@ -4029,7 +4176,7 @@
     _batchHistory(fn) {
       const h = this.history, orig = h.push, origClear = h.clear, batch = [];
       h.push = (cmd) => { batch.push(cmd); };
-      h.clear = function () { batch.length = 0; return origClear.apply(this, arguments); };   // 中で履歴が消えた（絞り込み・setData など）＝それより前の変更は戻せない
+      h.clear = function () { batch.length = 0; return origClear.apply(this, arguments); };   // 中で履歴が消えた（setData など）＝それより前の変更は戻せない
       let ret;
       try { ret = fn(); } finally { h.push = orig; h.clear = origClear; }
       if (batch.length <= 1) { if (batch.length) orig.call(h, batch[0]); return ret; }
@@ -4041,7 +4188,7 @@
       return ret;
     }
     // 中でした変更（setValue・setCells・行や列の足し引き・並べ替えなど）を Undo の1段にまとめ、描くのも最後に1回にする。fn の戻り値を返す。
-    // 知らせ（onAfterChange など）は、中の操作ごとに今までどおり出る。中で履歴が消える操作（filter・setData など）をすると、それより前の変更は戻せない。
+    // 知らせ（onAfterChange など）は、中の操作ごとに今までどおり出る。中で履歴が消える操作（setData など）をすると、それより前の変更は戻せない。
     batch(fn) {
       if (typeof fn !== 'function') throw _tgLoud('[TssGrid] batch には関数を渡してください');
       if (this.mode === 'edit') this._commitActive();
@@ -4275,6 +4422,21 @@
       return (dLeft > dRight)
         ? { r0: src.r0, r1: src.r1, c0: this.clampC(pc), c1: src.c1 }
         : { r0: src.r0, r1: src.r1, c0: src.c0, c1: this.clampC(pc) };
+    }
+    // 並べ替えの比べ方: 数字どうしは数の大小、数字と文字なら数字が先（Excel と同じ）、文字どうしはロケールの順。
+    // 「片方でも文字なら文字で比べる」だと 12 < 12x < 7 なのに 12 > 7 となり、順番が1つに決まらなかった（並べ方の手順で結果が変わる）
+    static _cmpVal(va, vb) {
+      const na = TssGrid.toNum(va), nb = TssGrid.toNum(vb);
+      if (na !== null && nb !== null) return na - nb;
+      if (na !== null) return -1;
+      if (nb !== null) return 1;
+      return String(va).localeCompare(String(vb));
+    }
+    // 並べ替えの比べ方（向きつき）: 空のセルは昇順でも降順でも最後（Excel と同じ）。空でない物どうしは _cmpVal に向きを掛ける
+    static _cmpSort(va, vb, sgn) {
+      const ea = va == null || va === '', eb = vb == null || vb === '';
+      if (ea || eb) return ea === eb ? 0 : (ea ? 1 : -1);
+      return TssGrid._cmpVal(va, vb) * (sgn < 0 ? -1 : 1);
     }
     static toNum(v) { const t = String(v).trim(); if (t === '') return null; const n = Number(t); return Number.isFinite(n) ? n : null; }
     static fmtNum(n) { return (Math.round(n * 1e10) / 1e10).toString(); }

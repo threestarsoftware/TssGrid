@@ -94,6 +94,8 @@
         recalcRows(rows);
       }),
       grid.on('dataChange', function (info) { if (!info.changes) recalcAll(); }),   // 行の追加（新しい行の formula を埋める）・setData・並べ替え など
+      // 絞り込みが変わった（解除も）: 見えている行だけ計算しているので、見えるようになった行（絞り込み中に読み込んだ行など）を計算する（合計・累計と同じ）
+      grid.on('filter', function () { recalcAll(); }),
     ];
 
     recalcAll();   // 初期計算

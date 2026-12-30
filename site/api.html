@@ -283,6 +283,10 @@ flex 列が全部 maxWidth に当たって余った幅は、stretchH があれ�
 html:true 併用でセル内にボタン/アイコン等の HTML を描ける（空セルでも実行される）。</td></tr>
 <tr><td><code>formatEmpty</code></td><td><code class="ty">boolean</code></td><td>true で、セルが空でも関数 `format` を呼ぶ（既定 false＝空はそのまま空）。
 値を持たず行から計算して見せる列（金額＝数量×単価 など）に。例 `{ readOnly:true, formatEmpty:true, format:(v,{r},row)=&gt;… }`</td></tr>
+<tr><td><code>sortValue</code></td><td><code class="ty">(value: any, ctx: CellCtx) =&gt; any</code></td><td>並べ替えに使う値（sortBy・sortByCols・TssSort・並べ替え中の appendRows の差し込み位置）。セルの値の代わりにこの値で比べる＝見た目も値も変えない。
+表示用の文字の日時を元の日時で（`(v, { src }) =&gt; src.createdAt`）／漢字を読みで（`(v, { src }) =&gt; src.nameKana`）並べる時に。
+数は大きさ・文字は辞書の順・Date は時刻で比べる。空（'' / null）は昇順でも降順でも最後。1行につき1回だけ呼ぶ。
+ctx.r は今の行番号（絞り込みで隠れた行は -1）＝行の値は ctx.row / ctx.src で取る。</td></tr>
 <tr><td><code>trackChanges</code></td><td><code class="ty">boolean</code></td><td>false でこの列を変更の追跡（trackChanges）の対象から外す（計算で出す列など）。</td></tr>
 <tr><td><code>thousands</code></td><td><code class="ty">boolean</code></td><td>数値型: 千区切り表示。</td></tr>
 <tr><td><code>prefix</code></td><td><code class="ty">string</code></td><td>数値型: 接頭辞（例 '¥'）。</td></tr>
@@ -338,7 +342,7 @@ buildTable 全再描画をせず、スクロール位置・アクティブセル
 「先頭ページを描く→残りを idle で appendRows」して first-paint を早める土台（既存の setData/insertRows 経路は不変）。
 rows は現在のデータと同形（オブジェクトモードはオブジェクト配列／配列モードは行配列）。
 絞り込み中は、全部の行（getAllRows）に足したうえで、今の条件に合う行だけを見える行に入れる（onFilter で件数も知らせる）。
-並べ替え中（sortBy / sortByCols）は、足した行を今の並べ替えの位置に入れる（今の行は動かさない・カーソルは同じ行のまま）。並びの途中に入った時は、それより前の Undo は消える（読み込みの途中に打ち終えた値も戻せない）。並べ替えの後に書き換えて並びから外れた行は、位置を決める時に比べない。編集中（日本語の変換中も）に届いた行は、いったん最後に付き、編集が終わってから並べ替えの位置へ動く（打ちかけを勝手に確定しない）。
+並べ替え中（sortBy / sortByCols）は、足した行を今の並べ替えの位置に入れる（今の行は動かさない・カーソルは同じ行のまま）。並べ替えの後に書き換えて並びから外れた行は、位置を決める時に比べない。編集中（日本語の変換中も）に届いた行は、いったん最後に付き、編集が終わってから並べ替えの位置へ動く（打ちかけを勝手に確定しない）。
 0件の表の仮の空の行は、読み込んだ行に置き換わる。「行を足す」ボタンには insertRow(grid.rowCount - 1, 'below')（Undo でき、0件の表でも1行増える）。</p></div>
 <div class="api-m"><code class="sig">setRowCount(total: number): void</code><p>【実験的】遅延ロード(push・on-demand)。総行数を total に確保し、未取得ぶんを PENDING 行で埋める（virtual 前提）。
 dataComplete=false になり、この間 minSpareRows は自動無効。onViewportChange で「今要る範囲」を受け fillRows で埋める流れ。
@@ -373,7 +377,7 @@ minSpareRows の末尾の空の入力行は条件に関係なく残る（絞り�
 <div class="api-m"><code class="sig">getSourceRow(r: number): Record&lt;string, any&gt; | null | undefined</code><p>行 r の元のレコード（オブジェクトの data の時。関数の `ctx.src` と同じ物）。配列の data の表では `null`、範囲の外と読み込み中の行は `undefined`。
 渡すのはその物。列に出していない値（行の番号やサーバの版など）は書き換えてよく、`getRows` の出力にも残る。列に出している値は `setValue` で書く。</p></div>
 <div class="api-m"><code class="sig">batch(fn: () =&gt; T): T</code><p>中でした変更を Undo の1段にまとめ、描くのも最後に1回にする。`fn` の戻り値を返す。知らせ（`onAfterChange` など）は中の操作ごとに出る。
-中で履歴が消える操作（`filter`・`setData` など）をすると、それより前の変更は戻せない。</p></div>
+中で履歴が消える操作（`setData` など）をすると、それより前の変更は戻せない。</p></div>
 </div>
 <h3 id="m-2">選択 / カーソル</h3>
 <div class="api-list">

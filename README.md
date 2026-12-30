@@ -255,6 +255,15 @@ grid.sortRows((a, b) => a.qty - b.qty);   // 任意比較（行はオブジェ�
 - `sortBy`/`sortByCols`/`sortRows` は**データ実体を並べ替え**ます。整列・セル readOnly・checkbox・隠しフィールド（`_src`）は**行ごと追従**します。**Undo には積みません**（書式系と同じ割り切り）。
 - `sortByCols` の各段は `sortBy` と**同じ比較規則**（数値/文字列自動判定）。安定ソートなので、全段が同値の行は**元の並びを保ちます**。**多段ソートのヘッダUI（▲▼アイコン＋優先度番号・本体クリックで列選択と両立）**は `onHeaderRender` を使った → 動く例: [`examples/multisort.html`](https://tssgrid.threestarsoftware.co.jp/examples/multisort.html)。
 - **未入力（空）行はソート対象外**＝元の順序のまま**最下部に固定**（`minSpareRows` の追加用行が上に来ない）。
+- **比べ方**: 数は大きさ、文字は辞書の順（数は文字より前）、空のセルは昇順でも降順でも最後。比べるのは**表示でなくデータの値**＝日付は `'2026-12-30'` のような並ぶ形で持ち、見た目は列の `format` で作れば正しく並ぶ。
+- **列の `sortValue`**＝並べ替えに使う値を列ごとに渡す（`sortBy`・`sortByCols`・TssSort・並べ替え中の `appendRows` の差し込み位置がみな使う）。見た目も値も変えない。表示用の文字の日時を元の日時で、漢字を読みで並べる時に（ブラウザは漢字の読みを知らない＝文字コードに近い順になる）:
+  ```js
+  columns: [
+    { data: 'createdAtDisplay', sortValue: (v, { src }) => src.createdAt },  // 表示用の文字でも元の日時で
+    { data: 'name',             sortValue: (v, { src }) => src.nameKana },   // 漢字は読みで
+  ]
+  ```
+  ctx は他の列の関数と同じ形（`row`・`src`・`key` …）。`r` は今の行番号で、絞り込みで隠れた行は `-1`。Date を返せば時刻で比べる。1行につき1回だけ呼ぶ。
 - `clearSort()` で**初期状態（入力順）に戻せます**（`isSorted()` で判定）。行参照ベースなので**編集してもズレず**、ソート後に追加した行は末尾へ、削除済みは無視。
 
 **ヘッダクリックで並べ替え（▲▼インジケータ付き）も外部で**組めます（→ 動く例: [`examples/sort.html`](https://tssgrid.threestarsoftware.co.jp/examples/sort.html)）:
@@ -372,7 +381,7 @@ grid.getAllRows();                     // マスタ全行（フィルタ中で�
 - **フィルタ中の行挿入/削除OK**（マスタへ追従＋**Undo対応**／同一フィルタ内）。**ソートはビュー内**で有効。
 - **`minSpareRows` の末尾の空の入力行は、条件に関係なく残る**＝絞り込んだまま新しい行を打てる。打てば次の空の行が足され（外した時の並びでも最後）、打った行・`pasteAutoGrow` で貼って増えた行は**その場では消さない**（Excel と同じ・次に絞り込み直した時に条件で振り分け）。途中の空の行は今までどおり条件で振り分ける。
 - **選択/ナビ/結合/幾何はビューのまま無改変**＝フィルタ未使用なら一切コスト無し。
-- 制限（v1）: フィルタ中は **列の挿入削除・行移動・セル結合**はロック（解除してから）。`filter`/`clearFilter` は**Undo履歴をクリア**（ビューindex基準の履歴が境界を跨ぐと不整合になるため）。
+- 制限（v1）: フィルタ中は **列の挿入削除・行移動・セル結合**はロック（解除してから）。Undo は行そのもので覚えているので、`filter`/`clearFilter` をはさんでも戻せる（絞り込みで隠れている行は、見えるようにしてから戻す）。
 - **フィルタUI**（ヘッダの絞り込み等）はコアに入れず**プラグイン** `tss-filter`（下記）で。
 
 ### 仮想スクロール（`virtual: true`）
@@ -443,6 +452,7 @@ plugins: [ TssSort.plugin() ]                                  // 全リーフ�
 plugins: [ TssSort.plugin({ columns:['createdAt', 'workDate'] }) ]  // 対象列を限定
 plugins: [ TssSort.plugin({ initial:{ col:'createdAt', dir:'desc' } }) ]  // 初期の並び
 plugins: [ TssSort.plugin({ iconOnly:true }) ]                 // ▲▼ の所だけ（本体クリックは純粋に選択）
+plugins: [ TssSort.plugin({ cycle:['desc', 'asc'] }) ]         // 押すたびに ▼ と ▲ を入れ替える（元の順へは戻らない。既定は ['asc','desc','none']）
 grid.getPlugin('sort').getState();   // { col, dir } または null
 grid.getPlugin('sort').clear();      // 入力順へ戻す
 ```

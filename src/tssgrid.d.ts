@@ -155,6 +155,11 @@ export interface ColumnDef {
   /** true で、セルが空でも関数 `format` を呼ぶ（既定 false＝空はそのまま空）。
    *  値を持たず行から計算して見せる列（金額＝数量×単価 など）に。例 `{ readOnly:true, formatEmpty:true, format:(v,{r},row)=>… }` */
   formatEmpty?: boolean;
+  /** 並べ替えに使う値（sortBy・sortByCols・TssSort・並べ替え中の appendRows の差し込み位置）。セルの値の代わりにこの値で比べる＝見た目も値も変えない。
+   *  表示用の文字の日時を元の日時で（`(v, { src }) => src.createdAt`）／漢字を読みで（`(v, { src }) => src.nameKana`）並べる時に。
+   *  数は大きさ・文字は辞書の順・Date は時刻で比べる。空（'' / null）は昇順でも降順でも最後。1行につき1回だけ呼ぶ。
+   *  ctx.r は今の行番号（絞り込みで隠れた行は -1）＝行の値は ctx.row / ctx.src で取る。 */
+  sortValue?: (value: any, ctx: CellCtx) => any;
   /** false でこの列を変更の追跡（trackChanges）の対象から外す（計算で出す列など）。 */
   trackChanges?: boolean;
   /** 数値型: 千区切り表示。 */
@@ -651,7 +656,7 @@ export declare class TssGrid {
    * 「先頭ページを描く→残りを idle で appendRows」して first-paint を早める土台（既存の setData/insertRows 経路は不変）。
    * rows は現在のデータと同形（オブジェクトモードはオブジェクト配列／配列モードは行配列）。
    * 絞り込み中は、全部の行（getAllRows）に足したうえで、今の条件に合う行だけを見える行に入れる（onFilter で件数も知らせる）。
-   * 並べ替え中（sortBy / sortByCols）は、足した行を今の並べ替えの位置に入れる（今の行は動かさない・カーソルは同じ行のまま）。並びの途中に入った時は、それより前の Undo は消える（読み込みの途中に打ち終えた値も戻せない）。並べ替えの後に書き換えて並びから外れた行は、位置を決める時に比べない。編集中（日本語の変換中も）に届いた行は、いったん最後に付き、編集が終わってから並べ替えの位置へ動く（打ちかけを勝手に確定しない）。
+   * 並べ替え中（sortBy / sortByCols）は、足した行を今の並べ替えの位置に入れる（今の行は動かさない・カーソルは同じ行のまま）。並べ替えの後に書き換えて並びから外れた行は、位置を決める時に比べない。編集中（日本語の変換中も）に届いた行は、いったん最後に付き、編集が終わってから並べ替えの位置へ動く（打ちかけを勝手に確定しない）。
    * 0件の表の仮の空の行は、読み込んだ行に置き換わる。「行を足す」ボタンには insertRow(grid.rowCount - 1, 'below')（Undo でき、0件の表でも1行増える）。
    * @experimental
    */
@@ -716,7 +721,7 @@ export declare class TssGrid {
    *  渡すのはその物。列に出していない値（行の番号やサーバの版など）は書き換えてよく、`getRows` の出力にも残る。列に出している値は `setValue` で書く。 */
   getSourceRow(r: number): Record<string, any> | null | undefined;
   /** 中でした変更を Undo の1段にまとめ、描くのも最後に1回にする。`fn` の戻り値を返す。知らせ（`onAfterChange` など）は中の操作ごとに出る。
-   *  中で履歴が消える操作（`filter`・`setData` など）をすると、それより前の変更は戻せない。 */
+   *  中で履歴が消える操作（`setData` など）をすると、それより前の変更は戻せない。 */
   batch<T>(fn: () => T): T;
 
   // ---- 選択 / カーソル ----------------------------------------------------
